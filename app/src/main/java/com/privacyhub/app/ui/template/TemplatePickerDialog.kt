@@ -1,5 +1,6 @@
 package com.privacyhub.app.ui.template
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -35,23 +36,17 @@ fun TemplatePickerDialog(onDismiss: () -> Unit, onCreate: (WorkspaceTemplate, St
         title = { Text("New mind map — choose a workspace") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WorkspaceTemplates.ALL.forEach { t ->
                         FilterChip(selected = t.id == selected.id, onClick = {
                             val previousName = WorkspaceTemplates.ALL.firstOrNull { it.name == title }?.name
                             selected = t
                             if (title.isBlank() || previousName != null) title = t.name
-                        }, label = { Text(t.name) })
+                        }, label = { Text(t.name, maxLines = 1, softWrap = false) })
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(selected.purpose, style = MaterialTheme.typography.titleSmall)
-                Text(selected.description, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(6.dp))
-                Text("Workflow: ${selected.workflow}", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(6.dp))
-                Text("Preview", style = MaterialTheme.typography.labelLarge)
-                Text(WorkspaceTemplates.preview(selected), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Project name") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category (optional)") },

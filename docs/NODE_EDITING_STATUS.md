@@ -77,3 +77,13 @@ top edge of the viewport remain partially visible. Final build: BUILD SUCCESSFUL
 Map and produces exactly four nodes (one root + three children), with no duplicate
 root. Template creation now reuses the root inserted by `repo.createProject`,
 and branch positions are spread vertically using the current H_GAP.
+
+
+## Template picker cleanup
+Chip row is horizontally scrollable with single-line labels (no tall gap under
+short chips). Removed purpose, description, workflow and Preview text from the
+dialog: it now shows only template chips, project name, category, Create/Cancel.
+Final code difference compiled and passed 65 JVM tests (`build_picker_final2.log`).
+Device screenshot confirmed the no-gap chip layout before the text removal; the
+final compact dialog was not screenshotted because the handset was on its pattern
+lock at that point.
