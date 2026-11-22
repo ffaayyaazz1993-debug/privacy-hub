@@ -1,5 +1,6 @@
 package com.privacyhub.app.ui.canvas
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,14 +22,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.privacyhub.app.data.db.NodeEntity
 import com.privacyhub.app.domain.model.NodeStatus
@@ -49,15 +55,43 @@ fun statusColor(s: NodeStatus): Color = when (s) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStartFocus: () -> Unit, onHistory: () -> Unit, onRecall: () -> Unit, onReview: () -> Unit, onProgress: () -> Unit, onDetox: () -> Unit, modifier: Modifier = Modifier) {
+fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStartFocus: () -> Unit,
+              onHistory: () -> Unit, onRecall: () -> Unit, onReview: () -> Unit, onProgress: () -> Unit,
+              onDetox: () -> Unit, renameSignal: Int = 0, showExtras: Boolean = false,
+              modifier: Modifier = Modifier) {
+    var renaming by remember { mutableStateOf(false) }
+    var draft by remember(node.id) { mutableStateOf(node.title) }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(node.title) { if (!renaming) draft = node.title }
+    LaunchedEffect(renaming) { if (renaming) focusRequester.requestFocus() }
+    LaunchedEffect(renameSignal) { if (renameSignal > 0) { draft = node.title; renaming = true } }
+    fun commitRename() {
+        val next = draft.trim()
+        if (next.isNotEmpty() && next != node.title) vm.renameNode(node.id, next)
+        renaming = false
+    }
     Card(modifier.fillMaxWidth().padding(12.dp)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(node.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f), maxLines = 1)
-                Text(statusLabel(node.status), style = MaterialTheme.typography.labelMedium, color = statusColor(node.status))
+                if (renaming) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = { Text("Node title") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commitRename() }),
+                    )
+                    TextButton(onClick = { renaming = false }) { Text("Cancel") }
+                    TextButton(onClick = { commitRename() }) { Text("Save") }
+                } else {
+                    Text(node.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f).clickable { renaming = true; draft = node.title }, maxLines = 1)
+                    Text(statusLabel(node.status), style = MaterialTheme.typography.labelMedium, color = statusColor(node.status))
+                }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 "Est ${node.estimatedSessions} · Done ${node.completedSessions} · ${formatDuration(node.totalFocusSeconds)} focused",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -68,19 +102,18 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
                 LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = onStartFocus, label = { Text("Start focus") })
-                AssistChip(onClick = onRecall, label = { Text("Create Recall Question") })
-                AssistChip(onClick = onReview, label = { Text("Review Questions") })
-                AssistChip(onClick = onProgress, label = { Text("Learning Progress") })
-                AssistChip(onClick = onDetox, label = { Text("Detox profile") })
-                AssistChip(onClick = { vm.addChild(node.id) }, label = { Text("Child") })
-                AssistChip(onClick = { vm.addSibling(node.id) }, label = { Text("Sibling") })
-                AssistChip(onClick = onEdit, label = { Text("Edit") })
-                AssistChip(onClick = onEdit, label = { Text("Notes") })
-                AssistChip(onClick = onHistory, label = { Text("History") })
-                AssistChip(onClick = { vm.toggleCollapse(node.id) }, label = { Text(if (node.collapsed) "Expand" else "Collapse") })
-                AssistChip(onClick = { vm.deleteNode(node.id) }, label = { Text("Delete") })
+            if (showExtras) {
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = onStartFocus, label = { Text("Start focus") })
+                    AssistChip(onClick = onRecall, label = { Text("Create Recall Question") })
+                    AssistChip(onClick = onReview, label = { Text("Review Questions") })
+                    AssistChip(onClick = onProgress, label = { Text("Learning Progress") })
+                    AssistChip(onClick = onDetox, label = { Text("Detox profile") })
+                    AssistChip(onClick = onEdit, label = { Text("Notes") })
+                    AssistChip(onClick = onHistory, label = { Text("History") })
+                    AssistChip(onClick = { vm.toggleCollapse(node.id) }, label = { Text(if (node.collapsed) "Expand" else "Collapse") })
+                }
             }
         }
     }

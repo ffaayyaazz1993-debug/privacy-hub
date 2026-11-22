@@ -1,6 +1,7 @@
 package com.privacyhub.app.ui.canvas
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,11 +22,13 @@ import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +59,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var historyFor by remember { mutableStateOf<Long?>(null) }
     var progressFor by remember { mutableStateOf<com.privacyhub.app.data.db.NodeEntity?>(null) }
     var detoxFor by remember { mutableStateOf<com.privacyhub.app.data.db.NodeEntity?>(null) }
+    var renameSignal by remember { mutableStateOf(0) }
+    var showNodeExtras by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, Modifier.fillMaxSize())
@@ -68,23 +73,39 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 Text(project?.title ?: "Mind map", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             }
-            Row(Modifier.padding(horizontal = 4.dp)) {
-                IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
-                IconButton(onClick = { vm.zoomIn() }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
-                IconButton(onClick = { vm.zoomOut() }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
-                IconButton(onClick = { vm.autoArrange() }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
-                IconButton(onClick = { vm.requestFit() }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
-                IconButton(onClick = onOpenDashboard) { Icon(Icons.Rounded.Dashboard, contentDescription = "Workspace dashboard") }
-                IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
-                IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
-                IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
+            if (selected != null) {
+                // Node-specific tools live at the TOP. Edit is the first action, always visible.
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    AssistChip(onClick = { editing = selected }, label = { Text("Edit") })
+                    AssistChip(onClick = { renameSignal++ }, label = { Text("Rename") })
+                    AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
+                    AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
+                    AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
+                    AssistChip(onClick = { vm.deleteNode(selected.id) }, label = { Text("Delete") })
+                    AssistChip(onClick = { showNodeExtras = !showNodeExtras },
+                        label = { Text(if (showNodeExtras) "Less" else "More") })
+                }
+            } else {
+                Row(Modifier.padding(horizontal = 4.dp)) {
+                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
+                    IconButton(onClick = { vm.zoomIn() }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
+                    IconButton(onClick = { vm.zoomOut() }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
+                    IconButton(onClick = { vm.autoArrange() }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
+                    IconButton(onClick = { vm.requestFit() }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
+                    IconButton(onClick = onOpenDashboard) { Icon(Icons.Rounded.Dashboard, contentDescription = "Workspace dashboard") }
+                    IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
+                    IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
+                    IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
+                }
             }
         }
         if (selected != null) {
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
-                onDetox = { detoxFor = selected }, modifier = Modifier.align(Alignment.BottomCenter))
+                onDetox = { detoxFor = selected }, renameSignal = renameSignal,
+            showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 
