@@ -162,13 +162,15 @@ fun MindMapCanvas(vm: CanvasViewModel, modifier: Modifier = Modifier) {
             val corner = 10f * scale
             val sz = Size(r.width, r.height)
             val tl = Offset(r.left, r.top)
-            drawRoundRect(color = if (isRoot) rootFill else nodeFill, topLeft = tl, size = sz, cornerRadius = CornerRadius(corner, corner))
+            val fill = if (n.colorArgb != 0) Color(n.colorArgb) else if (isRoot) rootFill else nodeFill
+            drawRoundRect(color = fill, topLeft = tl, size = sz, cornerRadius = CornerRadius(corner, corner))
             drawRoundRect(color = if (isSel) selection else border, topLeft = tl, size = sz,
                 cornerRadius = CornerRadius(corner, corner), style = Stroke(width = if (isSel) 3f else 1.5f))
             drawCircle(statusColor(n.status), radius = 4f * scale, center = Offset(r.left + 10f * scale, r.center.y))
+            val glyph = if (n.icon.isBlank()) "" else n.icon.take(1) + "  "
             val maxW = (r.width - 26f * scale).toInt().coerceAtLeast(1)
             val layout = textMeasurer.measure(
-                AnnotatedString(n.title),
+                AnnotatedString(glyph + n.title),
                 style = TextStyle(color = if (isRoot) rootText else nodeText, fontSize = (13f * scale).sp,
                     fontWeight = if (isRoot) FontWeight.Bold else FontWeight.Normal),
                 constraints = Constraints(maxWidth = maxW), maxLines = 1, overflow = TextOverflow.Ellipsis,

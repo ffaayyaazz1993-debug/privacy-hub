@@ -110,7 +110,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     }
 
     editing?.let { n ->
-        NodeEditDialog(node = n, onDismiss = { editing = null }, onSave = { vm.updateNode(it); editing = null })
+        NodeEditDialog(node = n, allNodes = nodes, onDismiss = { editing = null },
+            onSave = { vm.updateNode(it); editing = null },
+            onDelete = { vm.deleteNode(n.id); editing = null })
     }
     if (showStats) {
         val ns by vm.nodes.collectAsStateWithLifecycle()

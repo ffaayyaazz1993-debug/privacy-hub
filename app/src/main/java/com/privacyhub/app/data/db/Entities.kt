@@ -41,6 +41,8 @@ data class NodeEntity(
     val totalFocusSeconds: Long = 0,
     val status: NodeStatus = NodeStatus.NOT_STARTED,
     val priority: Int = 0,
+    val colorArgb: Int = 0,
+    val icon: String = "",
     val startDate: Long = 0L,
     val dueDate: Long = 0L,
     val taskStatus: String = "",

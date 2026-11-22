@@ -1,12 +1,16 @@
 package com.privacyhub.app.ui.canvas
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.domain.model.NodeEditing
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.util.formatDuration
 
@@ -121,26 +126,54 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NodeEditDialog(node: NodeEntity, onDismiss: () -> Unit, onSave: (NodeEntity) -> Unit) {
+fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -> Unit,
+                   onSave: (NodeEntity) -> Unit, onDelete: () -> Unit = {}) {
     var title by remember(node.id) { mutableStateOf(node.title) }
     var description by remember(node.id) { mutableStateOf(node.description) }
     var notes by remember(node.id) { mutableStateOf(node.notes) }
     var estimated by remember(node.id) { mutableStateOf(node.estimatedSessions.toString()) }
     var status by remember(node.id) { mutableStateOf(node.status) }
     var priority by remember(node.id) { mutableStateOf(node.priority) }
+    var color by remember(node.id) { mutableStateOf(node.colorArgb) }
+    var icon by remember(node.id) { mutableStateOf(node.icon) }
+    var parentId by remember(node.id) { mutableStateOf(node.parentId) }
+    val candidates = remember(allNodes, node.id) { NodeEditing.candidateParents(allNodes, node.id) }
+    val titleOk = NodeEditing.validTitle(title)
+    val colors = listOf(0, 0xFFE3F2FD.toInt(), 0xFFFFF3E0.toInt(), 0xFFE8F5E9.toInt(), 0xFFF3E5F5.toInt(), 0xFFFFEBEE.toInt())
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit node") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true)
+            Column(Modifier.verticalScroll(rememberScrollState()).imePadding()) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") },
+                    singleLine = true, isError = titleOk == null)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") })
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, minLines = 3)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Personal notes") }, minLines = 3)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = estimated, onValueChange = { estimated = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Estimated focus sessions") }, singleLine = true)
+                Spacer(Modifier.height(10.dp))
+                Text("Colour", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colors.forEach { c ->
+                        FilterChip(selected = color == c, onClick = { color = c },
+                            leadingIcon = { Box(Modifier.size(12.dp).background(if (c == 0) Color.LightGray else Color(c))) },
+                            label = { Text(if (c == 0) "Default" else "Colour") })
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = icon, onValueChange = { icon = it.take(2) },
+                    label = { Text("Icon (optional, 1 character)") }, singleLine = true)
+                Spacer(Modifier.height(10.dp))
+                Text("Parent", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    candidates.forEach { pid ->
+                        FilterChip(selected = parentId == pid, onClick = { parentId = pid },
+                            label = { Text(pid?.let { id -> allNodes.firstOrNull { it.id == id }?.title ?: "Node $id" } ?: "Root") })
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Text("Status", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -158,11 +191,19 @@ fun NodeEditDialog(node: NodeEntity, onDismiss: () -> Unit, onSave: (NodeEntity)
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onSave(node.copy(title = title.ifBlank { node.title }, description = description, notes = notes,
-                    estimatedSessions = estimated.toIntOrNull() ?: 0, status = status, priority = priority))
+            TextButton(enabled = titleOk != null, onClick = {
+                onSave(node.copy(
+                    title = titleOk!!, description = description, notes = notes,
+                    estimatedSessions = estimated.toIntOrNull() ?: 0, status = status, priority = priority,
+                    colorArgb = color, icon = icon.trim(), parentId = parentId,
+                ))
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) { Text("Delete") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
 }
