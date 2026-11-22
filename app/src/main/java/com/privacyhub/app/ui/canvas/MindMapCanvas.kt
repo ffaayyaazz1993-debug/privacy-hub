@@ -29,6 +29,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.NodeEntity
@@ -46,7 +47,8 @@ private fun hitTest(screen: Offset, nodes: List<NodeEntity>, offset: Offset, sca
 }
 
 @Composable
-fun MindMapCanvas(vm: CanvasViewModel, modifier: Modifier = Modifier) {
+fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
+                  modifier: Modifier = Modifier) {
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
     val nodeFill = MaterialTheme.colorScheme.surfaceVariant
@@ -76,10 +78,19 @@ fun MindMapCanvas(vm: CanvasViewModel, modifier: Modifier = Modifier) {
                     var isDragging = false
                     var totalMove = 0f
                     var lastSingle = down.position
+                    var longPressFired = false
                     val prev = HashMap<PointerId, Offset>()
                     prev[down.id] = down.position
                     while (true) {
-                        val event = awaitPointerEvent()
+                        val event = withTimeoutOrNull(450L) { awaitPointerEvent() }
+                        if (event == null) {
+                            val id = draggingId
+                            if (id != null && !isDragging && !longPressFired) {
+                                onNodeLongPress(id)
+                                longPressFired = true
+                            }
+                            continue
+                        }
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) break
                         if (pressed.size >= 2) {
@@ -120,7 +131,7 @@ fun MindMapCanvas(vm: CanvasViewModel, modifier: Modifier = Modifier) {
                         }
                     }
                     if (startedNodeMove) draggingId?.let { vm.endMove(it) }
-                    if (!isDragging) {
+                    if (!isDragging && !longPressFired) {
                         vm.selectedId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                     }
                 }

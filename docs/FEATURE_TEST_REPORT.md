@@ -27,6 +27,8 @@ Raw log: `fm_full_test_results.jsonl` in Hermes scratch (contains harness retrie
 - 65 JVM unit tests pass (layout, cycle prevention, backup round-trip, templates).
 - Release/debug/AAB builds succeed.
 
+## Long-press node (post-report): device-verified. Holding a node for ~0.8s selects it and opens the bottom action panel (Start focus, Create Recall Question) directly; no More/Less tap needed.
+
 ## Not exercised in this pass (reported honestly, not claimed as passing)
 - Running a full Pomodoro focus session end-to-end.
 - Creating/reviewing flashcards (Recall Question / Review Questions).

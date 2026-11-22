@@ -68,7 +68,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
 
     Box(Modifier.fillMaxSize()) {
-        MindMapCanvas(vm, Modifier.fillMaxSize())
+        MindMapCanvas(vm, onNodeLongPress = { id ->
+            vm.selectedId = id
+            showNodeExtras = true
+        }, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
