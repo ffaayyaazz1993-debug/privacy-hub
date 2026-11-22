@@ -137,6 +137,17 @@ fun FocusMapApp() {
                     Routes.REVIEW_NODE,
                     arguments = listOf(navArgument("nodeId") { type = NavType.LongType }),
                 ) { entry -> ReviewScreen(filterNodeId = entry.arguments?.getLong("nodeId")) }
+                composable(
+                    Routes.PROJECT_DASHBOARD,
+                    arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+                ) { entry ->
+                    val pid = entry.arguments?.getLong("projectId") ?: 0L
+                    TemplateDashboardScreen(
+                        projectId = pid,
+                        onBack = { nav.popBackStack() },
+                        onOpenCanvas = { nav.navigate(Routes.canvas(pid)) },
+                    )
+                }
                 composable(Routes.ANALYTICS) { AnalyticsScreen() }
                 composable(Routes.SETTINGS) { IosScreenEnter { SettingsScreen(
                     onGoReview = { nav.navigate(Routes.REVIEW) },

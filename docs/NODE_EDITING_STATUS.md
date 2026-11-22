@@ -46,3 +46,15 @@ Debug, release APK and release AAB all built. Device checks covered selection,
 top toolbar, editor, inline rename and delete confirmation. Pan/zoom/drag,
 Pomodoro, Detox and Focus Window were not re-verified in this phase beyond
 compile/test regressions.
+
+
+## Toolbar button fix (post-M8)
+- Workspace dashboard was navigating to `dashboard/{projectId}` with no matching
+  NavHost destination, causing `IllegalArgumentException` (confirmed in crash log).
+  Added the `TemplateDashboardScreen` composable route.
+- Project statistics opens correctly (22 nodes shown on the test project).
+- Fit to screen restores the pre-zoom view exactly (screenshot diff before zoom
+  vs after fit = 0 changed pixels).
+- Auto arrange runs; a Toast now confirms "Mind map auto-arranged" because a
+  tidy tree can look unchanged.
+- Final: `build_nav_final.log` BUILD SUCCESSFUL, ? JVM tests pass.

@@ -1,5 +1,7 @@
 package com.privacyhub.app.ui.canvas
 
+import android.widget.Toast
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +53,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
                   onDetoxNode: (NodeEntity) -> Unit = {}, onOpenDashboard: () -> Unit = {}) {
     val repo = repository()
+    val context = LocalContext.current
     val vm: CanvasViewModel = viewModel(factory = viewModelFactory { initializer { CanvasViewModel(repo, projectId) } })
     val project by vm.project.collectAsStateWithLifecycle()
     val nodes by vm.nodes.collectAsStateWithLifecycle()
@@ -92,8 +96,14 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = { vm.zoomIn() }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
                     IconButton(onClick = { vm.zoomOut() }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
-                    IconButton(onClick = { vm.autoArrange() }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
-                    IconButton(onClick = { vm.requestFit() }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
+                    IconButton(onClick = {
+                        vm.autoArrange()
+                        Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
+                    }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
+                    IconButton(onClick = {
+                        vm.requestFit()
+                        Toast.makeText(context, "Fit to screen", Toast.LENGTH_SHORT).show()
+                    }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
                     IconButton(onClick = onOpenDashboard) { Icon(Icons.Rounded.Dashboard, contentDescription = "Workspace dashboard") }
                     IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
                     IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
