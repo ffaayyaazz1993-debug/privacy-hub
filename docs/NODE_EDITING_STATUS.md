@@ -1,0 +1,48 @@
+# Node editing and management — implementation status
+
+Project: `C:/Users/ffaay/privacy-hub`. Base: `7b2b4d7` and later commits in this phase.
+
+## M1 — audit (done)
+`docs/NODE_EDITING_AUDIT.md`. Root cause: Edit was the 8th chip in a bottom
+horizontal-scroll row, so it was off-screen when a node was selected. Selection,
+drag, Room update and reload already worked.
+
+## M2 — node-specific toolbar (done, device-verified)
+`CanvasScreen.kt` now replaces the global canvas tools with a node toolbar at the
+TOP whenever a node is selected: Edit, Rename, Child, Sibling, Branch, Delete, More.
+On the Nokia C12 Pro, selecting a node exposed Edit/Rename/Child/Sibling in the
+top toolbar at y≈180–236.
+
+## M3 — editor (done, device-verified)
+`NodeEditDialog` now edits title (required), multiline description and notes,
+estimated sessions, status, priority, colour, optional one-character icon and
+parent. Room v6 added additive `colorArgb`/`icon` columns; canvas renders them.
+Old backups (v5 and earlier) remain importable. Device dialog showed all fields.
+
+## M4 — inline rename (done, device-verified)
+Top Rename chip (or tapping the node title) switches to an autofocused inline
+field with Save/Cancel/IME-done. A device rename changed title to
+`Research and ResourcesRenamed` on node id 18 with no duplicate row.
+
+## M5 — safe delete (done, device-verified)
+Delete opens a confirmation showing descendant count. Options:
+delete subtree, move children to the deleted node's parent (preserving their
+sessions/cards), or cancel. Device dialog reported `3 descendant node(s)`.
+
+## M6 — hierarchy (done)
+Editor parent candidates exclude the node and all descendants via the pure
+`NodeEditing.candidateParents()` rule, preventing cycles. Position is not changed
+unless the user edits it elsewhere.
+
+## M7 — persistence and sync (done)
+Updates use `NodeDao.update` on the existing primary key, preserving id, parent
+unless explicitly changed, session records and Detox assignments. `reload()`
+refreshes canvas labels/edges. JVM tests cover cycle prevention, title validation,
+identity preservation and v6 backup round-trip.
+
+## M8 — regression/release
+`build_node_final2.log`: `BUILD SUCCESSFUL`, 63 JVM tests pass, 0 failures.
+Debug, release APK and release AAB all built. Device checks covered selection,
+top toolbar, editor, inline rename and delete confirmation. Pan/zoom/drag,
+Pomodoro, Detox and Focus Window were not re-verified in this phase beyond
+compile/test regressions.
