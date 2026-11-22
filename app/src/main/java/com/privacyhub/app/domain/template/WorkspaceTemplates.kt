@@ -29,6 +29,7 @@ data class WorkspaceTemplate(
 )
 
 object WorkspaceTemplates {
+    const val BASIC = "basic"
     const val STUDY = "study"
     const val INTERVIEW = "interview"
     const val WORK = "work"
@@ -37,6 +38,15 @@ object WorkspaceTemplates {
     private fun n(title: String, vararg children: TemplateNodeSpec) = TemplateNodeSpec(title, children = children.toList())
 
     val ALL = listOf(
+        WorkspaceTemplate(
+            id = BASIC, name = "Basic Mind Map", category = "",
+            purpose = "Start with a simple hub-and-spoke map",
+            description = "A central idea with three starter branches. Rename them and grow from there.",
+            workflow = "Name the map → rename the central idea → edit the three branches → add children as needed.",
+            root = n("Central Idea", n("Branch 1"), n("Branch 2"), n("Branch 3")),
+            presets = listOf(PomodoroPreset("Focus", 25)),
+            detox = null,
+        ),
         WorkspaceTemplate(
             id = STUDY, name = "Study", category = "Study",
             purpose = "Learn and retain knowledge",
@@ -111,15 +121,24 @@ object WorkspaceTemplates {
         val pid = repo.createProject(title.trim(), description = template.purpose,
             category = categoryOverride.ifBlank { template.category })
         val root = template.root ?: return pid
-        val rootId = repo.nodes.insert(NodeEntity(projectId = pid, parentId = null,
-            title = root.title, description = root.description, positionX = 0f, positionY = 0f))
-        var row = 0
+        // repo.createProject already inserted one root. Reuse it; never create a duplicate.
+        val existingRoot = repo.nodes.getByProject(pid).firstOrNull { it.parentId == null }
+        val rootId = if (existingRoot != null) {
+            repo.nodes.update(existingRoot.copy(title = root.title, description = root.description,
+                positionX = 0f, positionY = 0f, updatedAt = System.currentTimeMillis()))
+            existingRoot.id
+        } else {
+            repo.nodes.insert(NodeEntity(projectId = pid, parentId = null,
+                title = root.title, description = root.description, positionX = 0f, positionY = 0f))
+        }
         suspend fun addChildren(parentId: Long, children: List<TemplateNodeSpec>, depth: Int) {
+            val startY = -(children.size - 1) * 60f
             children.forEachIndexed { index, spec ->
                 val id = repo.nodes.insert(NodeEntity(projectId = pid, parentId = parentId,
                     title = spec.title, description = spec.description,
                     estimatedSessions = spec.estimatedSessions,
-                    positionX = depth * 240f, positionY = (row++ * 120f)))
+                    positionX = depth * com.privacyhub.app.domain.layout.MindMapLayout.H_GAP,
+                    positionY = startY + index * 120f))
                 addChildren(id, spec.children, depth + 1)
             }
         }

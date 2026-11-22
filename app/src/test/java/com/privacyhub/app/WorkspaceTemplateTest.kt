@@ -6,9 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceTemplateTest {
-    @Test fun `all four templates are available with unique ids`() {
-        assertEquals(4, WorkspaceTemplates.ALL.size)
-        assertEquals(4, WorkspaceTemplates.ALL.map { it.id }.toSet().size)
+    @Test fun `all five templates are available with unique ids`() {
+        assertEquals(5, WorkspaceTemplates.ALL.size)
+        assertEquals(5, WorkspaceTemplates.ALL.map { it.id }.toSet().size)
+        assertEquals(WorkspaceTemplates.BASIC, WorkspaceTemplates.ALL.first().id)
+    }
+
+    @Test fun `basic template has a central idea and three branches`() {
+        val t = WorkspaceTemplates.byId(WorkspaceTemplates.BASIC)
+        assertEquals("Central Idea", t.root!!.title)
+        assertEquals(listOf("Branch 1", "Branch 2", "Branch 3"), t.root.children.map { it.title })
+        assertTrue(t.root.children.all { it.children.isEmpty() })
     }
 
     @Test fun `study tree has subjects chapters and assessments`() {

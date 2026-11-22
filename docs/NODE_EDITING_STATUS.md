@@ -69,3 +69,11 @@ edges and the visible box stay in sync. Device screenshot: Study map now shows
 Questions" and "Examination Preparation" in full; only nodes clipped by the
 top edge of the viewport remain partially visible. Final build: BUILD SUCCESSFUL,
 64 JVM tests pass.
+
+
+## Default new map template
+`WorkspaceTemplates.BASIC` is now first in the picker: "Central Idea" with
+"Branch 1/2/3". Device-verified: creating a new mind map defaults to Basic Mind
+Map and produces exactly four nodes (one root + three children), with no duplicate
+root. Template creation now reuses the root inserted by `repo.createProject`,
+and branch positions are spread vertically using the current H_GAP.
