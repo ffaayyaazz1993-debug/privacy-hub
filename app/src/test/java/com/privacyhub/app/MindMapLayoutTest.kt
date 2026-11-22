@@ -9,8 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MindMapLayoutTest {
-    private fun node(id: Long, parentId: Long?, x: Float = 0f, y: Float = 0f, collapsed: Boolean = false) =
-        NodeEntity(id = id, projectId = 1, parentId = parentId, title = "N$id", positionX = x, positionY = y, collapsed = collapsed)
+    private fun node(id: Long, parentId: Long?, x: Float = 0f, y: Float = 0f,
+                     collapsed: Boolean = false, title: String = "N$id") =
+        NodeEntity(id = id, projectId = 1, parentId = parentId, title = title,
+            positionX = x, positionY = y, collapsed = collapsed)
 
     @Test fun rootAtOrigin() {
         val pos = MindMapLayout.arrange(listOf(node(1, null)))
@@ -35,5 +37,14 @@ class MindMapLayoutTest {
         val b = MindMapLayout.bounds(listOf(node(1, null, 0f, 0f), node(2, 1, 500f, 0f)))
         assertNotNull(b)
         assertTrue(b!!.right > 500f)
+    }
+    @Test fun longTitleNodeGrowsToFitText() {
+        val short = node(1, null, title = "A short title")
+        val long = node(2, null, title = "Research and Resources extended")
+        val rs = MindMapLayout.nodeRect(short)
+        val rl = MindMapLayout.nodeRect(long)
+        assertTrue(rl.height > rs.height)
+        assertTrue(rl.width >= rs.width)
+        assertEquals(2, MindMapLayout.nodeLines(long.title))
     }
 }

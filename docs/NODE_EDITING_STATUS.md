@@ -58,3 +58,14 @@ compile/test regressions.
 - Auto arrange runs; a Toast now confirms "Mind map auto-arranged" because a
   tidy tree can look unchanged.
 - Final: `build_nav_final.log` BUILD SUCCESSFUL, ? JVM tests pass.
+
+
+## Node sizing (post-M8)
+Node boxes now grow with the label: 24-character lines, 20px/char estimate,
+520px max width, 52px base height plus 18px per extra line, and H_GAP raised to
+520px. Canvas draws multiline labels inside the computed rect, so hit-testing,
+edges and the visible box stay in sync. Device screenshot: Study map now shows
+"Research and Resources", "Lecture Notes", "Concepts to Review", "Practice
+Questions" and "Examination Preparation" in full; only nodes clipped by the
+top edge of the viewport remain partially visible. Final build: BUILD SUCCESSFUL,
+64 JVM tests pass.

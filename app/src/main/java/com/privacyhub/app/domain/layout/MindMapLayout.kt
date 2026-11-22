@@ -6,15 +6,28 @@ import com.privacyhub.app.data.db.NodeEntity
 
 /** Tidy two-sided mind-map layout: root centred, branches alternate left/right. */
 object MindMapLayout {
-    const val NODE_H = 46f
-    const val H_GAP = 235f
+    const val NODE_H = 52f
+    const val LINE_H = 18f
+    const val H_GAP = 520f
     const val V_GAP = 22f
+    private const val CHARS_PER_LINE = 24
+    private const val CHAR_W = 20f
 
-    fun nodeWidth(title: String): Float = (title.length * 8f + 30f).coerceIn(96f, 260f)
+    fun nodeLabel(n: NodeEntity): String =
+        if (n.icon.isBlank()) n.title else n.icon.take(1) + "  " + n.title
+
+    fun nodeLines(label: String): Int = ((label.length + CHARS_PER_LINE - 1) / CHARS_PER_LINE).coerceAtLeast(1)
+
+    fun nodeWidth(label: String): Float =
+        (kotlin.math.min(label.length, CHARS_PER_LINE) * CHAR_W + 40f).coerceIn(160f, 520f)
+
+    fun nodeHeight(label: String): Float = NODE_H + (nodeLines(label) - 1) * LINE_H
 
     fun nodeRect(n: NodeEntity): Rect {
-        val w = nodeWidth(n.title)
-        return Rect(n.positionX - w / 2, n.positionY - NODE_H / 2, n.positionX + w / 2, n.positionY + NODE_H / 2)
+        val label = nodeLabel(n)
+        val w = nodeWidth(label)
+        val h = nodeHeight(label)
+        return Rect(n.positionX - w / 2, n.positionY - h / 2, n.positionX + w / 2, n.positionY + h / 2)
     }
 
     fun arrange(nodes: List<NodeEntity>): Map<Long, Offset> {

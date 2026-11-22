@@ -167,13 +167,14 @@ fun MindMapCanvas(vm: CanvasViewModel, modifier: Modifier = Modifier) {
             drawRoundRect(color = if (isSel) selection else border, topLeft = tl, size = sz,
                 cornerRadius = CornerRadius(corner, corner), style = Stroke(width = if (isSel) 3f else 1.5f))
             drawCircle(statusColor(n.status), radius = 4f * scale, center = Offset(r.left + 10f * scale, r.center.y))
-            val glyph = if (n.icon.isBlank()) "" else n.icon.take(1) + "  "
+            val label = MindMapLayout.nodeLabel(n)
+            val lines = MindMapLayout.nodeLines(label)
             val maxW = (r.width - 26f * scale).toInt().coerceAtLeast(1)
             val layout = textMeasurer.measure(
-                AnnotatedString(glyph + n.title),
+                AnnotatedString(label),
                 style = TextStyle(color = if (isRoot) rootText else nodeText, fontSize = (13f * scale).sp,
                     fontWeight = if (isRoot) FontWeight.Bold else FontWeight.Normal),
-                constraints = Constraints(maxWidth = maxW), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = maxW), maxLines = lines, overflow = TextOverflow.Ellipsis,
             )
             drawText(layout, topLeft = Offset(r.center.x - layout.size.width / 2 + 4f * scale, r.center.y - layout.size.height / 2))
             if (n.collapsed && vm.childrenOf(n.id).isNotEmpty()) {
