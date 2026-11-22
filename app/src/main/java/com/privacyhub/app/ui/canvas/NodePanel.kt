@@ -207,3 +207,34 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
         },
     )
 }
+
+
+@Composable
+fun DeleteNodeDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -> Unit,
+                     onDeleteSubtree: () -> Unit, onReparentChildren: () -> Unit) {
+    val descendants = NodeEditing.descendantIds(allNodes, node.id).size
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete node?") },
+        text = {
+            Column {
+                Text("“${node.title}”${if (descendants > 0) " has $descendants descendant node(s)." else " has no descendants."}")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (descendants > 0)
+                        "Deleting this node and its descendants removes their focus sessions and review cards. " +
+                            "Alternatively, move its children to its parent first and keep their history."
+                    else "This node's own focus sessions and review cards will be removed.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDeleteSubtree) { Text(if (descendants > 0) "Delete $descendants + this" else "Delete") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onReparentChildren) { Text("Move children up") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}

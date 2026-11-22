@@ -101,10 +101,10 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         addChild(target)
     }
 
-    fun deleteNode(nodeId: Long) {
+    fun deleteNode(nodeId: Long, keepChildren: Boolean = false) {
         pushUndo()
         viewModelScope.launch {
-            repo.deleteNodeSubtree(nodeId)
+            if (keepChildren) repo.deleteNodeKeepChildren(nodeId) else repo.deleteNodeSubtree(nodeId)
             if (selectedId == nodeId) selectedId = null
             reload()
         }

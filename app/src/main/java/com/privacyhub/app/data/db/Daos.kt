@@ -44,6 +44,8 @@ interface NodeDao {
     fun countByProjectAndStatus(projectId: Long, status: String): Flow<Int>
     @Query("UPDATE nodes SET completedSessions = :completed, totalFocusSeconds = :seconds, status = :status, updatedAt = :now WHERE id = :id")
     suspend fun updateStats(id: Long, completed: Int, seconds: Long, status: String, now: Long)
+    @Query("UPDATE nodes SET parentId = :newParent WHERE parentId IS :oldParent")
+    suspend fun reparentChildren(oldParent: Long, newParent: Long?)
 }
 
 @Dao
@@ -76,6 +78,8 @@ interface SessionDao {
     @Query("SELECT COUNT(*) FROM sessions WHERE status = 'COMPLETED' AND type = 'FOCUS'") suspend fun completedFocusCount(): Int
     @Query("DELETE FROM sessions WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
     @Query("DELETE FROM sessions WHERE nodeId = :nodeId") suspend fun deleteByNode(nodeId: Long)
+    @Query("UPDATE sessions SET nodeId = :newNode WHERE nodeId = :oldNode")
+    suspend fun reassignSessions(oldNode: Long, newNode: Long)
 }
 
 @Dao
@@ -109,6 +113,8 @@ interface FlashcardDao {
     @Query("SELECT MAX(dueTimestamp) FROM flashcards WHERE archived = 0") fun nextDue(): Flow<Long?>
     @Query("UPDATE flashcards SET archived = 1, updatedAt = :now WHERE id = :id") suspend fun archive(id: Long, now: Long)
     @Query("DELETE FROM flashcards WHERE nodeId IN (:nodeIds)") suspend fun deleteByNodeIds(nodeIds: List<Long>)
+    @Query("UPDATE flashcards SET nodeId = :newNode WHERE nodeId = :oldNode")
+    suspend fun reassignCards(oldNode: Long, newNode: Long)
     @Query("DELETE FROM flashcards WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
 }
 

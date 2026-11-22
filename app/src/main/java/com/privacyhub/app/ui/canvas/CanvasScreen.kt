@@ -61,6 +61,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var detoxFor by remember { mutableStateOf<com.privacyhub.app.data.db.NodeEntity?>(null) }
     var renameSignal by remember { mutableStateOf(0) }
     var showNodeExtras by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, Modifier.fillMaxSize())
@@ -82,7 +83,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
                     AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
                     AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
-                    AssistChip(onClick = { vm.deleteNode(selected.id) }, label = { Text("Delete") })
+                    AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
                     AssistChip(onClick = { showNodeExtras = !showNodeExtras },
                         label = { Text(if (showNodeExtras) "Less" else "More") })
                 }
@@ -112,7 +113,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     editing?.let { n ->
         NodeEditDialog(node = n, allNodes = nodes, onDismiss = { editing = null },
             onSave = { vm.updateNode(it); editing = null },
-            onDelete = { vm.deleteNode(n.id); editing = null })
+            onDelete = { deleteTarget = n; editing = null })
     }
     if (showStats) {
         val ns by vm.nodes.collectAsStateWithLifecycle()
@@ -124,4 +125,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         focusSeconds = n.totalFocusSeconds, sessions = n.completedSessions,
         onDismiss = { progressFor = null }) }
     detoxFor?.let { n -> NodeDetoxDialog(nodeId = n.id, nodeTitle = n.title, onDismiss = { detoxFor = null }) }
+    deleteTarget?.let { n ->
+        DeleteNodeDialog(node = n, allNodes = nodes, onDismiss = { deleteTarget = null },
+            onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
+            onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
+    }
 }

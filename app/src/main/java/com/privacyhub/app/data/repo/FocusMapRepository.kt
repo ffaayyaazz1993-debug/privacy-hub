@@ -1,5 +1,6 @@
 package com.privacyhub.app.data.repo
 
+import androidx.room.Transaction
 import androidx.room.withTransaction
 import com.privacyhub.app.data.db.DetoxActivationEntity
 import com.privacyhub.app.data.db.DetoxAppEntity
@@ -140,7 +141,23 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         return newPid
     }
 
+    /** Delete one node; children are moved to its parent and their history is preserved. */
+    @Transaction
+    suspend fun deleteNodeKeepChildren(nodeId: Long) {
+        val node = nodes.get(nodeId) ?: return
+        nodes.reparentChildren(nodeId, node.parentId)
+        if (node.parentId != null) {
+            sessions.reassignSessions(nodeId, node.parentId!!)
+            cards.reassignCards(nodeId, node.parentId!!)
+        } else {
+            sessions.deleteByNode(nodeId)
+            cards.deleteByNodeIds(listOf(nodeId))
+        }
+        nodes.deleteById(nodeId)
+    }
+
     /** Delete a node and its whole subtree, plus their sessions. */
+    @Transaction
     suspend fun deleteNodeSubtree(nodeId: Long) {
         val node = nodes.get(nodeId) ?: return
         val all = nodes.getByProject(node.projectId)
