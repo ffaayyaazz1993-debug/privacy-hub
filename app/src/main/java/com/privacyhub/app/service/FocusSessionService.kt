@@ -15,6 +15,8 @@ import com.privacyhub.app.MainActivity
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerType
+import com.privacyhub.app.domain.pomodoro.TimerMath
 import com.privacyhub.app.domain.pomodoro.FocusSessionManager
 import com.privacyhub.app.domain.pomodoro.Pomodoro
 import com.privacyhub.app.util.formatClock
@@ -64,7 +66,8 @@ class FocusSessionService : Service() {
         currentId = s.id
         startForeground(NOTIF_ID, buildNotification(s))
         cancelCompletion()
-        if (s.status == SessionStatus.RUNNING) {
+        val openEnded = s.timerType == TimerType.STOPWATCH || s.plannedDurationSeconds <= 0
+        if (s.status == SessionStatus.RUNNING && !openEnded) {
             val rem = Pomodoro.remainingSeconds(s, System.currentTimeMillis())
             if (rem <= 0) onTimerEnd() else scheduleCompletion(rem)
         }
@@ -80,6 +83,7 @@ class FocusSessionService : Service() {
     private suspend fun onTimerEnd() {
         val s = repo.sessions.get(currentId) ?: return
         if (s.status != SessionStatus.RUNNING) return
+        if (s.timerType == TimerType.STOPWATCH || s.plannedDurationSeconds <= 0) return
         val rem = Pomodoro.remainingSeconds(s, System.currentTimeMillis())
         if (rem > 0) { scheduleCompletion(rem); return }
         manager.complete(s, ranToEnd = true)
@@ -88,7 +92,7 @@ class FocusSessionService : Service() {
 
     private suspend fun afterComplete(s: FocusSessionEntity) {
         notifyCompletion(s)
-        if (s.type == SessionType.FOCUS) { manager.startFollowingBreak(s); sync() } else shutdown()
+        if (s.timerType == TimerType.POMODORO && s.type == SessionType.FOCUS) { manager.startFollowingBreak(s); sync() } else shutdown()
     }
 
     private fun shutdown() {
@@ -100,10 +104,13 @@ class FocusSessionService : Service() {
     private suspend fun buildNotification(s: FocusSessionEntity): Notification {
         val node = repo.nodes.get(s.nodeId)
         val project = repo.projects.get(s.projectId)
-        val kind = when (s.type) { SessionType.FOCUS -> "Focus"; SessionType.SHORT_BREAK -> "Short break"; SessionType.LONG_BREAK -> "Long break" }
+        val mode = TimerMath.label(s.timerType)
+        val kind = when (s.type) { SessionType.FOCUS -> mode; SessionType.SHORT_BREAK -> "Short break"; SessionType.LONG_BREAK -> "Long break" }
         val title = if (s.type == SessionType.FOCUS) "$kind · ${node?.title ?: ""}" else kind
         val now = System.currentTimeMillis()
         val rem = Pomodoro.remainingSeconds(s, now)
+        val openEnded = s.timerType == TimerType.STOPWATCH || s.plannedDurationSeconds <= 0
+        val shown = if (openEnded) TimerMath.elapsedSeconds(s, now) else rem
         val builder = Notification.Builder(this, FocusMapApplication.CHANNEL_FOCUS)
             .setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setContentTitle(title)
@@ -111,11 +118,14 @@ class FocusSessionService : Service() {
             .setOngoing(true)
             .setContentIntent(activityIntent())
         if (s.status == SessionStatus.RUNNING) {
-            builder.setWhen(now + rem * 1000).setUsesChronometer(true)
-            if (Build.VERSION.SDK_INT >= 24) builder.setChronometerCountDown(true)
+            if (openEnded) builder.setContentText("${TimerMath.displayHms(shown)} · ${project?.title ?: ""}")
+            else {
+                builder.setWhen(now + rem * 1000).setUsesChronometer(true)
+                if (Build.VERSION.SDK_INT >= 24) builder.setChronometerCountDown(true)
+            }
             builder.addAction(android.R.drawable.ic_media_pause, "Pause", actionIntent(ACTION_PAUSE))
         } else {
-            builder.setContentText("Paused · ${formatClock(rem)} left · ${project?.title ?: ""}")
+            builder.setContentText("Paused · ${if (openEnded) TimerMath.displayHms(shown) else formatClock(rem) + " left"} · ${project?.title ?: ""}")
             builder.addAction(android.R.drawable.ic_media_play, "Resume", actionIntent(ACTION_RESUME))
         }
         builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", actionIntent(ACTION_STOP))

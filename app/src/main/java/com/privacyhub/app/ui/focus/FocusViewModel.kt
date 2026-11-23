@@ -15,8 +15,12 @@ import com.privacyhub.app.domain.detox.DetoxCoordinator
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerType
+import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.domain.pomodoro.FocusSessionManager
 import com.privacyhub.app.domain.pomodoro.Pomodoro
+import com.privacyhub.app.domain.pomodoro.TimerMath
+import com.google.gson.Gson
 import com.privacyhub.app.service.FocusSessionService
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -35,6 +39,7 @@ import kotlinx.coroutines.launch
 class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     private val app get() = FocusMapApplication.instance
     private val manager = FocusSessionManager(repo)
+    private val gson = Gson()
 
     val settings: StateFlow<UserSettingsEntity> = repo.observeSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettingsEntity())
@@ -52,7 +57,20 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         while (currentCoroutineContext().isActive) { emit(System.currentTimeMillis()); delay(1000) }
     }
     val timer: StateFlow<TimerUiState> = combine(active, ticker) { s, now ->
-        if (s == null) TimerUiState() else TimerUiState(Pomodoro.remainingSeconds(s, now), Pomodoro.progress(s, now))
+        if (s == null) TimerUiState()
+        else when (s.timerType) {
+            TimerType.STOPWATCH -> TimerUiState(TimerMath.elapsedSeconds(s, now), 0f)
+            TimerType.INTERVAL -> {
+                val cfg = runCatching {
+                    if (s.configJson.isBlank()) TimerConfig()
+                    else gson.fromJson(s.configJson, TimerConfig::class.java) ?: TimerConfig()
+                }.getOrDefault(TimerConfig())
+                val st = TimerMath.intervalState(s, now, cfg)
+                val total = cfg.preparationSeconds + cfg.workSeconds * cfg.rounds + cfg.restSeconds * (cfg.rounds - 1)
+                TimerUiState(st.remaining, if (total > 0) st.totalElapsed.toFloat() / total else 0f)
+            }
+            else -> TimerUiState(Pomodoro.remainingSeconds(s, now), Pomodoro.progress(s, now))
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimerUiState())
 
     /** Detox status is derived in the ViewModel, not collected by the screen. */
@@ -82,6 +100,53 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
             FocusSessionService.start(app)
         }
     }
+    val laps: StateFlow<List<Long>> = active.map { s ->
+        if (s == null || s.lapsJson.isBlank()) emptyList()
+        else runCatching { gson.fromJson(s.lapsJson, Array<Long>::class.java)?.toList() ?: emptyList() }.getOrDefault(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun startTimer(type: TimerType, projectId: Long, nodeId: Long, plannedSeconds: Int,
+                   config: TimerConfig = TimerConfig()) {
+        viewModelScope.launch {
+            val json = if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) gson.toJson(config) else ""
+            manager.start(projectId, nodeId, SessionType.FOCUS, plannedSeconds, type, json)
+            FocusSessionService.start(app)
+        }
+    }
+
+    val customTimers = repo.observeCustomTimers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val intervalInfo: StateFlow<String> = combine(active, ticker) { s, _ ->
+        if (s == null || s.timerType != TimerType.INTERVAL || s.configJson.isBlank()) ""
+        else runCatching {
+            val cfg = gson.fromJson(s.configJson, TimerConfig::class.java) ?: TimerConfig()
+            val st = TimerMath.intervalState(s, System.currentTimeMillis(), cfg)
+            if (st.phase == "DONE") "Intervals complete · ${st.round} rounds"
+            else "Round ${st.round}/${cfg.rounds} · ${st.phase} · ${TimerMath.displayHms(st.remaining)} left · ${TimerMath.displayHms(st.totalElapsed)} total"
+        }.getOrDefault("")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun duplicateCustomTimer(id: Long) { viewModelScope.launch { repo.duplicateCustomTimer(id) } }
+    fun deleteCustomTimer(id: Long) { viewModelScope.launch { repo.deleteCustomTimer(id) } }
+
+    fun saveCustomTimer(name: String, type: TimerType, config: TimerConfig) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repo.saveCustomTimer(com.privacyhub.app.data.db.CustomTimerEntity(
+                name = name.trim(), timerType = type, configJson = gson.toJson(config)))
+        }
+    }
+
+    fun addLap() {
+        viewModelScope.launch {
+            val s = active.value ?: return@launch
+            val list = laps.value.toMutableList()
+            list += TimerMath.elapsedSeconds(s, System.currentTimeMillis())
+            repo.sessions.update(s.copy(lapsJson = gson.toJson(list)))
+        }
+    }
+
     fun pause() { FocusSessionService.send(app, FocusSessionService.ACTION_PAUSE) }
     fun resume() { FocusSessionService.send(app, FocusSessionService.ACTION_RESUME) }
     fun restart() { FocusSessionService.send(app, FocusSessionService.ACTION_RESTART) }

@@ -49,6 +49,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val reflections = db.weeklyReflectionDao()
     val detox = db.detoxDao()
     val projectTemplates = db.projectTemplateDao()
+    val customTimers = db.customTimerDao()
 
     fun observeSchedulerSettings(): Flow<SchedulerSettingsEntity> =
         schedulerSettings.observe().map { it ?: SchedulerSettingsEntity() }
@@ -267,6 +268,17 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     suspend fun saveProjectTemplate(t: ProjectTemplateEntity) = projectTemplates.upsert(t)
     suspend fun projectTemplate(projectId: Long): ProjectTemplateEntity? = projectTemplates.get(projectId)
     fun observeProjectTemplate(projectId: Long) = projectTemplates.observe(projectId)
+
+    fun observeCustomTimers() = customTimers.observeAll()
+    suspend fun saveCustomTimer(t: com.privacyhub.app.data.db.CustomTimerEntity): Long =
+        if (t.id == 0L) customTimers.insert(t.copy(updatedAt = System.currentTimeMillis()))
+        else { customTimers.update(t.copy(updatedAt = System.currentTimeMillis())); t.id }
+    suspend fun duplicateCustomTimer(id: Long): Long? {
+        val t = customTimers.get(id) ?: return null
+        return customTimers.insert(t.copy(id = 0, name = t.name + " (copy)", createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()))
+    }
+    suspend fun deleteCustomTimer(id: Long) = customTimers.delete(id)
+    suspend fun allCustomTimers() = customTimers.getAll()
 
     // ---- Digital Detox ----
     fun observeProfiles() = detox.observeProfiles()

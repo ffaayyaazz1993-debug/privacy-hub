@@ -75,6 +75,12 @@ interface SessionDao {
     @Query("SELECT COUNT(*) FROM sessions WHERE status = 'COMPLETED' AND type = 'FOCUS' AND nodeId = :nodeId")
     fun completedCountByNode(nodeId: Long): Flow<Int>
     @Query("SELECT COUNT(*) FROM sessions WHERE status = 'COMPLETED' AND type = 'FOCUS'") fun completedCount(): Flow<Int>
+    @Query("SELECT COALESCE(SUM(activeSeconds),0) FROM sessions WHERE timerType = :type AND status IN ('COMPLETED','STOPPED')")
+    fun activeSecondsByType(type: com.privacyhub.app.domain.model.TimerType): Flow<Long>
+    @Query("SELECT COALESCE(SUM(pausedSeconds),0) FROM sessions WHERE timerType = :type")
+    fun pausedSecondsByType(type: com.privacyhub.app.domain.model.TimerType): Flow<Long>
+    @Query("SELECT * FROM sessions WHERE status IN ('COMPLETED','STOPPED') AND (:type IS NULL OR timerType = :type) ORDER BY startTimestamp DESC")
+    fun history(type: com.privacyhub.app.domain.model.TimerType?): Flow<List<FocusSessionEntity>>
     @Query("SELECT COUNT(*) FROM sessions WHERE status = 'COMPLETED' AND type = 'FOCUS'") suspend fun completedFocusCount(): Int
     @Query("DELETE FROM sessions WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
     @Query("DELETE FROM sessions WHERE nodeId = :nodeId") suspend fun deleteByNode(nodeId: Long)
@@ -227,4 +233,15 @@ interface ProjectTemplateDao {
     suspend fun delete(projectId: Long)
     @Query("SELECT * FROM project_templates")
     suspend fun getAll(): List<ProjectTemplateEntity>
+}
+
+
+@Dao
+interface CustomTimerDao {
+    @Insert suspend fun insert(t: CustomTimerEntity): Long
+    @Update suspend fun update(t: CustomTimerEntity)
+    @Query("DELETE FROM custom_timers WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM custom_timers ORDER BY updatedAt DESC") fun observeAll(): Flow<List<CustomTimerEntity>>
+    @Query("SELECT * FROM custom_timers ORDER BY updatedAt DESC") suspend fun getAll(): List<CustomTimerEntity>
+    @Query("SELECT * FROM custom_timers WHERE id = :id") suspend fun get(id: Long): CustomTimerEntity?
 }

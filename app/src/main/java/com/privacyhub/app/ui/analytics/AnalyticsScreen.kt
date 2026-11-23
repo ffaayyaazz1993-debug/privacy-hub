@@ -1,6 +1,8 @@
 package com.privacyhub.app.ui.analytics
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -27,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.privacyhub.app.domain.model.SessionStatus
+import com.privacyhub.app.domain.model.TimerType
 import com.privacyhub.app.ui.repository
 import com.privacyhub.app.util.formatDuration
 import java.text.SimpleDateFormat
@@ -155,6 +162,7 @@ fun AnalyticsScreen() {
                 }
             }
         }
+        item { TimerTypeAnalyticsCard() }
         item { KnowledgeAnalyticsCard() }
     }
 }
@@ -235,6 +243,39 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
         Column(Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+
+@Composable
+private fun TimerTypeAnalyticsCard() {
+    val repo = repository()
+    val sessions by repo.sessions.observeAll().collectAsStateWithLifecycle(emptyList())
+    var filter by remember { mutableStateOf<TimerType?>(null) }
+    val shown = sessions.filter { filter == null || it.timerType == filter }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Timer mode analytics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("All") })
+                TimerType.entries.forEach { t ->
+                    FilterChip(selected = filter == t, onClick = { filter = t }, label = { Text(t.name) })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            TimerType.entries.forEach { t ->
+                val list = sessions.filter { it.timerType == t }
+                val active = list.sumOf { it.activeSeconds.toLong() }
+                val paused = list.sumOf { it.pausedSeconds }
+                val wall = list.sumOf { (it.endTimestamp ?: it.startTimestamp) - it.startTimestamp }
+                val completed = list.count { it.status == SessionStatus.COMPLETED }
+                Text("${t.name}: active ${formatDuration(active)} · paused ${formatDuration(paused)} · wall ${formatDuration(wall / 1000)} · ${completed} complete",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Showing ${shown.size} sessions. Paused time is never counted as focused.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

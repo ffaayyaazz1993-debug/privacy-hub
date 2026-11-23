@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -55,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +89,8 @@ import com.privacyhub.app.data.db.NodeEntity
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerType
+import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.privacy.MaskStore
 import com.privacyhub.app.service.MaskService
 import com.privacyhub.app.ui.animation.IosMotion
@@ -107,9 +112,14 @@ fun FocusScreen(onGoMaps: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val detoxSummary by vm.detoxSummary.collectAsStateWithLifecycle("")
     val latest by vm.latestCompletedFocus.collectAsStateWithLifecycle()
+    val intervalInfo by vm.intervalInfo.collectAsStateWithLifecycle("")
+    val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
     val context = LocalContext.current
     val view = LocalView.current
 
+    var mode by remember { mutableStateOf(TimerType.POMODORO) }
+    var customMinutes by remember { mutableIntStateOf(25) }
+    var customName by remember { mutableStateOf("") }
     var showElapsed by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
     var whiteNoiseOn by remember { mutableStateOf(false) }
@@ -139,7 +149,18 @@ fun FocusScreen(onGoMaps: () -> Unit) {
     val s = active
     val isFocus = s?.type == SessionType.FOCUS
     val kind = when (s?.type) {
-        SessionType.FOCUS -> "FOCUS"; SessionType.SHORT_BREAK -> "SHORT BREAK"; SessionType.LONG_BREAK -> "LONG BREAK"; else -> "READY"
+        SessionType.FOCUS -> if (s != null) com.privacyhub.app.domain.pomodoro.TimerMath.label(s.timerType) else "READY"
+        SessionType.SHORT_BREAK -> "SHORT BREAK"; SessionType.LONG_BREAK -> "LONG BREAK"; else -> "READY"
+    }
+    val selectedConfig = TimerConfig(workSeconds = customMinutes * 60,
+        restSeconds = settings.shortBreakSeconds, rounds = if (mode == TimerType.INTERVAL) 3 else 1,
+        label = customName.trim())
+    val plannedForMode = when (mode) {
+        TimerType.STOPWATCH -> 0
+        TimerType.POMODORO -> settings.focusDurationSeconds
+        TimerType.INTERVAL -> selectedConfig.workSeconds * selectedConfig.rounds +
+            selectedConfig.restSeconds * (selectedConfig.rounds - 1)
+        else -> customMinutes * 60
     }
     var notes by remember(s?.id) { mutableStateOf(s?.notes ?: "") }
     LaunchedEffect(notes) { delay(400); if (s != null && notes != s.notes) vm.updateNotes(notes) }
@@ -158,6 +179,36 @@ fun FocusScreen(onGoMaps: () -> Unit) {
                         onClick = { menuOpen = false; if (s != null) vm.restart() })
                     DropdownMenuItem(text = { Text("Open mind maps") }, onClick = { menuOpen = false; onGoMaps() })
                 }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            TimerType.entries.forEach { t ->
+                FilterChip(selected = mode == t, onClick = { if (s == null) mode = t },
+                    label = { Text(t.name) })
+            }
+        }
+
+        if (s == null && mode != TimerType.POMODORO && mode != TimerType.STOPWATCH) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(value = customMinutes.toString(),
+                onValueChange = { customMinutes = it.toIntOrNull()?.coerceIn(1, 240) ?: 1 },
+                label = { Text("Minutes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (mode == TimerType.COUNTDOWN) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    listOf(1, 5, 10, 15, 25, 30, 45, 60, 90).forEach { m ->
+                        FilterChip(selected = customMinutes == m, onClick = { customMinutes = m },
+                            label = { Text("${m}m") })
+                    }
+                }
+            }
+        }
+        if (s == null && (mode == TimerType.CUSTOM || mode == TimerType.INTERVAL)) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(value = customName, onValueChange = { customName = it },
+                label = { Text("Configuration name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            TextButton(onClick = { vm.saveCustomTimer(customName.ifBlank { mode.name }, mode, selectedConfig) }) {
+                Text("Save configuration")
             }
         }
 
@@ -184,13 +235,38 @@ fun FocusScreen(onGoMaps: () -> Unit) {
             plannedSeconds = if (s != null) s.plannedDurationSeconds.toLong() else settings.focusDurationSeconds.toLong(),
             hasSession = s != null, label = if (showElapsed) "ELAPSED" else kind)
 
+        if (intervalInfo.isNotBlank()) {
+            Text(intervalInfo, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+        }
+
         Spacer(Modifier.height(20.dp))
 
         when {
-            s == null -> IosActionButton("Start Focus", Icons.Rounded.PlayArrow) { if (suggested != null) vm.startSuggested() else onGoMaps() }
+            s == null -> IosActionButton("Start ${mode.name}", Icons.Rounded.PlayArrow) {
+                suggested?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onGoMaps()
+            }
             s.status == SessionStatus.RUNNING -> IosActionButton("Pause", Icons.Rounded.Pause) { vm.pause() }
             s.status == SessionStatus.PAUSED -> IosActionButton("Resume", Icons.Rounded.PlayArrow) { vm.resume() }
-            else -> IosActionButton("Start Focus", Icons.Rounded.PlayArrow) { if (suggested != null) vm.startSuggested() else onGoMaps() }
+            else -> IosActionButton("Start ${mode.name}", Icons.Rounded.PlayArrow) {
+                suggested?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onGoMaps()
+            }
+        }
+
+        if (s == null && customTimers.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Saved configurations", style = MaterialTheme.typography.titleSmall)
+                    customTimers.forEach { t ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(t.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.duplicateCustomTimer(t.id) }) { Text("Copy") }
+                            TextButton(onClick = { vm.deleteCustomTimer(t.id) }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
         }
 
         if (s != null) {
@@ -199,6 +275,7 @@ fun FocusScreen(onGoMaps: () -> Unit) {
                 IconButton(onClick = { vm.complete() }) { Icon(Icons.Rounded.Check, contentDescription = "Complete session") }
                 IconButton(onClick = { vm.restart() }) { Icon(Icons.Rounded.Replay, contentDescription = "Restart session") }
                 IconButton(onClick = { vm.skip() }) { Icon(Icons.Rounded.SkipNext, contentDescription = "Skip session") }
+                if (s.timerType == TimerType.STOPWATCH) TextButton(onClick = { vm.addLap() }) { Text("Lap") }
                 IconButton(onClick = { vm.stop() }) { Icon(Icons.Rounded.Stop, contentDescription = "End session") }
             }
         }

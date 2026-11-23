@@ -7,6 +7,7 @@ import androidx.room.PrimaryKey
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerType
 
 @Entity(tableName = "projects")
 data class ProjectEntity(
@@ -72,6 +73,22 @@ data class FocusSessionEntity(
     // Pause/resume accuracy: banked focused seconds + start of the current running segment.
     val accumulatedSeconds: Long = 0,
     val resumeTimestamp: Long? = null,
+    val timerType: TimerType = TimerType.POMODORO,
+    val configJson: String = "",
+    val pausedSeconds: Long = 0,
+    val activeSeconds: Long = 0,
+    val lapsJson: String = "",
+    val pauseTimestamp: Long? = null,
+)
+
+@Entity(tableName = "custom_timers", indices = [Index("name")])
+data class CustomTimerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val timerType: TimerType = TimerType.CUSTOM,
+    val configJson: String = "{}",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "user_settings")
