@@ -111,22 +111,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 Text(project?.title ?: "Mind map", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             }
-            if (selected != null) {
-                // One horizontal scrolling line, in the requested order.
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick = { vm.addChild(selected.id) }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
-                    IconButton(onClick = { relationshipFor = selected }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
-                    IconButton(onClick = { summaryFor = selected }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
-                    IconButton(onClick = { boundaryFor = selected }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
-                    IconButton(onClick = { editing = selected }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
-                    IconButton(onClick = { renameSignal++ }) { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename") }
-                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.CallSplit, contentDescription = "Branch") }
-                    IconButton(onClick = { onAddTimer(selected) }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
-                    IconButton(onClick = { deleteTarget = selected }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
                         nodes.firstOrNull { it.parentId == null }?.let { vm.addChild(it.id) }
@@ -162,8 +147,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = onOpenDashboard) { Icon(Icons.Rounded.Dashboard, contentDescription = "Workspace dashboard") }
                     IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
                     IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
-                    IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
-                }
+                IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
             }
         }
         // Zoom controls dock to the right edge, near the bottom above the node panel.
