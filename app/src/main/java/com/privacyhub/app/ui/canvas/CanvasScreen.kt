@@ -126,7 +126,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = { deleteTarget = selected }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
                 }
             } else {
-                Row(Modifier.padding(horizontal = 4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
                         nodes.firstOrNull { it.parentId == null }?.let { vm.addChild(it.id) }
