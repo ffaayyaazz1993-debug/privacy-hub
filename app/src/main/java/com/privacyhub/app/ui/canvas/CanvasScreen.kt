@@ -103,7 +103,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                     AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
-                    AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
                     AssistChip(onClick = { relationshipFor = selected }, label = { Text("Relationship") })
                     AssistChip(onClick = { summaryFor = selected }, label = { Text("Summary") })
                     AssistChip(onClick = { boundaryFor = selected }, label = { Text("Boundary") })
