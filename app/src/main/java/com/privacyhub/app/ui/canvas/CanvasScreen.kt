@@ -141,6 +141,21 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         nodes.firstOrNull { it.parentId == null }?.let { boundaryFor = it }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
                     IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { editing = it }
+                    }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
+                    IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let {
+                            vm.selectedId = it.id; renameSignal++
+                        }
+                    }) { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename") }
+                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.CallSplit, contentDescription = "Branch") }
+                    IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { onAddTimer(it) }
+                    }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
+                    IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { deleteTarget = it }
+                    }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
+                    IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
