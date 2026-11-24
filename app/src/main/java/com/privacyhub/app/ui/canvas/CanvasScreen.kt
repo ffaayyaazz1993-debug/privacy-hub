@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
@@ -59,7 +57,7 @@ import com.privacyhub.app.util.formatClock
 import com.privacyhub.app.ui.review.NodeLearningDialog
 import com.privacyhub.app.ui.detox.NodeDetoxDialog
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity) -> Unit,
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
@@ -101,29 +99,21 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             }
             if (selected != null) {
-                // Structure first, then node properties, then the remaining actions.
-                Column(Modifier.fillMaxWidth()) {
-                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                        AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
-                        AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
-                    }
-                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                        AssistChip(onClick = { relationshipFor = selected }, label = { Text("Relationship") })
-                        AssistChip(onClick = { summaryFor = selected }, label = { Text("Summary") })
-                        AssistChip(onClick = { boundaryFor = selected }, label = { Text("Boundary") })
-                    }
-                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                        AssistChip(onClick = { editing = selected }, label = { Text("Edit") })
-                        AssistChip(onClick = { renameSignal++ }, label = { Text("Rename") })
-                        AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
-                        AssistChip(onClick = { onAddTimer(selected) }, label = { Text("Timer") })
-                        AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
-                        AssistChip(onClick = { showNodeExtras = !showNodeExtras },
-                            label = { Text(if (showNodeExtras) "Less" else "More") })
-                    }
+                // One horizontal scrolling line, in the requested order.
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
+                    AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
+                    AssistChip(onClick = { relationshipFor = selected }, label = { Text("Relationship") })
+                    AssistChip(onClick = { summaryFor = selected }, label = { Text("Summary") })
+                    AssistChip(onClick = { boundaryFor = selected }, label = { Text("Boundary") })
+                    AssistChip(onClick = { editing = selected }, label = { Text("Edit") })
+                    AssistChip(onClick = { renameSignal++ }, label = { Text("Rename") })
+                    AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
+                    AssistChip(onClick = { onAddTimer(selected) }, label = { Text("Timer") })
+                    AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
+                    AssistChip(onClick = { showNodeExtras = !showNodeExtras },
+                        label = { Text(if (showNodeExtras) "Less" else "More") })
                 }
             } else {
                 Row(Modifier.padding(horizontal = 4.dp)) {
@@ -148,6 +138,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         if (selected != null) {
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
                 onPlanner = onOpenPlanner,
+                onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
+                onRelationship = { relationshipFor = selected }, onSummary = { summaryFor = selected },
+                onBoundary = { boundaryFor = selected },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
