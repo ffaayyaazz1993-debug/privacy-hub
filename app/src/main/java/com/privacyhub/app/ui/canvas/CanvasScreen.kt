@@ -89,14 +89,15 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var detoxFor by remember { mutableStateOf<com.privacyhub.app.data.db.NodeEntity?>(null) }
     var renameSignal by remember { mutableStateOf(0) }
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
+    var showNodeExtras by remember { mutableStateOf(false) }
     var relationshipFor by remember { mutableStateOf<NodeEntity?>(null) }
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
-            // Long-press only selects; all actions live in the top icon row.
             vm.selectedId = id
+            showNodeExtras = !showNodeExtras
         }, onNodeDoubleTap = { id ->
             vm.selectedId = id
             editing = vm.nodes.value.find { it.id == id }
@@ -114,9 +115,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 // One horizontal scrolling line, in the requested order.
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick = { onStartFocus(selected) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Start focus") }
-                    IconButton(onClick = onOpenPlanner) { Icon(Icons.Rounded.CalendarMonth, contentDescription = "Planner") }
-                    IconButton(onClick = { detoxFor = selected }) { Icon(Icons.Rounded.Block, contentDescription = "Detox profile") }
                     IconButton(onClick = { vm.addChild(selected.id) }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { relationshipFor = selected }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
                     IconButton(onClick = { summaryFor = selected }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
@@ -164,7 +162,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
-            showExtras = false, modifier = Modifier.align(Alignment.BottomCenter))
+            showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 
