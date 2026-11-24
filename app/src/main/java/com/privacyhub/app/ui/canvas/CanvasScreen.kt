@@ -129,6 +129,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 Row(Modifier.padding(horizontal = 4.dp)) {
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { vm.addChild(it.id) }
+                    }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
+                    IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { relationshipFor = it }
+                    }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
+                    IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
