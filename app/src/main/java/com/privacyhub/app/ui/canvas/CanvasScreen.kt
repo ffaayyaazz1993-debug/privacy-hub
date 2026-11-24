@@ -52,7 +52,7 @@ import com.privacyhub.app.ui.detox.NodeDetoxDialog
 fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity) -> Unit,
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
                   onDetoxNode: (NodeEntity) -> Unit = {}, onOpenDashboard: () -> Unit = {},
-                  onAddTimer: (NodeEntity) -> Unit = {}) {
+                  onAddTimer: (NodeEntity) -> Unit = {}, onOpenPlanner: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
     val vm: CanvasViewModel = viewModel(factory = viewModelFactory { initializer { CanvasViewModel(repo, projectId) } })
@@ -121,6 +121,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }
         if (selected != null) {
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
+                onPlanner = onOpenPlanner,
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,

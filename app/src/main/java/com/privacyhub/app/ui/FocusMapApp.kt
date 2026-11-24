@@ -179,7 +179,8 @@ fun FocusMapApp() {
                         onRecall = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onReviewNode = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) },
-                        onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) })
+                        onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) },
+                        onOpenPlanner = { nav.navigate(Routes.PLANNER) })
                 }
             }
         }
