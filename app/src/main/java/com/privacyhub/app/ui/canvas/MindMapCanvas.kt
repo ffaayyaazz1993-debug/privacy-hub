@@ -37,6 +37,7 @@ import com.privacyhub.app.domain.layout.MindMapLayout
 import com.privacyhub.app.domain.layout.ZoomMath
 
 private const val TOUCH_SLOP = 20f
+private const val DOUBLE_TAP_MS = 320L
 
 private fun hitTest(screen: Offset, nodes: List<NodeEntity>, offset: Offset, scale: Float): Long? {
     val world = (screen - offset) / scale
@@ -48,6 +49,7 @@ private fun hitTest(screen: Offset, nodes: List<NodeEntity>, offset: Offset, sca
 
 @Composable
 fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
+                  onNodeDoubleTap: (Long) -> Unit = {},
                   modifier: Modifier = Modifier) {
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
@@ -71,6 +73,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
         modifier = modifier
             .onSizeChanged { viewport = it; vm.viewportSize = it }
             .pointerInput(Unit) {
+                var lastTapTime = 0L
+                var lastTapNodeId = -1L
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var draggingId: Long? = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
@@ -132,7 +136,19 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     }
                     if (startedNodeMove) draggingId?.let { vm.endMove(it) }
                     if (!isDragging && !longPressFired) {
-                        vm.selectedId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                        val id = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                        val now = System.currentTimeMillis()
+                        if (id != null && id == lastTapNodeId && now - lastTapTime <= DOUBLE_TAP_MS) {
+                            // Second tap of a double tap: select once, open editor, no duplicate select.
+                            lastTapNodeId = -1L; lastTapTime = 0L
+                            onNodeDoubleTap(id)
+                        } else {
+                            lastTapNodeId = id ?: -1L
+                            lastTapTime = now
+                            vm.selectedId = id
+                        }
+                    } else {
+                        lastTapNodeId = -1L; lastTapTime = 0L
                     }
                 }
             }

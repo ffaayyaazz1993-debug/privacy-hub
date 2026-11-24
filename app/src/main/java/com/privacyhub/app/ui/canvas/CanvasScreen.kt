@@ -71,6 +71,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         MindMapCanvas(vm, onNodeLongPress = { id ->
             vm.selectedId = id
             showNodeExtras = true
+        }, onNodeDoubleTap = { id ->
+            vm.selectedId = id
+            editing = vm.nodes.value.find { it.id == id }
         }, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
