@@ -16,6 +16,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CenterFocusStrong
@@ -102,17 +112,16 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 // One horizontal scrolling line, in the requested order.
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
-                    AssistChip(onClick = { relationshipFor = selected }, label = { Text("Relationship") })
-                    AssistChip(onClick = { summaryFor = selected }, label = { Text("Summary") })
-                    AssistChip(onClick = { boundaryFor = selected }, label = { Text("Boundary") })
-                    AssistChip(onClick = { editing = selected }, label = { Text("Edit") })
-                    AssistChip(onClick = { renameSignal++ }, label = { Text("Rename") })
-                    AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
-                    AssistChip(onClick = { onAddTimer(selected) }, label = { Text("Timer") })
-                    AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
-                    AssistChip(onClick = { showNodeExtras = !showNodeExtras },
-                        label = { Text(if (showNodeExtras) "Less" else "More") })
+                    IconButton(onClick = { vm.addChild(selected.id) }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
+                    IconButton(onClick = { relationshipFor = selected }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
+                    IconButton(onClick = { summaryFor = selected }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
+                    IconButton(onClick = { boundaryFor = selected }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
+                    IconButton(onClick = { editing = selected }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
+                    IconButton(onClick = { renameSignal++ }) { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename") }
+                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.CallSplit, contentDescription = "Branch") }
+                    IconButton(onClick = { onAddTimer(selected) }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
+                    IconButton(onClick = { deleteTarget = selected }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
+                    IconButton(onClick = { showNodeExtras = !showNodeExtras }) { Icon(Icons.Rounded.MoreHoriz, contentDescription = if (showNodeExtras) "Less" else "More") }
                 }
             } else {
                 Row(Modifier.padding(horizontal = 4.dp)) {
