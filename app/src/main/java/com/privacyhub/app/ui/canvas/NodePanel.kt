@@ -111,10 +111,10 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = onStartFocus, label = { Text("Start focus") })
+                    AssistChip(onClick = onDetox, label = { Text("Detox profile") })
                     AssistChip(onClick = onRecall, label = { Text("Create Recall Question") })
                     AssistChip(onClick = onReview, label = { Text("Review Questions") })
                     AssistChip(onClick = onProgress, label = { Text("Learning Progress") })
-                    AssistChip(onClick = onDetox, label = { Text("Detox profile") })
                     AssistChip(onClick = onEdit, label = { Text("Notes") })
                     AssistChip(onClick = onHistory, label = { Text("History") })
                     AssistChip(onClick = { vm.toggleCollapse(node.id) }, label = { Text(if (node.collapsed) "Expand" else "Collapse") })
