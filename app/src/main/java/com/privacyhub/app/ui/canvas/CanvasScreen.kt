@@ -135,6 +135,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         nodes.firstOrNull { it.parentId == null }?.let { relationshipFor = it }
                     }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
                     IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { summaryFor = it }
+                    }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
+                    IconButton(onClick = {
+                        nodes.firstOrNull { it.parentId == null }?.let { boundaryFor = it }
+                    }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
+                    IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
