@@ -6,6 +6,8 @@ object Routes {
     const val FOCUS = "focus"
     const val ANALYTICS = "analytics"
     const val TIMERS = "timers?nodeId={nodeId}"
+    const val TIMER_SELECT = "timerselect/{nodeId}"
+    fun timerSelect(nodeId: Long) = "timerselect/$nodeId"
     fun timers(nodeId: Long = 0L) = "timers?nodeId=$nodeId"
     const val SETTINGS = "settings"
     const val PLANNER = "planner"

@@ -56,6 +56,7 @@ import com.privacyhub.app.ui.review.ReviewScreen
 import com.privacyhub.app.ui.template.TemplateDashboardScreen
 import com.privacyhub.app.ui.settings.SettingsScreen
 import com.privacyhub.app.ui.timers.TimersScreen
+import com.privacyhub.app.ui.timers.TimerSelectScreen
 import com.privacyhub.app.ui.theme.FocusMapTheme
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -71,17 +72,9 @@ fun FocusMapApp() {
     val nav = rememberNavController()
     LaunchedEffect(Unit) { if (repo.sessions.getActive() != null) FocusSessionService.start(context) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    // "Start focus" never starts a timer directly: it opens the node-first picker.
     fun startFocus(node: NodeEntity) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        scope.launch {
-            val st = repo.settings.get() ?: UserSettingsEntity()
-            FocusSessionManager(repo).startTimer("Pomodoro", node.projectId, node.id,
-                SessionType.FOCUS, st.focusDurationSeconds)
-            FocusSessionService.start(context)
-            nav.navigate(Routes.FOCUS)
-        }
+        nav.navigate(Routes.timerSelect(node.id))
     }
 
     FocusMapTheme(themeMode = settings.theme) {
@@ -163,6 +156,14 @@ fun FocusMapApp() {
                                 if (n != null) nav.navigate(Routes.canvas(n.projectId))
                             }
                         })
+                }
+                composable(
+                    Routes.TIMER_SELECT,
+                    arguments = listOf(navArgument("nodeId") { type = NavType.LongType }),
+                ) { entry ->
+                    val nodeId = entry.arguments?.getLong("nodeId") ?: 0L
+                    TimerSelectScreen(nodeId = nodeId, onBack = { nav.popBackStack() },
+                        onOpenTimers = { nav.navigate(Routes.timers(nodeId)) })
                 }
                 composable(Routes.ANALYTICS) { AnalyticsScreen() }
                 composable(Routes.SETTINGS) { IosScreenEnter { SettingsScreen(
