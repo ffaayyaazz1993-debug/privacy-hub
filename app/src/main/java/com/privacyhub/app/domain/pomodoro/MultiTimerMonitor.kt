@@ -1,0 +1,97 @@
+package com.privacyhub.app.domain.pomodoro
+
+import com.privacyhub.app.FocusMapApplication
+import com.privacyhub.app.data.db.FocusSessionEntity
+import com.privacyhub.app.data.repo.FocusMapRepository
+import com.privacyhub.app.domain.model.TimerConfig
+import com.privacyhub.app.domain.model.TimerType
+import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * One shared clock for every timer card. No per-timer coroutine or polling loop:
+ * Room emits on state changes and this ticker supplies the current timestamp.
+ */
+object MultiTimerMonitor {
+    data class TimerRow(
+        val id: Long,
+        val name: String,
+        val projectId: Long,
+        val nodeId: Long,
+        val nodeTitle: String,
+        val projectName: String,
+        val mode: TimerType,
+        val status: String,
+        val display: String,
+        val progress: Float,
+        val laps: List<Long>,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val repo: FocusMapRepository get() = FocusMapApplication.instance.repository
+    val manager: FocusSessionManager by lazy { FocusSessionManager(repo) }
+    private val gson = Gson()
+
+    private val tick = MutableStateFlow(System.currentTimeMillis())
+
+    init {
+        scope.launch {
+            while (isActive) {
+                delay(1000)
+                tick.value = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val rows: StateFlow<List<TimerRow>> =
+        combine(repo.sessions.observeActiveTimers(), tick) { list, now ->
+            list.map { rowFor(it, now) }
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private suspend fun rowFor(s: FocusSessionEntity, now: Long): TimerRow {
+        val node = runCatching { repo.nodes.get(s.nodeId) }.getOrNull()
+        val project = runCatching { repo.projects.get(s.projectId) }.getOrNull()
+        val cfg = runCatching {
+            if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
+        }.getOrNull() ?: TimerConfig()
+        val openEnded = s.timerType == TimerType.STOPWATCH || s.plannedDurationSeconds <= 0
+        val elapsed = TimerMath.elapsedSeconds(s, now)
+        val (display, progress) = when (s.timerType) {
+            TimerType.STOPWATCH -> TimerMath.displayHms(elapsed) to 0f
+            TimerType.INTERVAL -> {
+                val st = TimerMath.intervalState(s, now, cfg)
+                val total = cfg.preparationSeconds + cfg.workSeconds * cfg.rounds +
+                    cfg.restSeconds * (cfg.rounds - 1)
+                TimerMath.displayHms(st.remaining) to
+                    (if (total > 0) st.totalElapsed.toFloat() / total else 0f)
+            }
+            else -> {
+                val rem = Pomodoro.remainingSeconds(s, now)
+                TimerMath.displayHms(if (openEnded) elapsed else rem) to Pomodoro.progress(s, now)
+            }
+        }
+        val laps = runCatching {
+            if (s.lapsJson.isBlank()) emptyList()
+            else gson.fromJson(s.lapsJson, Array<Long>::class.java)?.toList() ?: emptyList()
+        }.getOrDefault(emptyList())
+        return TimerRow(
+            id = s.id,
+            name = s.name.ifBlank { TimerMath.label(s.timerType) },
+            projectId = s.projectId, nodeId = s.nodeId,
+            nodeTitle = node?.title ?: "Node ${s.nodeId}",
+            projectName = project?.title ?: "Project ${s.projectId}",
+            mode = s.timerType, status = s.status.name,
+            display = display, progress = progress.coerceIn(0f, 1f), laps = laps,
+        )
+    }
+}

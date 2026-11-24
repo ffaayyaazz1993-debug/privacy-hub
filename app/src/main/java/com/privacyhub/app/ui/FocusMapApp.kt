@@ -55,6 +55,7 @@ import com.privacyhub.app.ui.animation.IosScreenEnter
 import com.privacyhub.app.ui.review.ReviewScreen
 import com.privacyhub.app.ui.template.TemplateDashboardScreen
 import com.privacyhub.app.ui.settings.SettingsScreen
+import com.privacyhub.app.ui.timers.TimersScreen
 import com.privacyhub.app.ui.theme.FocusMapTheme
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -76,7 +77,8 @@ fun FocusMapApp() {
         }
         scope.launch {
             val st = repo.settings.get() ?: UserSettingsEntity()
-            FocusSessionManager(repo).start(node.projectId, node.id, SessionType.FOCUS, st.focusDurationSeconds)
+            FocusSessionManager(repo).startTimer("Pomodoro", node.projectId, node.id,
+                SessionType.FOCUS, st.focusDurationSeconds)
             FocusSessionService.start(context)
             nav.navigate(Routes.FOCUS)
         }
@@ -121,11 +123,12 @@ fun FocusMapApp() {
                         onGoMaps = { nav.navigate(Routes.MAPS) },
                         onGoFocus = { nav.navigate(Routes.FOCUS) },
                         onGoSearch = { nav.navigate(Routes.SEARCH) },
+                        onGoTimers = { nav.navigate(Routes.timers()) },
                     ) } }
                 // Canvas screen excluded from enter animation: animating a fully rendered
                 // map on this low-end device measurably increased janky frames.
                 composable(Routes.MAPS) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvas(it)) }) }
-                composable(Routes.FOCUS) { IosScreenEnter { FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) }) } }
+                composable(Routes.FOCUS) { IosScreenEnter { FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) }, onGoTimers = { nav.navigate(Routes.timers()) }) } }
                 composable(Routes.PLANNER) { IosScreenEnter { PlannerScreen() } }
                 composable(Routes.DETOX) { IosScreenEnter { DetoxScreen() } }
                 composable(Routes.SEARCH) { SearchScreen(
@@ -148,6 +151,19 @@ fun FocusMapApp() {
                         onOpenCanvas = { nav.navigate(Routes.canvas(pid)) },
                     )
                 }
+                composable(
+                    Routes.TIMERS,
+                    arguments = listOf(navArgument("nodeId") { type = NavType.LongType; defaultValue = 0L }),
+                ) { entry ->
+                    val nodeId = entry.arguments?.getLong("nodeId") ?: 0L
+                    TimersScreen(presetNodeId = nodeId, onBack = { nav.popBackStack() },
+                        onOpenNode = { nodeId ->
+                            scope.launch {
+                                val n = repo.nodes.get(nodeId)
+                                if (n != null) nav.navigate(Routes.canvas(n.projectId))
+                            }
+                        })
+                }
                 composable(Routes.ANALYTICS) { AnalyticsScreen() }
                 composable(Routes.SETTINGS) { IosScreenEnter { SettingsScreen(
                     onGoReview = { nav.navigate(Routes.REVIEW) },
@@ -161,7 +177,8 @@ fun FocusMapApp() {
                     CanvasScreen(projectId = pid, onBack = { nav.popBackStack() }, onStartFocus = { node -> startFocus(node) },
                         onRecall = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onReviewNode = { node -> nav.navigate(Routes.reviewNode(node.id)) },
-                        onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) })
+                        onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) },
+                        onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) })
                 }
             }
         }

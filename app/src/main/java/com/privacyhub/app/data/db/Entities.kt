@@ -79,6 +79,10 @@ data class FocusSessionEntity(
     val activeSeconds: Long = 0,
     val lapsJson: String = "",
     val pauseTimestamp: Long? = null,
+    // Multi-timer identity: a session row is one independent timer instance.
+    val name: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
 )
 
 @Entity(tableName = "custom_timers", indices = [Index("name")])

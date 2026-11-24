@@ -58,6 +58,10 @@ interface SessionDao {
     fun observeActive(): Flow<FocusSessionEntity?>
     @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') ORDER BY startTimestamp DESC LIMIT 1")
     suspend fun getActive(): FocusSessionEntity?
+    @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') ORDER BY startTimestamp ASC")
+    suspend fun getActiveTimers(): List<FocusSessionEntity>
+    @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') ORDER BY startTimestamp ASC")
+    fun observeActiveTimers(): Flow<List<FocusSessionEntity>>
     @Query("SELECT * FROM sessions WHERE nodeId = :nodeId ORDER BY startTimestamp DESC") fun observeByNode(nodeId: Long): Flow<List<FocusSessionEntity>>
     @Query("SELECT * FROM sessions WHERE projectId = :projectId ORDER BY startTimestamp DESC") fun observeByProject(projectId: Long): Flow<List<FocusSessionEntity>>
     @Query("SELECT * FROM sessions ORDER BY startTimestamp DESC") fun observeAll(): Flow<List<FocusSessionEntity>>
@@ -86,6 +90,7 @@ interface SessionDao {
     @Query("DELETE FROM sessions WHERE nodeId = :nodeId") suspend fun deleteByNode(nodeId: Long)
     @Query("UPDATE sessions SET nodeId = :newNode WHERE nodeId = :oldNode")
     suspend fun reassignSessions(oldNode: Long, newNode: Long)
+    @Query("DELETE FROM sessions WHERE id = :id") suspend fun deleteById(id: Long)
 }
 
 @Dao

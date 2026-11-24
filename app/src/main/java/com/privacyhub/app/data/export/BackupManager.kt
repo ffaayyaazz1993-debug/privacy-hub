@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.first
 /** Open-JSON export/import so users are never locked in. Import merges (remaps ids). */
 class BackupManager(private val repo: FocusMapRepository) {
     data class Backup(
-        val version: Int = 7,
+        val version: Int = 8,
         val exportedAt: Long = System.currentTimeMillis(),
         val projects: List<ProjectEntity> = emptyList(),
         val nodes: List<NodeEntity> = emptyList(),
@@ -96,7 +96,7 @@ class BackupManager(private val repo: FocusMapRepository) {
     /** Returns the number of projects imported. Existing data is preserved. */
     suspend fun importJson(json: String): Int {
         val backup = deserialize(json) ?: throw IllegalArgumentException("Invalid or unsupported FocusMap backup file")
-        if (backup.version > 7) throw IllegalArgumentException("Backup version ${backup.version} is newer than supported (7)")
+        if (backup.version > 8) throw IllegalArgumentException("Backup version ${backup.version} is newer than supported (8)")
         val projectsIn = backup.projects.orEmpty()
         val nodesIn = backup.nodes.orEmpty()
         val sessionsIn = backup.sessions.orEmpty()

@@ -51,7 +51,8 @@ import com.privacyhub.app.ui.detox.NodeDetoxDialog
 @Composable
 fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity) -> Unit,
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
-                  onDetoxNode: (NodeEntity) -> Unit = {}, onOpenDashboard: () -> Unit = {}) {
+                  onDetoxNode: (NodeEntity) -> Unit = {}, onOpenDashboard: () -> Unit = {},
+                  onAddTimer: (NodeEntity) -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
     val vm: CanvasViewModel = viewModel(factory = viewModelFactory { initializer { CanvasViewModel(repo, projectId) } })
@@ -93,6 +94,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
                     AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
                     AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
+                    AssistChip(onClick = { onAddTimer(selected) }, label = { Text("Timer") })
                     AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
                     AssistChip(onClick = { showNodeExtras = !showNodeExtras },
                         label = { Text(if (showNodeExtras) "Less" else "More") })

@@ -32,6 +32,74 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         return id
     }
 
+    /** Multi-timer start: never touches any other timer instance. */
+    suspend fun startTimer(name: String, projectId: Long, nodeId: Long, type: SessionType,
+                           plannedSeconds: Int, timerType: TimerType = TimerType.POMODORO,
+                           configJson: String = ""): Long {
+        val now = System.currentTimeMillis()
+        val id = repo.sessions.insert(
+            FocusSessionEntity(
+                projectId = projectId, nodeId = nodeId, type = type,
+                startTimestamp = now, plannedDurationSeconds = plannedSeconds,
+                status = SessionStatus.RUNNING, accumulatedSeconds = 0, resumeTimestamp = now,
+                timerType = timerType, configJson = configJson, activeSeconds = 0, pausedSeconds = 0,
+                name = name.ifBlank { TimerMath.label(timerType) }, createdAt = now, updatedAt = now,
+            )
+        )
+        if (type == SessionType.FOCUS && timerType != TimerType.STOPWATCH) runCatching {
+            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L)
+        }
+        return id
+    }
+
+    suspend fun activeTimers(): List<FocusSessionEntity> = repo.sessions.getActiveTimers()
+    fun observeActiveTimers() = repo.sessions.observeActiveTimers()
+
+    private suspend fun timer(id: Long): FocusSessionEntity? = repo.sessions.get(id)
+
+    suspend fun pauseTimer(id: Long) { timer(id)?.let { pause(it); runCatching { repo.setPauseBehaviour(id, true) } } }
+    suspend fun resumeTimer(id: Long) { timer(id)?.let { resume(it); runCatching { repo.setPauseBehaviour(id, false) } } }
+
+    suspend fun stopTimer(id: Long) {
+        val s = timer(id) ?: return
+        stop(s)
+        runCatching { repo.releaseForPomodoro(id) }
+        timer(id)?.let { repo.sessions.update(it.copy(updatedAt = System.currentTimeMillis())) }
+    }
+
+    /** Reset keeps the same timer ID and row; elapsed history stays in analytics. */
+    suspend fun resetTimer(id: Long) {
+        val s = timer(id) ?: return
+        if (s.status != SessionStatus.RUNNING && s.status != SessionStatus.PAUSED) return
+        val now = System.currentTimeMillis()
+        repo.sessions.update(s.copy(status = SessionStatus.PAUSED, accumulatedSeconds = 0,
+            resumeTimestamp = null, pauseTimestamp = null, startTimestamp = now,
+            activeSeconds = 0, pausedSeconds = 0, lapsJson = "", updatedAt = now))
+    }
+
+    suspend fun completeTimer(id: Long, ranToEnd: Boolean = true) {
+        val s = timer(id) ?: return
+        complete(s, ranToEnd)
+        runCatching { repo.releaseForPomodoro(id) }
+    }
+
+    suspend fun deleteTimer(id: Long) {
+        runCatching { repo.releaseForPomodoro(id) }
+        repo.sessions.deleteById(id)
+    }
+
+    suspend fun lapTimer(id: Long) {
+        val s = timer(id) ?: return
+        if (s.status != SessionStatus.RUNNING) return
+        val list = ArrayList<Long>()
+        if (s.lapsJson.isNotBlank()) runCatching {
+            list.addAll(com.google.gson.Gson().fromJson(s.lapsJson, Array<Long>::class.java)?.toList() ?: emptyList())
+        }
+        list.add(Pomodoro.elapsedSeconds(s, System.currentTimeMillis()))
+        repo.sessions.update(s.copy(lapsJson = com.google.gson.Gson().toJson(list),
+            updatedAt = System.currentTimeMillis()))
+    }
+
     suspend fun pause(s: FocusSessionEntity) {
         if (s.status != SessionStatus.RUNNING) return
         val now = System.currentTimeMillis()

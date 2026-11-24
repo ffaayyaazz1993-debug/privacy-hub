@@ -102,7 +102,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun FocusScreen(onGoMaps: () -> Unit) {
+fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val active by vm.active.collectAsStateWithLifecycle()
@@ -182,6 +182,9 @@ fun FocusScreen(onGoMaps: () -> Unit) {
             }
         }
 
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onGoTimers) { Text("All timers") }
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             TimerType.entries.forEach { t ->
                 FilterChip(selected = mode == t, onClick = { if (s == null) mode = t },

@@ -96,7 +96,7 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     fun startFocus(projectId: Long, nodeId: Long) {
         viewModelScope.launch {
             val settings = repo.settings.get() ?: com.privacyhub.app.data.db.UserSettingsEntity()
-            manager.start(projectId, nodeId, SessionType.FOCUS, settings.focusDurationSeconds)
+            manager.startTimer("Pomodoro", projectId, nodeId, SessionType.FOCUS, settings.focusDurationSeconds)
             FocusSessionService.start(app)
         }
     }
@@ -109,7 +109,7 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
                    config: TimerConfig = TimerConfig()) {
         viewModelScope.launch {
             val json = if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) gson.toJson(config) else ""
-            manager.start(projectId, nodeId, SessionType.FOCUS, plannedSeconds, type, json)
+            manager.startTimer(type.name, projectId, nodeId, SessionType.FOCUS, plannedSeconds, type, json)
             FocusSessionService.start(app)
         }
     }

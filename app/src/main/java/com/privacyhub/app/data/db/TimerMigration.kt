@@ -17,3 +17,14 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_custom_timers_name ON custom_timers(name)")
     }
 }
+
+/** Additive v8: multiple concurrent timer instances (name + creation/update stamps). */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE sessions ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE sessions ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE sessions SET createdAt = startTimestamp, updatedAt = startTimestamp WHERE createdAt = 0")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_sessions_status ON sessions(status)")
+    }
+}
