@@ -118,22 +118,30 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             } else {
                 Row(Modifier.padding(horizontal = 4.dp)) {
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
-                    IconButton(onClick = { vm.zoomIn() }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
-                    IconButton(onClick = { vm.zoomOut() }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
                     IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
-                    IconButton(onClick = {
-                        vm.requestFit()
-                        Toast.makeText(context, "Fit to screen", Toast.LENGTH_SHORT).show()
-                    }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
                     IconButton(onClick = onOpenDashboard) { Icon(Icons.Rounded.Dashboard, contentDescription = "Workspace dashboard") }
                     IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
                     IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
                     IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
                 }
             }
+        }
+        // Zoom controls dock to the right edge, near the bottom above the node panel.
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 170.dp)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                .padding(2.dp)
+        ) {
+            IconButton(onClick = { vm.zoomIn() }) { Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom in") }
+            IconButton(onClick = { vm.zoomOut() }) { Icon(Icons.Rounded.ZoomOut, contentDescription = "Zoom out") }
+            IconButton(onClick = {
+                vm.requestFit()
+                Toast.makeText(context, "Fit to screen", Toast.LENGTH_SHORT).show()
+            }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
         }
         if (selected != null) {
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
