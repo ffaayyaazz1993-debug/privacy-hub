@@ -55,7 +55,7 @@ data class NodeEntity(
 
 @Entity(
     tableName = "sessions",
-    indices = [Index("projectId"), Index("nodeId"), Index("startTimestamp")],
+    indices = [Index("projectId"), Index("nodeId"), Index("startTimestamp"), Index("status")],
 )
 data class FocusSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

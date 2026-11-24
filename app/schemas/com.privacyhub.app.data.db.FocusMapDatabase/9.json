@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 8,
-    "identityHash": "f0d10bf3997a710d47b2d911c88d44bf",
+    "version": 9,
+    "identityHash": "3a60042f61485ba117a24cccb541b050",
     "entities": [
       {
         "tableName": "projects",
@@ -407,6 +407,15 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_sessions_startTimestamp` ON `${TABLE_NAME}` (`startTimestamp`)"
+          },
+          {
+            "name": "index_sessions_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sessions_status` ON `${TABLE_NAME}` (`status`)"
           }
         ],
         "foreignKeys": []
@@ -1789,7 +1798,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f0d10bf3997a710d47b2d911c88d44bf')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3a60042f61485ba117a24cccb541b050')"
     ]
   }
 }

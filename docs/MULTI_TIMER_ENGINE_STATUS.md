@@ -28,6 +28,15 @@
 - Resetting a timer returned it to PAUSED without touching others.
 - Debug + release + AAB build; JVM tests pass.
 
+## Crash found on device and fixed (v9)
+The v7/v8 migrations used ALTER TABLE ... DEFAULT ..., but the entity declares no
+column defaults, so Room's schema validation killed the app at launch
+("Migration didn't properly handle: sessions"). Fixed by rebuilding the sessions
+table in migrations 7->9 and 8->9 (same rows/IDs/history, DDL matching the entity),
+and declaring the status index on the entity. Verified on the real device: the
+previously crashing install upgraded in place with all projects and the active
+session intact, no crash.
+
 ## Bug found and fixed during verification
 `stopTimer` re-wrote the pre-stop snapshot (status RUNNING) after stopping, reviving
 the timer. Now re-reads the row before updating `updatedAt`.

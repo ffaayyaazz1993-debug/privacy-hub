@@ -28,3 +28,63 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_sessions_status ON sessions(status)")
     }
 }
+
+
+/**
+ * Room compares column defaults exactly. The earlier v7/v8 ALTER TABLE statements added
+ * DEFAULT literals that the entity does not declare, so rebuild the table instead of
+ * altering it. All rows, IDs and history are preserved.
+ */
+private const val SESSIONS_DDL =
+    "CREATE TABLE IF NOT EXISTS `sessions_new` (" +
+        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+        "`projectId` INTEGER NOT NULL, `nodeId` INTEGER NOT NULL, `type` TEXT NOT NULL, " +
+        "`startTimestamp` INTEGER NOT NULL, `endTimestamp` INTEGER, " +
+        "`plannedDurationSeconds` INTEGER NOT NULL, `actualDurationSeconds` INTEGER NOT NULL, " +
+        "`status` TEXT NOT NULL, `notes` TEXT NOT NULL, `review` TEXT, `understood` INTEGER, " +
+        "`accumulatedSeconds` INTEGER NOT NULL, `resumeTimestamp` INTEGER, " +
+        "`timerType` TEXT NOT NULL, `configJson` TEXT NOT NULL, " +
+        "`pausedSeconds` INTEGER NOT NULL, `activeSeconds` INTEGER NOT NULL, " +
+        "`lapsJson` TEXT NOT NULL, `pauseTimestamp` INTEGER, " +
+        "`name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+
+private fun SupportSQLiteDatabase.rebuildSessions(columns: String, select: String) {
+    execSQL(SESSIONS_DDL)
+    execSQL("INSERT INTO sessions_new ($columns) SELECT $select FROM sessions")
+    execSQL("DROP TABLE sessions")
+    execSQL("ALTER TABLE sessions_new RENAME TO sessions")
+    execSQL("CREATE INDEX IF NOT EXISTS index_sessions_projectId ON sessions(projectId)")
+    execSQL("CREATE INDEX IF NOT EXISTS index_sessions_nodeId ON sessions(nodeId)")
+    execSQL("CREATE INDEX IF NOT EXISTS index_sessions_startTimestamp ON sessions(startTimestamp)")
+    execSQL("CREATE INDEX IF NOT EXISTS index_sessions_status ON sessions(status)")
+}
+
+/** v7 rows predate the multi-timer identity columns. */
+val MIGRATION_7_9 = object : Migration(7, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.rebuildSessions(
+            "id, projectId, nodeId, type, startTimestamp, endTimestamp, plannedDurationSeconds, " +
+                "actualDurationSeconds, status, notes, review, understood, accumulatedSeconds, " +
+                "resumeTimestamp, timerType, configJson, pausedSeconds, activeSeconds, lapsJson, " +
+                "pauseTimestamp, name, createdAt, updatedAt",
+            "id, projectId, nodeId, type, startTimestamp, endTimestamp, plannedDurationSeconds, " +
+                "actualDurationSeconds, status, notes, review, understood, accumulatedSeconds, " +
+                "resumeTimestamp, timerType, configJson, pausedSeconds, activeSeconds, lapsJson, " +
+                "pauseTimestamp, '', startTimestamp, startTimestamp")
+    }
+}
+
+/** Repairs databases already migrated by the broken v8 ALTER TABLE path. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.rebuildSessions(
+            "id, projectId, nodeId, type, startTimestamp, endTimestamp, plannedDurationSeconds, " +
+                "actualDurationSeconds, status, notes, review, understood, accumulatedSeconds, " +
+                "resumeTimestamp, timerType, configJson, pausedSeconds, activeSeconds, lapsJson, " +
+                "pauseTimestamp, name, createdAt, updatedAt",
+            "id, projectId, nodeId, type, startTimestamp, endTimestamp, plannedDurationSeconds, " +
+                "actualDurationSeconds, status, notes, review, understood, accumulatedSeconds, " +
+                "resumeTimestamp, timerType, configJson, pausedSeconds, activeSeconds, lapsJson, " +
+                "pauseTimestamp, name, createdAt, updatedAt")
+    }
+}
