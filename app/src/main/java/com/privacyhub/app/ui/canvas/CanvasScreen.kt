@@ -19,6 +19,9 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
@@ -85,7 +88,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var progressFor by remember { mutableStateOf<com.privacyhub.app.data.db.NodeEntity?>(null) }
     var detoxFor by remember { mutableStateOf<com.privacyhub.app.data.db.NodeEntity?>(null) }
     var renameSignal by remember { mutableStateOf(0) }
-    var showNodeExtras by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
     var relationshipFor by remember { mutableStateOf<NodeEntity?>(null) }
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
@@ -112,6 +114,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 // One horizontal scrolling line, in the requested order.
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    IconButton(onClick = { onStartFocus(selected) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Start focus") }
+                    IconButton(onClick = onOpenPlanner) { Icon(Icons.Rounded.CalendarMonth, contentDescription = "Planner") }
+                    IconButton(onClick = { detoxFor = selected }) { Icon(Icons.Rounded.Block, contentDescription = "Detox profile") }
                     IconButton(onClick = { vm.addChild(selected.id) }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { relationshipFor = selected }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
                     IconButton(onClick = { summaryFor = selected }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
@@ -121,7 +126,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.CallSplit, contentDescription = "Branch") }
                     IconButton(onClick = { onAddTimer(selected) }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
                     IconButton(onClick = { deleteTarget = selected }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
-                    IconButton(onClick = { showNodeExtras = !showNodeExtras }) { Icon(Icons.Rounded.MoreHoriz, contentDescription = if (showNodeExtras) "Less" else "More") }
                 }
             } else {
                 Row(Modifier.padding(horizontal = 4.dp)) {
@@ -160,7 +164,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
-            showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
+            showExtras = false, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 
