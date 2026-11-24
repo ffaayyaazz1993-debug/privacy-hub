@@ -6,9 +6,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -21,7 +25,11 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AssistChip
@@ -42,12 +50,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.domain.model.SessionStatus
+import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.ui.repository
+import com.privacyhub.app.util.formatClock
 import com.privacyhub.app.ui.review.NodeLearningDialog
 import com.privacyhub.app.ui.detox.NodeDetoxDialog
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity) -> Unit,
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
@@ -67,6 +79,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var renameSignal by remember { mutableStateOf(0) }
     var showNodeExtras by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
+    var relationshipFor by remember { mutableStateOf<NodeEntity?>(null) }
+    var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
+    var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
@@ -86,18 +101,29 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             }
             if (selected != null) {
-                // Node-specific tools live at the TOP. Edit is the first action, always visible.
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    AssistChip(onClick = { editing = selected }, label = { Text("Edit") })
-                    AssistChip(onClick = { renameSignal++ }, label = { Text("Rename") })
-                    AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
-                    AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
-                    AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
-                    AssistChip(onClick = { onAddTimer(selected) }, label = { Text("Timer") })
-                    AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
-                    AssistChip(onClick = { showNodeExtras = !showNodeExtras },
-                        label = { Text(if (showNodeExtras) "Less" else "More") })
+                // Structure first, then node properties, then the remaining actions.
+                Column(Modifier.fillMaxWidth()) {
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        AssistChip(onClick = { vm.addChild(selected.id) }, label = { Text("Child") })
+                        AssistChip(onClick = { vm.addSibling(selected.id) }, label = { Text("Sibling") })
+                    }
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        AssistChip(onClick = { relationshipFor = selected }, label = { Text("Relationship") })
+                        AssistChip(onClick = { summaryFor = selected }, label = { Text("Summary") })
+                        AssistChip(onClick = { boundaryFor = selected }, label = { Text("Boundary") })
+                    }
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        AssistChip(onClick = { editing = selected }, label = { Text("Edit") })
+                        AssistChip(onClick = { renameSignal++ }, label = { Text("Rename") })
+                        AssistChip(onClick = { vm.addBranch() }, label = { Text("Branch") })
+                        AssistChip(onClick = { onAddTimer(selected) }, label = { Text("Timer") })
+                        AssistChip(onClick = { deleteTarget = selected }, label = { Text("Delete") })
+                        AssistChip(onClick = { showNodeExtras = !showNodeExtras },
+                            label = { Text(if (showNodeExtras) "Less" else "More") })
+                    }
                 }
             } else {
                 Row(Modifier.padding(horizontal = 4.dp)) {
@@ -149,4 +175,93 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
             onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
     }
+    relationshipFor?.let { n ->
+        NodeRelationshipDialog(node = n, allNodes = nodes, onDismiss = { relationshipFor = null },
+            onSave = { parentId -> vm.updateNode(n.copy(parentId = parentId)); relationshipFor = null })
+    }
+    summaryFor?.let { n ->
+        val ss by vm.projectSessions.collectAsStateWithLifecycle()
+        NodeSummaryDialog(node = n, sessions = ss.filter { it.nodeId == n.id }, onDismiss = { summaryFor = null })
+    }
+    boundaryFor?.let { n ->
+        NodeBoundaryDialog(node = n, onDismiss = { boundaryFor = null },
+            onSave = { note -> vm.updateNode(n.copy(boundaryNote = note)); boundaryFor = null })
+    }
 }
+
+/** Parent picker that refuses to create a cycle (self or any descendant). */
+@Composable
+private fun NodeRelationshipDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -> Unit,
+                                   onSave: (Long?) -> Unit) {
+    fun descendants(root: Long): Set<Long> {
+        val children = allNodes.filter { it.parentId == root }.map { it.id }
+        return (children + children.flatMap { descendants(it) }).toSet()
+    }
+    val invalid = setOf(node.id) + descendants(node.id)
+    val candidates = allNodes.filter { it.id !in invalid }
+    var chosen by remember { mutableStateOf(node.parentId) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Relationship") },
+        text = {
+            Column {
+                Text("Node: ${node.title}", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text("Parent", style = MaterialTheme.typography.labelLarge)
+                Column {
+                    TextButton(onClick = { chosen = null }) { Text(if (chosen == null) "• No parent (root)" else "No parent (root)") }
+                    candidates.take(12).forEach { c ->
+                        TextButton(onClick = { chosen = c.id }) {
+                            Text(if (chosen == c.id) "• ${c.title}" else c.title, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(chosen) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable
+private fun NodeSummaryDialog(node: NodeEntity, sessions: List<FocusSessionEntity>, onDismiss: () -> Unit) {
+    val done = sessions.count { it.status == SessionStatus.COMPLETED && it.type == SessionType.FOCUS }
+    val running = sessions.count { it.status == SessionStatus.RUNNING || it.status == SessionStatus.PAUSED }
+    val focusSeconds = sessions.filter { it.type == SessionType.FOCUS }.sumOf { it.actualDurationSeconds.toLong() }
+    val paused = sessions.sumOf { it.pausedSeconds }
+    val avg = if (done > 0) focusSeconds / done else 0L
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Summary") },
+        text = {
+            Column {
+                Text(node.title, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text("Estimated sessions: ${node.estimatedSessions}")
+                Text("Completed sessions: ${node.completedSessions}")
+                Text("Timer records here: ${sessions.size}")
+                Text("Completed focus: $done")
+                Text("Active now: $running")
+                Text("Focus time recorded: ${formatClock(focusSeconds)}")
+                Text("Paused time: ${formatClock(paused)}")
+                Text("Average session: ${formatClock(avg)}")
+                if (node.boundaryNote.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Boundary: ${node.boundaryNote}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("Close") } })
+}
+
+@Composable
+private fun NodeBoundaryDialog(node: NodeEntity, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var note by remember { mutableStateOf(node.boundaryNote) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Boundary / scope note") },
+        text = {
+            Column {
+                Text(node.title, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Scope or limit note") },
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(note) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+

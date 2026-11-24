@@ -88,3 +88,35 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
                 "pauseTimestamp, name, createdAt, updatedAt")
     }
 }
+
+
+/** Additive v10: per-node scope/limit note, stored without altering existing rows. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `nodes_new` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`projectId` INTEGER NOT NULL, `parentId` INTEGER, `title` TEXT NOT NULL, " +
+                "`description` TEXT NOT NULL, `notes` TEXT NOT NULL, " +
+                "`positionX` REAL NOT NULL, `positionY` REAL NOT NULL, " +
+                "`estimatedSessions` INTEGER NOT NULL, `completedSessions` INTEGER NOT NULL, " +
+                "`totalFocusSeconds` INTEGER NOT NULL, `status` TEXT NOT NULL, " +
+                "`priority` INTEGER NOT NULL, `colorArgb` INTEGER NOT NULL, `icon` TEXT NOT NULL, " +
+                "`startDate` INTEGER NOT NULL, `dueDate` INTEGER NOT NULL, " +
+                "`taskStatus` TEXT NOT NULL, `dependencies` TEXT NOT NULL, " +
+                "`collapsed` INTEGER NOT NULL, `boundaryNote` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL(
+            "INSERT INTO nodes_new (id, projectId, parentId, title, description, notes, positionX, positionY, " +
+                "estimatedSessions, completedSessions, totalFocusSeconds, status, priority, colorArgb, icon, " +
+                "startDate, dueDate, taskStatus, dependencies, collapsed, boundaryNote, createdAt, updatedAt) " +
+                "SELECT id, projectId, parentId, title, description, notes, positionX, positionY, " +
+                "estimatedSessions, completedSessions, totalFocusSeconds, status, priority, colorArgb, icon, " +
+                "startDate, dueDate, taskStatus, dependencies, collapsed, '', createdAt, updatedAt FROM nodes")
+        db.execSQL("DROP TABLE nodes")
+        db.execSQL("ALTER TABLE nodes_new RENAME TO nodes")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_nodes_projectId ON nodes(projectId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_nodes_parentId ON nodes(parentId)")
+    }
+}
