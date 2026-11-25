@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -138,10 +140,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         actionNode?.let { vm.addChild(it.id) }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
-                    IconButton(onClick = { vm.toggleMultiSelectMode() }) {
+                    IconButton(onClick = { vm.toggleMultiSelectMode() },
+                        colors = toggleIconColors(vm.multiSelectMode)) {
                         Icon(Icons.Rounded.DoneAll, contentDescription = "Select nodes")
                     }
-                    IconButton(onClick = { vm.toggleSummaryMode() }) {
+                    IconButton(onClick = { vm.toggleSummaryMode() },
+                        colors = toggleIconColors(vm.summaryMode)) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = "Create summary")
                     }
                     IconButton(onClick = {
@@ -167,7 +171,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 IconButton(onClick = {
                     vm.startConnect(actionNode?.id)
                     Toast.makeText(context, "Tap another node to connect", Toast.LENGTH_SHORT).show()
-                }) { Icon(Icons.Rounded.Link, contentDescription = "Connect") }
+                }, colors = toggleIconColors(vm.connectMode)) {
+                Icon(Icons.Rounded.Link, contentDescription = "Connect") }
                     IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
@@ -193,7 +198,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 vm.requestFit()
                 Toast.makeText(context, "Fit to screen", Toast.LENGTH_SHORT).show()
             }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
-            IconButton(onClick = { editMenuExpanded = !editMenuExpanded }) {
+            IconButton(onClick = { editMenuExpanded = !editMenuExpanded },
+                colors = toggleIconColors(editMenuExpanded)) {
                 Icon(Icons.Rounded.Edit, contentDescription = "Edit menu")
             }
         }
@@ -385,7 +391,12 @@ private val toolbarLegend = listOf(
 )
 
 @Composable
+private fun toggleIconColors(active: Boolean) = IconButtonDefaults.iconButtonColors(
+    containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+    contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                   else MaterialTheme.colorScheme.onSurfaceVariant)
 
+@Composable
 private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Child (+ in circle)" -> Icons.Rounded.AddCircleOutline
     "Add branch (+)", "Branch" -> Icons.Rounded.Add
