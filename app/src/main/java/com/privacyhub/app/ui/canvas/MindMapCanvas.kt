@@ -89,6 +89,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                   onConnectorDoubleTap: (Long) -> Unit = {},
                   modifier: Modifier = Modifier) {
     val nodes by vm.nodes.collectAsStateWithLifecycle()
+    val connectors by vm.connectors.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
     val nodeFill = MaterialTheme.colorScheme.surfaceVariant
     val nodeText = MaterialTheme.colorScheme.onSurface
@@ -99,6 +100,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     val rootText = MaterialTheme.colorScheme.onPrimaryContainer
     val connectorColor = MaterialTheme.colorScheme.tertiary
     val labelBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    val activeConnectorId = vm.selectedConnectorId
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(false) }
@@ -260,7 +262,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
         fun visible(r: Rect): Boolean = r.overlaps(viewRect)
 
         // Relationship connectors: independent links drawn behind hierarchy edges and nodes.
-        for (c in vm.connectors.value) {
+        for (c in connectors) {
             val pts = connectorScreenPoints(c, byId, offset, scale) ?: continue
             if (pts.none { visible(Rect(it - Offset(20f, 20f), it + Offset(20f, 20f))) }) continue
             val cp = if (pts.size > 2) pts[pts.size / 2] else (pts.first() + pts.last()) / 2f
@@ -276,7 +278,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     }
                 }
             }
-            val selected = c.id == vm.selectedConnectorId
+            val selected = c.id == activeConnectorId
             val effect = when (c.linePattern) {
                 "dashed" -> PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
                 "dotted" -> PathEffect.dashPathEffect(floatArrayOf(3f, 8f), 0f)

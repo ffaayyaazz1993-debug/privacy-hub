@@ -245,10 +245,14 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     }
 
     fun updateConnector(c: RelationshipConnector) {
-        viewModelScope.launch { repo.connectors.update(c.copy(updatedAt = System.currentTimeMillis())) }
+        val next = c.copy(updatedAt = System.currentTimeMillis())
+        // Update UI state synchronously so the canvas redraws while the panel is still open.
+        _connectors.value = _connectors.value.map { if (it.id == next.id) next else it }
+        viewModelScope.launch { repo.connectors.update(next) }
     }
 
     fun deleteConnector(id: Long) {
+        _connectors.value = _connectors.value.filterNot { it.id == id }
         viewModelScope.launch { repo.connectors.deleteById(id) }
         selectedConnectorId = null
     }
