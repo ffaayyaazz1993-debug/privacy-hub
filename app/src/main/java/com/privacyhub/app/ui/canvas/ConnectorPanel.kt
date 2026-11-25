@@ -85,7 +85,7 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
     LaunchedEffect(saved) { if (saved) { delay(1800); saved = false } }
 
     Card(modifier.imePadding().fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)
+        Column(Modifier.fillMaxWidth().heightIn(max = 220.dp)
             .verticalScroll(rememberScrollState()).padding(12.dp)) {
             Text("RELATIONSHIP CONNECTOR", style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold)
