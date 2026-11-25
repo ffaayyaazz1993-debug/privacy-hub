@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -119,6 +120,19 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         redoStack.clear(); syncCounts()
     }
 
+
+    /** Place a summary topic beside the group, pushed outward until it clears other topics. */
+    private fun summaryTopicX(left: Float, right: Float, cy: Float, parentCx: Float,
+                              topic: NodeEntity, others: List<NodeEntity>): Float {
+        val rightSide = (left + right) / 2f >= parentCx
+        var x = if (rightSide) right + 240f else left - 240f
+        repeat(12) {
+            val r = MindMapLayout.nodeRect(topic.copy(positionX = x, positionY = cy))
+            if (others.none { r.overlaps(MindMapLayout.nodeRect(it)) }) return x
+            x += if (rightSide) 90f else -90f
+        }
+        return x
+    }
     /** Keep detached summary topics beside their member group, including migrated records. */
     private fun repositionSummaryTopics() {
         val byId = _nodes.value.associateBy { it.id }
@@ -131,8 +145,8 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
             val cy = rects.map { it.center.y }.average().toFloat()
             val parentCx = byId[s.parentNodeId]?.let { MindMapLayout.nodeRect(it).center.x }
                 ?: (left + right) / 2f
-            val rightSide = (left + right) / 2f >= parentCx
-            val x = if (rightSide) right + 110f else left - 110f
+            val x = summaryTopicX(left, right, cy, parentCx, topic,
+                _nodes.value.filter { it.id != topic.id })
             if (topic.positionX != x || topic.positionY != cy) {
                 val moved = topic.copy(positionX = x, positionY = cy)
                 _nodes.value = _nodes.value.map { if (it.id == topic.id) moved else it }
@@ -212,15 +226,27 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     }
 
     // ---- drag (undo snapshot once at start; persist at end) ----
-    fun beginMove() { pushUndo() }
+    private var dragSummaryTopicIds = emptySet<Long>()
+
+    fun beginMove() { pushUndo(); dragSummaryTopicIds = emptySet() }
     fun moveNode(nodeId: Long, worldDelta: Offset) {
+        // Summary label is not independently draggable; it follows its grouped topic.
+        if (_nodes.value.firstOrNull { it.id == nodeId }?.isSummaryTopic == true) return
+        val attached = _summaries.value.filter { nodeId in it.members }.map { it.topicNodeId }.toSet()
+        dragSummaryTopicIds = attached
         _nodes.value = _nodes.value.map {
-            if (it.id == nodeId) it.copy(positionX = it.positionX + worldDelta.x, positionY = it.positionY + worldDelta.y) else it
+            if (it.id == nodeId || it.id in attached)
+                it.copy(positionX = it.positionX + worldDelta.x, positionY = it.positionY + worldDelta.y)
+            else it
         }
     }
     fun endMove(nodeId: Long) {
-        val n = _nodes.value.find { it.id == nodeId } ?: return
-        viewModelScope.launch { repo.nodes.update(n.copy(updatedAt = System.currentTimeMillis())) }
+        val ids = setOf(nodeId) + dragSummaryTopicIds
+        val moved = _nodes.value.filter { it.id in ids }
+        dragSummaryTopicIds = emptySet()
+        viewModelScope.launch {
+            moved.forEach { repo.nodes.update(it.copy(updatedAt = System.currentTimeMillis())) }
+        }
     }
 
     fun autoArrange() {
@@ -229,6 +255,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         viewModelScope.launch {
             _nodes.value.forEach { n -> pos[n.id]?.let { repo.nodes.update(n.copy(positionX = it.x, positionY = it.y)) } }
             reload()
+            repositionSummaryTopics()
             requestFit()
         }
     }
@@ -358,20 +385,17 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
                 .sortedWith(compareBy({ it.positionY }, { it.positionX }))
             val indices = members.map { siblings.indexOf(it) }
             if (indices.any { it < 0 }) { skipped += "unknown sibling order"; continue }
-            val lo = indices.minOrNull()!!; val hi = indices.maxOrNull()!!
-            if (indices.toSet() != (lo..hi).toSet()) {
-                skipped += "non-contiguous topics in one branch"
-                continue
-            }
-            val inRange = siblings.subList(lo, hi + 1)
+            // Selected siblings may be non-adjacent: one summary still groups exactly those topics.
+            val inRange = indices.sorted().map { siblings[it] }
             val rects = inRange.map { MindMapLayout.nodeRect(it) }
             val cy = rects.map { it.center.y }.average().toFloat()
             val left = rects.minOf { it.left }; val right = rects.maxOf { it.right }
             val parentCx = MindMapLayout.nodeRect(_nodes.value.first { it.id == parentId }).center.x
-            val rightSide = (left + right) / 2f >= parentCx
-            // Detached, typed summary topic placed beyond the brace, never inside the branch.
-            val topic = NodeEntity(projectId = projectId, parentId = null, isSummaryTopic = true,
-                title = "", positionX = if (rightSide) right + 110f else left - 110f, positionY = cy)
+            val base = NodeEntity(projectId = projectId, parentId = null, isSummaryTopic = true,
+                title = "", positionY = cy)
+            // Detached, typed summary topic placed beyond the brace, never on top of a topic.
+            val topic = base.copy(positionX = summaryTopicX(left, right, cy, parentCx,
+                base.copy(positionX = 0f), _nodes.value))
             val topicNodeId = repo.nodes.insert(topic)
             // Keep canvas state in sync immediately; a Room Flow restart is not enough.
             _nodes.value = _nodes.value + topic.copy(id = topicNodeId)
