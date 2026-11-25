@@ -370,6 +370,8 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
 
     fun toggleMultiSelected(id: Long) {
         if (!multiSelectMode) return
+        val node = _nodes.value.firstOrNull { it.id == id } ?: return
+        if (node.parentId == null) return // central topic and summary labels are not selectable
         multiSelectedIds = if (id in multiSelectedIds) multiSelectedIds - id else multiSelectedIds + id
     }
 
