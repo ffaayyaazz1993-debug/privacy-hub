@@ -342,11 +342,15 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
             val cy = inRange.map { MindMapLayout.nodeRect(it).center.y }.average().toFloat()
             val cx = inRange.map { MindMapLayout.nodeRect(it).center.x }.average().toFloat()
             val parentCx = MindMapLayout.nodeRect(_nodes.value.first { it.id == parentId }).center.x
-            val topicNodeId = repo.nodes.insert(NodeEntity(projectId = projectId, parentId = parentId,
-                title = "", positionX = cx + if (cx >= parentCx) 220f else -220f, positionY = cy))
-            val summaryId = repo.summaries.insert(MindMapSummary(projectId = projectId,
-                parentNodeId = parentId, topicNodeId = topicNodeId,
-                memberIds = inRange.map { it.id }.joinToString(",")))
+            val topic = NodeEntity(projectId = projectId, parentId = parentId,
+                title = "", positionX = cx + if (cx >= parentCx) 220f else -220f, positionY = cy)
+            val topicNodeId = repo.nodes.insert(topic)
+            // Keep canvas state in sync immediately; a Room Flow restart is not enough.
+            _nodes.value = _nodes.value + topic.copy(id = topicNodeId)
+            val summary = MindMapSummary(projectId = projectId, parentNodeId = parentId,
+                topicNodeId = topicNodeId, memberIds = inRange.map { it.id }.joinToString(","))
+            val summaryId = repo.summaries.insert(summary)
+            _summaries.value = _summaries.value + summary.copy(id = summaryId)
             selectedSummaryId = summaryId
             created++
         }
@@ -370,8 +374,9 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         val topicId = s.topicNodeId
         val node = _nodes.value.firstOrNull { it.id == topicId } ?: return
         updateSummary(s)
-        viewModelScope.launch { repo.nodes.update(node.copy(title = text)) }
         _nodes.value = _nodes.value.map { if (it.id == topicId) it.copy(title = text) else it }
+        viewModelScope.launch { repo.nodes.update(node.copy(title = text)) }
+        selectedSummaryId = null // save completes: dismiss the summary panel
     }
 
     fun adjustSummaryScope(summaryId: Long, edge: String, delta: Int) {
