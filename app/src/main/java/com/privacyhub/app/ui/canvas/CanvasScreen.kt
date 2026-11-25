@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircleOutline
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -68,7 +67,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
 import kotlinx.coroutines.launch
 import com.privacyhub.app.domain.model.SessionStatus
@@ -103,7 +101,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var renameSignal by remember { mutableStateOf(0) }
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
     var showNodeExtras by remember { mutableStateOf(false) }
-    var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
@@ -138,9 +135,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         actionNode?.let { vm.addChild(it.id) }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
-                    IconButton(onClick = {
-                        actionNode?.let { summaryFor = it }
-                    }) { Icon(Icons.Rounded.BarChart, contentDescription = "Session summary") }
                     IconButton(onClick = { vm.toggleSummaryMode() }) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = "Create summary")
                     }
@@ -232,7 +226,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
                 onPlanner = onOpenPlanner,
                 onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
-                onSummary = { summaryFor = selected },
                 onBoundary = { boundaryFor = selected },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
@@ -345,10 +338,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
             onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
     }
-    summaryFor?.let { n ->
-        val ss by vm.projectSessions.collectAsStateWithLifecycle()
-        NodeSummaryDialog(node = n, sessions = ss.filter { it.nodeId == n.id }, onDismiss = { summaryFor = null })
-    }
     boundaryFor?.let { n ->
         NodeBoundaryDialog(node = n, onDismiss = { boundaryFor = null },
             onSave = { note -> vm.updateNode(n.copy(boundaryNote = note)); boundaryFor = null })
@@ -361,7 +350,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 private val toolbarLegend = listOf(
     "Child (+ in circle)" to "Add a child under the central node",
     "Add branch (+)" to "Add a branch (child of the root)",
-    "Session summary" to "Stats and session totals for the central node",
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Scope/limit note on the central node",
     "Edit" to "Edit the central node's fields",
@@ -389,35 +377,6 @@ private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
                     Text(desc, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
-                }
-            }
-        },
-        confirmButton = { Button(onClick = onDismiss) { Text("Close") } })
-}
-
-@Composable
-private fun NodeSummaryDialog(node: NodeEntity, sessions: List<FocusSessionEntity>, onDismiss: () -> Unit) {
-    val done = sessions.count { it.status == SessionStatus.COMPLETED && it.type == SessionType.FOCUS }
-    val running = sessions.count { it.status == SessionStatus.RUNNING || it.status == SessionStatus.PAUSED }
-    val focusSeconds = sessions.filter { it.type == SessionType.FOCUS }.sumOf { it.actualDurationSeconds.toLong() }
-    val paused = sessions.sumOf { it.pausedSeconds }
-    val avg = if (done > 0) focusSeconds / done else 0L
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Summary") },
-        text = {
-            Column {
-                Text(node.title, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text("Estimated sessions: ${node.estimatedSessions}")
-                Text("Completed sessions: ${node.completedSessions}")
-                Text("Timer records here: ${sessions.size}")
-                Text("Completed focus: $done")
-                Text("Active now: $running")
-                Text("Focus time recorded: ${formatClock(focusSeconds)}")
-                Text("Paused time: ${formatClock(paused)}")
-                Text("Average session: ${formatClock(avg)}")
-                if (node.boundaryNote.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Boundary: ${node.boundaryNote}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

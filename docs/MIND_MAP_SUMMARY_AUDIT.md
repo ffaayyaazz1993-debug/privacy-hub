@@ -14,10 +14,10 @@ summary topic, multi-topic selection, or summary persistence** anywhere in the p
 Room versions 1..11 contain no summary table. JSON backups contain no summary records.
 
 ## Decision
-- Do NOT remove the session statistics dialog or any analytics/report "summary" text:
+- The session statistics dialog UI was removed on user instruction; analytics/report "summary" text is unchanged:
   they are unrelated and are explicitly protected by the task.
-- Keep it but relabel its toolbar affordance to "Session summary" so the new mind-map
-  Summary tool is unambiguous. `NodePanel.onSummary` remains unchanged.
+- Its toolbar button, `NodePanel.onSummary` parameter and `NodeSummaryDialog` were deleted.
+  The new mind-map Summary system and Relationship Connector engine remain untouched.
 - Add a new, independent mind-map Summary system (entity, DAO, Room v12, canvas bracket,
   summary topic nodes, backup v10). No legacy records exist to migrate: migrated=0,
   archived=0, failed=0.

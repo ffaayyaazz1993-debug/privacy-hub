@@ -63,7 +63,7 @@ fun statusColor(s: NodeStatus): Color = when (s) {
 fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStartFocus: () -> Unit,
                    onPlanner: () -> Unit = {},
                    onChild: () -> Unit = {}, onSibling: () -> Unit = {},
-                   onSummary: () -> Unit = {}, onBoundary: () -> Unit = {},
+                   onBoundary: () -> Unit = {},
               onHistory: () -> Unit, onRecall: () -> Unit, onReview: () -> Unit, onProgress: () -> Unit,
               onDetox: () -> Unit, renameSignal: Int = 0, showExtras: Boolean = false,
               modifier: Modifier = Modifier) {
