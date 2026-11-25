@@ -232,6 +232,16 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         }
                     }
                 }) { Text("Relationship Connector") }
+                TextButton(onClick = {
+                    editMenuExpanded = false
+                    val sid = vm.selectedSummaryId
+                        ?: summaries.firstOrNull { it.topicNodeId == selected?.id }?.id
+                    if (sid != null) {
+                        vm.selectedConnectorId = null
+                        vm.selectedSummaryId = sid
+                    } else Toast.makeText(context, "Select a summary topic first.",
+                        Toast.LENGTH_SHORT).show()
+                }) { Text("Summary control panel") }
             }
         }
         if (selected != null) {
