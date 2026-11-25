@@ -54,7 +54,7 @@ fun SummaryPanel(s: MindMapSummary, initialText: String, onUpdate: (MindMapSumma
     Card(modifier.fillMaxWidth().padding(8.dp)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 260.dp)
             .verticalScroll(rememberScrollState()).padding(12.dp)) {
-            Text("SUMMARY", style = MaterialTheme.typography.labelLarge,
+            Text("SUMMARY CONTROL PANEL", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
             OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = false,
                 maxLines = 2, label = { Text("Summary text") }, modifier = Modifier.fillMaxWidth())
