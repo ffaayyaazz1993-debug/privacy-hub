@@ -1,5 +1,8 @@
 # CONNECTOR INTERACTION GUIDE
 
+## Right-side Edit menu
+Right dock order: Zoom In -> Zoom Out -> Tap to Fit -> Edit. Tapping Edit opens a compact pop-out with "Edit Node" (existing node editor) and "Relationship Connector" (enters connector mode from the selected node). Entering connector mode highlights all connectors attached to that node and their endpoint nodes; a chip strip above the existing bottom panel lets you pick one of several connectors. The panel itself is unchanged.
+
 ## Create
 - Method A: select a node, tap the link icon in the top bar, tap a second node.
 - Method B: tap the link icon with no selection, tap the first node, tap the second node.

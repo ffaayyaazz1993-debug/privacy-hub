@@ -89,6 +89,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     val project by vm.project.collectAsStateWithLifecycle()
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val connectors by vm.connectors.collectAsStateWithLifecycle()
+    val connectorPanelVisible = connectors.any { it.id == vm.selectedConnectorId }
     val selected = nodes.find { it.id == vm.selectedId }
     // Toolbar actions act on the selected node; fall back to the central node.
     val actionNode = selected ?: nodes.firstOrNull { it.parentId == null }
@@ -172,7 +173,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }
         // Zoom controls dock to the right edge, near the bottom above the node panel.
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 170.dp)
+            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp,
+                bottom = if (connectorPanelVisible || vm.relationshipMode) 270.dp else 170.dp)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
                 .padding(2.dp)
