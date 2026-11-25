@@ -3,6 +3,7 @@ package com.privacyhub.app.ui.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -90,18 +91,18 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
 
             // 2. Line shape
             heading("2. Line Shape")
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 FilterChip(selected = c.lineShape == "curved",
                     onClick = { onUpdate(c.copy(lineShape = "curved")) },
-                    label = { Text("Curved") }, modifier = Modifier.weight(1f))
+                    label = { Text("Curved") })
                 Spacer(Modifier.padding(4.dp))
                 FilterChip(selected = c.lineShape == "straight",
                     onClick = { onUpdate(c.copy(lineShape = "straight")) },
-                    label = { Text("Straight") }, modifier = Modifier.weight(1f))
+                    label = { Text("Straight") })
                 Spacer(Modifier.padding(4.dp))
                 FilterChip(selected = c.lineShape == "angled",
                     onClick = { onUpdate(c.copy(lineShape = "angled")) },
-                    label = { Text("Angled") }, modifier = Modifier.weight(1f))
+                    label = { Text("Angled") })
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
