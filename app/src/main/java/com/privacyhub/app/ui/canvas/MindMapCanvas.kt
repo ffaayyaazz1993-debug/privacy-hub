@@ -32,10 +32,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
+import kotlin.math.abs
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.NodeEntity
 import com.privacyhub.app.data.db.RelationshipConnector
+import com.privacyhub.app.data.db.MindMapSummary
 import com.privacyhub.app.domain.layout.ConnectorGeometry
 import com.privacyhub.app.domain.layout.MindMapLayout
 import com.privacyhub.app.domain.layout.ZoomMath
@@ -49,6 +51,29 @@ private fun hitTest(screen: Offset, nodes: List<NodeEntity>, offset: Offset, sca
         if (MindMapLayout.nodeRect(n).contains(world)) return n.id
     }
     return null
+}
+
+private data class SummaryBracket(val rect: Rect, val sideRight: Boolean,
+                                   val start: Offset, val end: Offset)
+
+private fun summaryBracket(s: MindMapSummary, byId: Map<Long, com.privacyhub.app.data.db.NodeEntity>,
+                           all: List<com.privacyhub.app.data.db.NodeEntity>,
+                           offset: Offset, scale: Float): SummaryBracket? {
+    val rects = s.members.mapNotNull { byId[it] }.map { screenRectLocal(it, offset, scale) }
+    if (rects.isEmpty()) return null
+    val rect = Rect(rects.minOf { it.left }, rects.minOf { it.top },
+        rects.maxOf { it.right }, rects.maxOf { it.bottom })
+    val parent = byId[s.parentNodeId]
+    val parentCx = parent?.let { MindMapLayout.nodeRect(it).center.x * scale + offset.x } ?: rect.center.x
+    val right = rect.center.x >= parentCx
+    val x = if (right) rect.right + 14f * scale else rect.left - 14f * scale
+    return SummaryBracket(rect, right, Offset(x, rect.top), Offset(x, rect.bottom))
+}
+
+private fun screenRectLocal(n: com.privacyhub.app.data.db.NodeEntity, offset: Offset, scale: Float): Rect {
+    val r = MindMapLayout.nodeRect(n)
+    return Rect(r.left * scale + offset.x, r.top * scale + offset.y,
+        r.right * scale + offset.x, r.bottom * scale + offset.y)
 }
 
 private data class ConnectorHit(val id: Long, val kind: String) // source | target | control | line
@@ -87,9 +112,11 @@ private var selectedOnlyId: Long = -1L
 fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                   onNodeDoubleTap: (Long) -> Unit = {},
                   onConnectorDoubleTap: (Long) -> Unit = {},
+                  onSummaryDoubleTap: (Long) -> Unit = {},
                   modifier: Modifier = Modifier) {
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val connectors by vm.connectors.collectAsStateWithLifecycle()
+    val summaries by vm.summaries.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
     val nodeFill = MaterialTheme.colorScheme.surfaceVariant
     val nodeText = MaterialTheme.colorScheme.onSurface
@@ -104,6 +131,9 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     val relMode = vm.relationshipMode
     val highlightedConnectors = vm.highlightedConnectorIds
     val highlightedNodes = vm.highlightedNodeIds
+    val activeSummaryId = vm.selectedSummaryId
+    val inSummaryMode = vm.summaryMode
+    val summarySelectionIds = vm.summarySelection
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(false) }
@@ -125,12 +155,32 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     val byIdDown = vm.nodes.value.associateBy { it.id }
                     val connHit = hitConnector(down.position, vm.connectors.value, byIdDown,
                         vm.offset, vm.scale, vm.selectedConnectorId != null)
-                    var handleDrag: ConnectorHit? = connHit?.takeIf { it.kind != "line" }
+                    val activeSummary = summaries.firstOrNull { it.id == activeSummaryId }
+                    val activeBracket = activeSummary?.let {
+                        summaryBracket(it, byIdDown, vm.nodes.value, vm.offset, vm.scale)
+                    }
+                    var scopeDrag: Pair<Long, String>? = when {
+                        activeBracket != null && (activeBracket.start - down.position).getDistance() < 18f ->
+                            activeSummary!!.id to "start"
+                        activeBracket != null && (activeBracket.end - down.position).getDistance() < 18f ->
+                            activeSummary!!.id to "end"
+                        else -> null
+                    }
+                    var summaryHitId: Long? = null
+                    if (scopeDrag == null) {
+                        summaryHitId = summaries.firstOrNull { sum ->
+                            val b = summaryBracket(sum, byIdDown, vm.nodes.value, vm.offset, vm.scale)
+                            b != null && down.position.y in b.rect.top - 12f..b.rect.bottom + 12f &&
+                                abs(down.position.x - b.start.x) < 16f
+                        }?.id
+                    }
+                    var handleDrag: ConnectorHit? = if (summaryHitId == null)
+                        connHit?.takeIf { it.kind != "line" } else null
                     var handleStart = down.position
                     var handleStartControl: Offset? = connHit?.let { hit ->
                         vm.connectors.value.firstOrNull { it.id == hit.id }?.let { Offset(it.controlDx, it.controlDy) }
                     }
-                    var draggingId: Long? = if (connHit == null)
+                    var draggingId: Long? = if (connHit == null && summaryHitId == null && scopeDrag == null)
                         hitTest(down.position, vm.nodes.value, vm.offset, vm.scale) else null
                     var startedNodeMove = false
                     var isDragging = false
@@ -172,6 +222,13 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             pressed.forEach { it.consume() }
                         } else {
                             val c = pressed.first()
+                            if (scopeDrag != null) {
+                                totalMove += (c.position - lastSingle).getDistance()
+                                isDragging = true
+                                lastSingle = c.position
+                                c.consume()
+                                continue
+                            }
                             if (handleDrag != null) {
                                 totalMove += (c.position - lastSingle).getDistance()
                                 isDragging = true
@@ -196,6 +253,11 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                         }
                     }
                     if (startedNodeMove) draggingId?.let { vm.endMove(it) }
+                    val scope = scopeDrag
+                    if (scope != null && totalMove > TOUCH_SLOP) {
+                        val steps = ((lastSingle.y - down.position.y) / (24f * vm.scale)).toInt()
+                        if (steps != 0) vm.adjustSummaryScope(scope.first, scope.second, steps)
+                    }
                     val handle = handleDrag
                     if (handle != null && totalMove > TOUCH_SLOP) {
                         val target = vm.connectors.value.firstOrNull { it.id == handle.id }
@@ -221,7 +283,14 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     }
                     if (!isDragging && !longPressFired) {
                         val now = System.currentTimeMillis()
-                        if (connHit != null) {
+                        if (summaryHitId != null) {
+                            vm.selectedId = null
+                            vm.selectedConnectorId = null
+                            vm.selectedSummaryId = summaryHitId
+                        } else if (inSummaryMode && !isDragging && !longPressFired) {
+                            val nodeId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                            if (nodeId != null) vm.toggleSummarySelection(nodeId)
+                        } else if (connHit != null) {
                             vm.selectedId = null
                             if (connHit.kind == "line" && now - lastTapTime <= DOUBLE_TAP_MS &&
                                 lastTapNodeId == -connHit.id) {
@@ -239,7 +308,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                                 vm.onCanvasNodeTap(id)
                             } else if (id != null && id == lastTapNodeId && now - lastTapTime <= DOUBLE_TAP_MS) {
                                 lastTapNodeId = -1L; lastTapTime = 0L
-                                onNodeDoubleTap(id)
+                                val sum = summaries.firstOrNull { it.topicNodeId == id }
+                                if (sum != null) onSummaryDoubleTap(sum.id) else onNodeDoubleTap(id)
                             } else {
                                 lastTapNodeId = id ?: -1L
                                 lastTapTime = now
@@ -263,6 +333,25 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             return Rect(r.left * scale + offset.x, r.top * scale + offset.y, r.right * scale + offset.x, r.bottom * scale + offset.y)
         }
         fun visible(r: Rect): Boolean = r.overlaps(viewRect)
+
+        // Summary brackets: grouped sibling topics, behind nodes and connector lines.
+        for (sum in summaries) {
+            val b = summaryBracket(sum, byId, nodes, offset, scale) ?: continue
+            val path = Path().apply {
+                moveTo(b.start.x, b.start.y)
+                quadraticBezierTo(
+                    b.start.x + (if (b.sideRight) 22f else -22f) * scale,
+                    (b.start.y + b.end.y) / 2f, b.end.x, b.end.y)
+            }
+            val col = if (sum.id == activeSummaryId) selection
+                      else if (sum.bracketColor != 0) Color(sum.bracketColor) else connectorColor
+            drawPath(path, col.copy(alpha = if (sum.id == activeSummaryId) 1f else 0.85f),
+                style = Stroke(width = (sum.bracketWidth * scale).coerceAtLeast(1.5f)))
+            if (sum.id == activeSummaryId) {
+                drawCircle(col, radius = 8f * scale, center = b.start)
+                drawCircle(col, radius = 8f * scale, center = b.end)
+            }
+        }
 
         // Relationship connectors: independent links drawn behind hierarchy edges and nodes.
         for (c in connectors) {
@@ -349,10 +438,26 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             val corner = 10f * scale
             val sz = Size(r.width, r.height)
             val tl = Offset(r.left, r.top)
-            val fill = if (n.colorArgb != 0) Color(n.colorArgb) else if (isRoot) rootFill else nodeFill
+            val sumStyle = summaries.firstOrNull { it.topicNodeId == n.id }
+            val fill = if (sumStyle != null && sumStyle.topicFill != 0) Color(sumStyle.topicFill)
+                       else if (n.colorArgb != 0) Color(n.colorArgb) else if (isRoot) rootFill else nodeFill
             drawRoundRect(color = fill, topLeft = tl, size = sz, cornerRadius = CornerRadius(corner, corner))
-            drawRoundRect(color = if (isSel) selection else border, topLeft = tl, size = sz,
-                cornerRadius = CornerRadius(corner, corner), style = Stroke(width = if (isSel) 3f else 1.5f))
+            val borderCol = if (isSel) selection
+                else if (sumStyle != null && sumStyle.topicBorder != 0) Color(sumStyle.topicBorder) else border
+            drawRoundRect(color = borderCol, topLeft = tl, size = sz,
+                cornerRadius = CornerRadius(corner, corner),
+                style = Stroke(width = if (isSel) 3f else if (sumStyle != null)
+                    (sumStyle.topicBorderWidth * scale).coerceAtLeast(1f) else 1.5f))
+            if (sumStyle != null) {
+                drawRoundRect(color = connectorColor.copy(alpha = 0.5f),
+                    topLeft = tl - Offset(3f, 3f), size = Size(r.width + 6f, r.height + 6f),
+                    cornerRadius = CornerRadius(corner + 2f, corner + 2f), style = Stroke(width = 1.5f))
+            }
+            if (inSummaryMode && n.id in summarySelectionIds) {
+                drawRoundRect(color = selection,
+                    topLeft = tl - Offset(5f, 5f), size = Size(r.width + 10f, r.height + 10f),
+                    cornerRadius = CornerRadius(corner + 3f, corner + 3f), style = Stroke(width = 2.5f))
+            }
             if (relMode && n.id in highlightedNodes && !isSel) {
                 drawRoundRect(color = selection.copy(alpha = 0.75f),
                     topLeft = tl - Offset(4f, 4f), size = Size(r.width + 8f, r.height + 8f),
@@ -365,8 +470,11 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             val maxW = (r.width - 26f * scale).toInt().coerceAtLeast(1)
             val layout = textMeasurer.measure(
                 AnnotatedString(label),
-                style = TextStyle(color = if (isRoot) rootText else nodeText, fontSize = (13f * scale).sp,
-                    fontWeight = if (isRoot) FontWeight.Bold else FontWeight.Normal),
+                style = TextStyle(
+                    color = if (sumStyle != null && sumStyle.textColor != 0) Color(sumStyle.textColor)
+                            else if (isRoot) rootText else nodeText,
+                    fontSize = ((sumStyle?.textSize ?: 13f) * scale).sp,
+                    fontWeight = if (isRoot || sumStyle?.bold == true) FontWeight.Bold else FontWeight.Normal),
                 constraints = Constraints(maxWidth = maxW), maxLines = lines, overflow = TextOverflow.Ellipsis,
             )
             drawText(layout, topLeft = Offset(r.center.x - layout.size.width / 2 + 4f * scale, r.center.y - layout.size.height / 2))

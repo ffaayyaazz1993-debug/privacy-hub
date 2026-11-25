@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -89,6 +90,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     val project by vm.project.collectAsStateWithLifecycle()
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val connectors by vm.connectors.collectAsStateWithLifecycle()
+    val summaries by vm.summaries.collectAsStateWithLifecycle()
     val connectorPanelVisible = connectors.any { it.id == vm.selectedConnectorId }
     val selected = nodes.find { it.id == vm.selectedId }
     // Toolbar actions act on the selected node; fall back to the central node.
@@ -105,6 +107,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
+    var summaryTextFor by remember { mutableStateOf<Long?>(null) }
+    val scope = rememberCoroutineScope()
     var labelEditFor by remember { mutableStateOf<Long?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -114,7 +118,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }, onNodeDoubleTap = { id ->
             vm.selectedId = id
             editing = vm.nodes.value.find { it.id == id }
-        }, onConnectorDoubleTap = { labelEditFor = it }, modifier = Modifier.fillMaxSize())
+        }, onConnectorDoubleTap = { labelEditFor = it },
+            onSummaryDoubleTap = { summaryTextFor = it }, modifier = Modifier.fillMaxSize())
         LaunchedEffect(vm.selectedId) { vm.clearHighlightIfUnrelated(vm.selectedId) }
         if (editMenuExpanded) {
             Box(Modifier.fillMaxSize().clickable { editMenuExpanded = false })
@@ -135,7 +140,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
                         actionNode?.let { summaryFor = it }
-                    }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
+                    }) { Icon(Icons.Rounded.BarChart, contentDescription = "Session summary") }
+                    IconButton(onClick = { vm.toggleSummaryMode() }) {
+                        Icon(Icons.Rounded.SelectAll, contentDescription = "Create summary")
+                    }
                     IconButton(onClick = {
                         actionNode?.let { boundaryFor = it }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
@@ -231,6 +239,21 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
             showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
+        if (vm.summaryMode) {
+            Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${vm.summarySelection.size} selected",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.toggleSummaryMode() }) { Text("Cancel") }
+                    Button(onClick = {
+                        scope.launch {
+                            val result = vm.createSummariesFromSelection()
+                            Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Create Summary") }
+                }
+            }
+        }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             if (vm.relationshipMode) {
                 val focusId = selected?.id
@@ -258,6 +281,15 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 ConnectorPanel(c, onUpdate = { vm.updateConnector(it) }, onEditLabel = { labelEditFor = c.id },
                     onDelete = { vm.deleteConnector(c.id) }, modifier = Modifier.fillMaxWidth())
             }
+                    val summary = summaries.firstOrNull { it.id == vm.selectedSummaryId }
+            if (summary != null && vm.selectedConnectorId == null) {
+                val text = nodes.firstOrNull { it.id == summary.topicNodeId }?.title.orEmpty()
+                SummaryPanel(summary, initialText = text, onUpdate = { vm.updateSummary(it) },
+                    onSetText = { vm.setSummaryText(summary.id, it) },
+                    onAddSubtopic = { vm.addSummarySubtopic(summary.id) },
+                    onScope = { edge, delta -> vm.adjustSummaryScope(summary.id, edge, delta) },
+                    onDelete = { vm.deleteSummary(summary.id) }, modifier = Modifier.fillMaxWidth())
+            }
         }
         if (vm.connectMode) {
             androidx.compose.material3.Snackbar(modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -265,6 +297,19 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                      else "Connector: tap the second node (or tap again to cancel)")
             }
         }
+    }
+
+    summaryTextFor?.let { id ->
+        val sum = summaries.firstOrNull { it.id == id }
+        if (sum != null) {
+            var draft by remember(id) { mutableStateOf(nodes.firstOrNull { it.id == sum.topicNodeId }?.title.orEmpty()) }
+            AlertDialog(onDismissRequest = { summaryTextFor = null }, title = { Text("Summary text") },
+                text = { OutlinedTextField(value = draft, onValueChange = { draft = it },
+                    maxLines = 3, label = { Text("Description") }) },
+                confirmButton = { Button(onClick = {
+                    vm.setSummaryText(id, draft); summaryTextFor = null }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { summaryTextFor = null }) { Text("Cancel") } })
+        } else summaryTextFor = null
     }
 
     labelEditFor?.let { id ->
@@ -316,7 +361,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 private val toolbarLegend = listOf(
     "Child (+ in circle)" to "Add a child under the central node",
     "Add branch (+)" to "Add a branch (child of the root)",
-    "Summary" to "Stats and session totals for the central node",
+    "Session summary" to "Stats and session totals for the central node",
+    "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Scope/limit note on the central node",
     "Edit" to "Edit the central node's fields",
     "Rename" to "Rename the central node",
