@@ -93,6 +93,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var relationshipFor by remember { mutableStateOf<NodeEntity?>(null) }
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
+    var showToolbarHelp by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
@@ -148,6 +149,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
                     IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
                 IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
+                IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
             }
         }
         // Zoom controls dock to the right edge, near the bottom above the node panel.
@@ -209,6 +211,44 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         NodeBoundaryDialog(node = n, onDismiss = { boundaryFor = null },
             onSave = { note -> vm.updateNode(n.copy(boundaryNote = note)); boundaryFor = null })
     }
+    if (showToolbarHelp) {
+        ToolbarHelpDialog(onDismiss = { showToolbarHelp = false })
+    }
+}
+
+private val toolbarLegend = listOf(
+    "Add branch (+)" to "Add a new child under the central node",
+    "Child" to "Add a child under the central node",
+    "Relationship" to "Choose the parent of the central node",
+    "Summary" to "Stats and session totals for the central node",
+    "Boundary" to "Scope/limit note on the central node",
+    "Edit" to "Edit the central node's fields",
+    "Rename" to "Rename the central node",
+    "Branch" to "Add a branch (child of the root)",
+    "Timer" to "Add a timer on the central node",
+    "Delete" to "Delete the central node",
+    "Auto arrange" to "Re-layout the whole map",
+    "Workspace dashboard" to "Open the project dashboard",
+    "Project statistics" to "Open project stats",
+    "Undo" to "Undo the last change",
+    "Redo" to "Redo the undone change",
+    "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
+)
+
+@Composable
+private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Toolbar symbols") },
+        text = {
+            Column {
+                toolbarLegend.forEach { (name, desc) ->
+                    Text(name, fontWeight = FontWeight.Bold)
+                    Text(desc, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("Close") } })
 }
 
 /** Parent picker that refuses to create a cycle (self or any descendant). */
