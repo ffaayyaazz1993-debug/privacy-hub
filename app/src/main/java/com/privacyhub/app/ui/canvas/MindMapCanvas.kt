@@ -160,7 +160,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     val byIdDown = vm.nodes.value.associateBy { it.id }
                     val connHit = hitConnector(down.position, vm.connectors.value, byIdDown,
                         vm.offset, vm.scale, vm.selectedConnectorId != null)
-                    val activeSummary = summaries.firstOrNull { it.id == activeSummaryId }
+                    val activeSummary = vm.summaries.value.firstOrNull { it.id == vm.selectedSummaryId }
                     val activeBracket = activeSummary?.let {
                         summaryBracket(it, byIdDown, vm.nodes.value, vm.offset, vm.scale)
                     }
@@ -173,7 +173,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     }
                     var summaryHitId: Long? = null
                     if (scopeDrag == null) {
-                        summaryHitId = summaries.firstOrNull { sum ->
+                        summaryHitId = vm.summaries.value.firstOrNull { sum ->
                             val b = summaryBracket(sum, byIdDown, vm.nodes.value, vm.offset, vm.scale)
                             b != null && down.position.y in b.rect.top - 12f..b.rect.bottom + 12f &&
                                 abs(down.position.x - b.start.x) < 16f
@@ -294,10 +294,10 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             vm.selectedId = null
                             vm.selectedConnectorId = null
                             vm.selectedSummaryId = summaryHitId
-                        } else if (inMultiSelectMode && !isDragging && !longPressFired) {
+                        } else if (vm.multiSelectMode && !isDragging && !longPressFired) {
                             val nodeId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             if (nodeId != null) vm.toggleMultiSelected(nodeId)
-                        } else if (inSummaryMode && !isDragging && !longPressFired) {
+                        } else if (vm.summaryMode && !isDragging && !longPressFired) {
                             val nodeId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             if (nodeId != null) vm.toggleSummarySelection(nodeId)
                         } else if (connHit != null) {
@@ -314,7 +314,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                         } else {
                             val id = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             vm.selectedConnectorId = null
-                            val sumAtNode = summaries.firstOrNull { it.topicNodeId == id }
+                            val sumAtNode = vm.summaries.value.firstOrNull { it.topicNodeId == id }
                             if (id != null && sumAtNode != null && id == lastTapNodeId &&
                                 now - lastTapTime <= DOUBLE_TAP_MS) {
                                 lastTapNodeId = -1L; lastTapTime = 0L
