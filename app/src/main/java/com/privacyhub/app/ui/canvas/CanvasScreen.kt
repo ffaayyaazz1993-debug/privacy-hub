@@ -96,8 +96,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
-    var showDeleteMap by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
@@ -142,7 +140,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = {
                         nodes.firstOrNull { it.parentId == null }?.let { onAddTimer(it) }
                     }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
-                    IconButton(onClick = { showDeleteMap = true }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete mind map") }
+                    IconButton(onClick = {
+                    nodes.firstOrNull { it.parentId == null }?.let { deleteTarget = it }
+                }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
                     IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
@@ -216,21 +216,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     if (showToolbarHelp) {
         ToolbarHelpDialog(onDismiss = { showToolbarHelp = false })
     }
-    if (showDeleteMap) {
-        AlertDialog(onDismissRequest = { showDeleteMap = false },
-            title = { Text("Delete mind map") },
-            text = { Text("This removes the whole \"${project?.title ?: "mind map"}\" including every node. This cannot be undone.") },
-            confirmButton = {
-                Button(onClick = {
-                    scope.launch {
-                        repo.projects.deleteById(projectId)
-                        showDeleteMap = false
-                        onBack()
-                    }
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { showDeleteMap = false }) { Text("Cancel") } })
-    }
 }
 
 private val toolbarLegend = listOf(
@@ -243,7 +228,7 @@ private val toolbarLegend = listOf(
     "Rename" to "Rename the central node",
     "Branch" to "Add a branch (child of the root)",
     "Timer" to "Add a timer on the central node",
-    "Delete" to "Delete the entire mind map",
+    "Delete" to "Delete the selected/central node",
     "Auto arrange" to "Re-layout the whole map",
     "Workspace dashboard" to "Open the project dashboard",
     "Project statistics" to "Open project stats",
