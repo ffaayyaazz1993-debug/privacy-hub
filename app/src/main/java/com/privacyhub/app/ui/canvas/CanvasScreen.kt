@@ -84,6 +84,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     val project by vm.project.collectAsStateWithLifecycle()
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val selected = nodes.find { it.id == vm.selectedId }
+    // Toolbar actions act on the selected node; fall back to the central node.
+    val actionNode = selected ?: nodes.firstOrNull { it.parentId == null }
     var editing by remember { mutableStateOf<NodeEntity?>(null) }
     var showStats by remember { mutableStateOf(false) }
     var historyFor by remember { mutableStateOf<Long?>(null) }
@@ -116,29 +118,29 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { vm.addChild(it.id) }
+                        actionNode?.let { vm.addChild(it.id) }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { relationshipFor = it }
+                        actionNode?.let { relationshipFor = it }
                     }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { summaryFor = it }
+                        actionNode?.let { summaryFor = it }
                     }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { boundaryFor = it }
+                        actionNode?.let { boundaryFor = it }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { editing = it }
+                        actionNode?.let { editing = it }
                     }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let {
+                        actionNode?.let {
                             vm.selectedId = it.id; renameSignal++
                         }
                     }) { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.CallSplit, contentDescription = "Branch") }
                     IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { onAddTimer(it) }
+                        actionNode?.let { onAddTimer(it) }
                     }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
                     IconButton(onClick = {
                     val target = selected
