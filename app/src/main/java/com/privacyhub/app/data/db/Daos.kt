@@ -250,3 +250,19 @@ interface CustomTimerDao {
     @Query("SELECT * FROM custom_timers ORDER BY updatedAt DESC") suspend fun getAll(): List<CustomTimerEntity>
     @Query("SELECT * FROM custom_timers WHERE id = :id") suspend fun get(id: Long): CustomTimerEntity?
 }
+
+@Dao
+interface RelationshipConnectorDao {
+    @Insert suspend fun insert(c: RelationshipConnector): Long
+    @Update suspend fun update(c: RelationshipConnector)
+    @Query("DELETE FROM relationship_connectors WHERE id = :id") suspend fun deleteById(id: Long)
+    @Query("DELETE FROM relationship_connectors WHERE sourceNodeId = :id OR targetNodeId = :id")
+    suspend fun deleteByNode(id: Long)
+    @Query("DELETE FROM relationship_connectors WHERE sourceNodeId IN (:ids) OR targetNodeId IN (:ids)")
+    suspend fun deleteByNodes(ids: List<Long>)
+    @Query("DELETE FROM relationship_connectors WHERE projectId = :projectId")
+    suspend fun deleteByProject(projectId: Long)
+    @Query("SELECT * FROM relationship_connectors WHERE projectId = :projectId ORDER BY id")
+    fun observeByProject(projectId: Long): Flow<List<RelationshipConnector>>
+    @Query("SELECT * FROM relationship_connectors WHERE id = :id") suspend fun get(id: Long): RelationshipConnector?
+}

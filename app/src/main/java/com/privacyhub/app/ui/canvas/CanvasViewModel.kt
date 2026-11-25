@@ -146,6 +146,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         viewModelScope.launch {
             _nodes.value.forEach { n -> pos[n.id]?.let { repo.nodes.update(n.copy(positionX = it.x, positionY = it.y)) } }
             reload()
+            requestFit()
         }
     }
 

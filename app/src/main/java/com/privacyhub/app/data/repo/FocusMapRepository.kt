@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.map
 /** Single facade over the DAOs; ViewModels depend only on this. */
 class FocusMapRepository(private val db: FocusMapDatabase) {
     val projects = db.projectDao()
+    val connectors = db.connectorDao()
     val nodes = db.nodeDao()
     val sessions = db.sessionDao()
     val settings = db.settingsDao()
@@ -147,6 +148,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     suspend fun deleteNodeKeepChildren(nodeId: Long) {
         val node = nodes.get(nodeId) ?: return
         nodes.reparentChildren(nodeId, node.parentId)
+        connectors.deleteByNode(nodeId)
         if (node.parentId != null) {
             sessions.reassignSessions(nodeId, node.parentId!!)
             cards.reassignCards(nodeId, node.parentId!!)
@@ -170,6 +172,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
             if (!ids.add(id)) continue
             byParent[id]?.forEach { doomed.add(it.id) }
         }
+        connectors.deleteByNodes(ids.toList())
         ids.forEach { sessions.deleteByNode(it); nodes.deleteById(it) }
         cards.deleteByNodeIds(ids.toList())
     }

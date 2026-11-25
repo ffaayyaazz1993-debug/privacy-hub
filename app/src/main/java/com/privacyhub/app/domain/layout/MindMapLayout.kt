@@ -12,6 +12,8 @@ object MindMapLayout {
     const val V_GAP = 22f
     private const val CHARS_PER_LINE = 24
     private const val CHAR_W = 20f
+    private const val MAX_NODE_W = 520f
+    private const val ROOT_GAP = 240f
 
     fun nodeLabel(n: NodeEntity): String =
         if (n.icon.isBlank()) n.title else n.icon.take(1) + "  " + n.title
@@ -34,7 +36,6 @@ object MindMapLayout {
         if (nodes.isEmpty()) return emptyMap()
         val byId = nodes.associateBy { it.id }
         val byParent = nodes.groupBy { it.parentId }
-        val root = nodes.firstOrNull { it.parentId == null } ?: nodes.first()
         val pos = HashMap<Long, Offset>()
 
         fun height(id: Long): Float {
@@ -42,6 +43,12 @@ object MindMapLayout {
             val kids = byParent[id].orEmpty()
             if (kids.isEmpty() || n.collapsed) return NODE_H + V_GAP
             return kids.sumOf { height(it.id).toDouble() }.toFloat()
+        }
+        fun depth(id: Long, level: Int): Int {
+            val n = byId[id] ?: return level
+            val kids = byParent[id].orEmpty()
+            if (kids.isEmpty() || n.collapsed) return level
+            return kids.maxOf { depth(it.id, level + 1) }
         }
         fun place(id: Long, x: Float, cy: Float, dir: Int) {
             pos[id] = Offset(x, cy)
@@ -56,16 +63,41 @@ object MindMapLayout {
                 y += h
             }
         }
-
-        pos[root.id] = Offset(0f, 0f)
-        if (!root.collapsed) {
+        fun placeRootChildren(root: NodeEntity, x: Float, cy: Float) {
+            if (root.collapsed) return
             val kids = byParent[root.id].orEmpty()
             val right = kids.filterIndexed { i, _ -> i % 2 == 0 }
             val left = kids.filterIndexed { i, _ -> i % 2 == 1 }
             var y = -right.sumOf { height(it.id).toDouble() }.toFloat() / 2
-            for (k in right) { val h = height(k.id); place(k.id, H_GAP, y + h / 2, +1); y += h }
+            for (k in right) { val h = height(k.id); place(k.id, x + H_GAP, cy + y + h / 2, +1); y += h }
             y = -left.sumOf { height(it.id).toDouble() }.toFloat() / 2
-            for (k in left) { val h = height(k.id); place(k.id, -H_GAP, y + h / 2, -1); y += h }
+            for (k in left) { val h = height(k.id); place(k.id, x - H_GAP, cy + y + h / 2, -1); y += h }
+        }
+
+        val roots = nodes.filter { it.parentId == null }
+        if (roots.isEmpty()) {
+            // Degenerate data (cycle in parentId): lay the first node out as a single root.
+            val fallback = nodes.first()
+            pos[fallback.id] = Offset(0f, 0f)
+            placeRootChildren(fallback, 0f, 0f)
+            return pos
+        }
+        if (roots.size == 1) {
+            val root = roots.first()
+            pos[root.id] = Offset(0f, 0f)
+            placeRootChildren(root, 0f, 0f)
+            return pos
+        }
+        // Multiple roots (possible after untying a node): place each tree side by side,
+        // horizontally centred as a group so fit-to-screen keeps everything visible.
+        val widths = roots.map { H_GAP * depth(it.id, 0) + MAX_NODE_W + ROOT_GAP }
+        val total = widths.sum()
+        var cursor = -total / 2
+        for ((i, root) in roots.withIndex()) {
+            val x = cursor + widths[i] / 2
+            pos[root.id] = Offset(x, 0f)
+            placeRootChildren(root, x, 0f)
+            cursor += widths[i]
         }
         return pos
     }

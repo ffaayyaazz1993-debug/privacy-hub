@@ -11,13 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircleOutline
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -94,7 +95,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var renameSignal by remember { mutableStateOf(0) }
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
     var showNodeExtras by remember { mutableStateOf(false) }
-    var relationshipFor by remember { mutableStateOf<NodeEntity?>(null) }
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
@@ -121,9 +121,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         actionNode?.let { vm.addChild(it.id) }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
-                    IconButton(onClick = {
-                        actionNode?.let { relationshipFor = it }
-                    }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
                     IconButton(onClick = {
                         actionNode?.let { summaryFor = it }
                     }) { Icon(Icons.Rounded.BarChart, contentDescription = "Summary") }
@@ -176,7 +173,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
                 onPlanner = onOpenPlanner,
                 onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
-                onRelationship = { relationshipFor = selected }, onSummary = { summaryFor = selected },
+                onSummary = { summaryFor = selected },
                 onBoundary = { boundaryFor = selected },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
@@ -205,10 +202,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
             onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
     }
-    relationshipFor?.let { n ->
-        NodeRelationshipDialog(node = n, allNodes = nodes, onDismiss = { relationshipFor = null },
-            onSave = { parentId -> vm.updateNode(n.copy(parentId = parentId)); relationshipFor = null })
-    }
     summaryFor?.let { n ->
         val ss by vm.projectSessions.collectAsStateWithLifecycle()
         NodeSummaryDialog(node = n, sessions = ss.filter { it.nodeId == n.id }, onDismiss = { summaryFor = null })
@@ -225,7 +218,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 private val toolbarLegend = listOf(
     "Child (+ in circle)" to "Add a child under the central node",
     "Add branch (+)" to "Add a branch (child of the root)",
-    "Relationship" to "Choose the parent of the central node",
     "Summary" to "Stats and session totals for the central node",
     "Boundary" to "Scope/limit note on the central node",
     "Edit" to "Edit the central node's fields",
@@ -255,37 +247,6 @@ private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { Button(onClick = onDismiss) { Text("Close") } })
-}
-
-/** Parent picker that refuses to create a cycle (self or any descendant). */
-@Composable
-private fun NodeRelationshipDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -> Unit,
-                                   onSave: (Long?) -> Unit) {
-    fun descendants(root: Long): Set<Long> {
-        val children = allNodes.filter { it.parentId == root }.map { it.id }
-        return (children + children.flatMap { descendants(it) }).toSet()
-    }
-    val invalid = setOf(node.id) + descendants(node.id)
-    val candidates = allNodes.filter { it.id !in invalid }
-    var chosen by remember { mutableStateOf(node.parentId) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Relationship") },
-        text = {
-            Column {
-                Text("Node: ${node.title}", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text("Parent", style = MaterialTheme.typography.labelLarge)
-                Column {
-                    TextButton(onClick = { chosen = null }) { Text(if (chosen == null) "• No parent (root)" else "No parent (root)") }
-                    candidates.take(12).forEach { c ->
-                        TextButton(onClick = { chosen = c.id }) {
-                            Text(if (chosen == c.id) "• ${c.title}" else c.title, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onSave(chosen) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable

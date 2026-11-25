@@ -130,14 +130,46 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `relationship_connectors` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `projectId` INTEGER NOT NULL,
+            `sourceNodeId` INTEGER NOT NULL,
+            `targetNodeId` INTEGER NOT NULL,
+            `label` TEXT NOT NULL,
+            `lineShape` TEXT NOT NULL,
+            `lineColor` INTEGER NOT NULL,
+            `lineWidth` REAL NOT NULL,
+            `linePattern` TEXT NOT NULL,
+            `startArrow` TEXT NOT NULL,
+            `endArrow` TEXT NOT NULL,
+            `sourceAnchor` REAL NOT NULL,
+            `targetAnchor` REAL NOT NULL,
+            `controlDx` REAL NOT NULL,
+            `controlDy` REAL NOT NULL,
+            `labelPosition` REAL NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON DELETE CASCADE,
+            FOREIGN KEY(`sourceNodeId`) REFERENCES `nodes`(`id`) ON DELETE CASCADE,
+            FOREIGN KEY(`targetNodeId`) REFERENCES `nodes`(`id`) ON DELETE CASCADE
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_connectors_projectId` ON `relationship_connectors` (`projectId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_connectors_sourceNodeId` ON `relationship_connectors` (`sourceNodeId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_connectors_targetNodeId` ON `relationship_connectors` (`targetNodeId`)")
+    }
+}
+
 @Database(
     entities = [ProjectEntity::class, NodeEntity::class, FocusSessionEntity::class, UserSettingsEntity::class,
     FlashcardEntity::class, ReviewLogEntity::class, SchedulerSettingsEntity::class,
     ReferenceEntity::class, RoutineEntity::class, PlannedSessionEntity::class, WeeklyReflectionEntity::class,
     DetoxProfileEntity::class, DetoxAppEntity::class, NodeDetoxEntity::class,
     DetoxScheduleEntity::class, DetoxActivationEntity::class, ProjectTemplateEntity::class,
-    CustomTimerEntity::class],
-    version = 10,
+    CustomTimerEntity::class, RelationshipConnector::class],
+    version = 11,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -156,6 +188,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
     abstract fun detoxDao(): DetoxDao
     abstract fun projectTemplateDao(): ProjectTemplateDao
     abstract fun customTimerDao(): CustomTimerDao
+    abstract fun connectorDao(): RelationshipConnectorDao
 
 
     companion object {
@@ -163,7 +196,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { instance = it }
         }
     }
 }

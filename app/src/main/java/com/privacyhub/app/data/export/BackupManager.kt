@@ -52,6 +52,12 @@ class BackupManager(private val repo: FocusMapRepository) {
         fun serialize(backup: Backup): String = gson.toJson(backup)
         fun deserialize(json: String): Backup? = try { gson.fromJson(json, Backup::class.java) } catch (_: Exception) { null }
 
+        /** Recovery copy of the legacy hierarchy data (node id -> parent id). */
+        fun legacyHierarchySnapshot(nodes: List<NodeEntity>): String = gson.toJson(
+            nodes.map { mapOf("id" to it.id, "projectId" to it.projectId,
+                "parentId" to it.parentId, "title" to it.title) }
+        )
+
         /** Remap node ids into a fresh project. Returns (rebuilt node, originalId) in insert-safe parent order. */
         fun remapNodes(nodes: List<NodeEntity>, newProjectId: Long): List<Pair<NodeEntity, Long>> {
             val result = mutableListOf<Pair<NodeEntity, Long>>()

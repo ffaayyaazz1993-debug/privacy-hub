@@ -346,3 +346,37 @@ data class ProjectTemplateEntity(
     val detoxSuggestion: String = "",
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+/**
+ * Independent XMind-style link between two topics. Never changes [NodeEntity.parentId].
+ * Anchors are normalized (0..1) along the node boundary; control offset is world-space.
+ */
+@Entity(
+    tableName = "relationship_connectors",
+    foreignKeys = [
+        ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = NodeEntity::class, parentColumns = ["id"], childColumns = ["sourceNodeId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = NodeEntity::class, parentColumns = ["id"], childColumns = ["targetNodeId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("projectId"), Index("sourceNodeId"), Index("targetNodeId")],
+)
+data class RelationshipConnector(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val sourceNodeId: Long,
+    val targetNodeId: Long,
+    val label: String = "",
+    val lineShape: String = "curved",      // curved | straight | angled
+    val lineColor: Int = 0,                // 0 = theme colour
+    val lineWidth: Float = 2.5f,
+    val linePattern: String = "solid",     // solid | dashed | dotted
+    val startArrow: String = "none",       // none | arrow
+    val endArrow: String = "none",
+    val sourceAnchor: Float = 0.5f,
+    val targetAnchor: Float = 0.5f,
+    val controlDx: Float = 0f,
+    val controlDy: Float = 0f,
+    val labelPosition: Float = 0.5f,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
