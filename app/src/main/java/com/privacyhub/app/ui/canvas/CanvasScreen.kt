@@ -141,7 +141,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         nodes.firstOrNull { it.parentId == null }?.let { onAddTimer(it) }
                     }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
                     IconButton(onClick = {
-                    nodes.firstOrNull { it.parentId == null }?.let { deleteTarget = it }
+                    val target = selected
+                    if (target != null) deleteTarget = target
+                    else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
                 }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
                     IconButton(onClick = {
                         vm.autoArrange()
@@ -228,7 +230,7 @@ private val toolbarLegend = listOf(
     "Rename" to "Rename the central node",
     "Branch" to "Add a branch (child of the root)",
     "Timer" to "Add a timer on the central node",
-    "Delete" to "Delete the selected/central node",
+    "Delete" to "Delete only the selected node",
     "Auto arrange" to "Re-layout the whole map",
     "Workspace dashboard" to "Open the project dashboard",
     "Project statistics" to "Open project stats",
