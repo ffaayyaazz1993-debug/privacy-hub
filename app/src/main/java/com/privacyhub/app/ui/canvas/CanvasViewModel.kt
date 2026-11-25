@@ -48,6 +48,9 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     var connectFrom by mutableStateOf<Long?>(null) // first endpoint chosen in connect mode
     var selectedConnectorId by mutableStateOf<Long?>(null)
 
+    var multiSelectMode by mutableStateOf(false)
+    var multiSelectedIds by mutableStateOf<Set<Long>>(emptySet())
+
     var summaryMode by mutableStateOf(false)
     var summarySelection by mutableStateOf<Set<Long>>(emptySet())
     var selectedSummaryId by mutableStateOf<Long?>(null)
@@ -356,6 +359,21 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         selectedConnectorId = null
     }
 
+
+    // ---- Multi-node selector (independent of Summary) ----
+
+    fun toggleMultiSelectMode() {
+        multiSelectMode = !multiSelectMode
+        if (multiSelectMode && multiSelectedIds.isEmpty())
+            multiSelectedIds = seedSummarySelection(selectedId, _nodes.value)
+    }
+
+    fun toggleMultiSelected(id: Long) {
+        if (!multiSelectMode) return
+        multiSelectedIds = if (id in multiSelectedIds) multiSelectedIds - id else multiSelectedIds + id
+    }
+
+    fun clearMultiSelection() { multiSelectedIds = emptySet() }
     // ---- Mind map summaries (independent of connectors and hierarchy) ----
 
     fun toggleSummaryMode() {

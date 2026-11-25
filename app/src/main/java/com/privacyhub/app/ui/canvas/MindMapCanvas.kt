@@ -136,6 +136,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     val highlightedNodes = vm.highlightedNodeIds
     val activeSummaryId = vm.selectedSummaryId
     val inSummaryMode = vm.summaryMode
+    val inMultiSelectMode = vm.multiSelectMode
+    val multiSelectedIds = vm.multiSelectedIds
     val summarySelectionIds = vm.summarySelection
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -292,6 +294,9 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             vm.selectedId = null
                             vm.selectedConnectorId = null
                             vm.selectedSummaryId = summaryHitId
+                        } else if (inMultiSelectMode && !isDragging && !longPressFired) {
+                            val nodeId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                            if (nodeId != null) vm.toggleMultiSelected(nodeId)
                         } else if (inSummaryMode && !isDragging && !longPressFired) {
                             val nodeId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             if (nodeId != null) vm.toggleSummarySelection(nodeId)
@@ -479,6 +484,13 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 drawRoundRect(color = connectorColor.copy(alpha = 0.5f),
                     topLeft = tl - Offset(3f, 3f), size = Size(r.width + 6f, r.height + 6f),
                     cornerRadius = CornerRadius(corner + 2f, corner + 2f), style = Stroke(width = 1.5f))
+            }
+            if (inMultiSelectMode && n.id in multiSelectedIds) {
+                drawRoundRect(color = connectorColor,
+                    topLeft = tl - Offset(6f, 6f), size = Size(r.width + 12f, r.height + 12f),
+                    cornerRadius = CornerRadius(corner + 4f, corner + 4f), style = Stroke(width = 3f))
+                drawCircle(color = connectorColor, radius = 10f * scale,
+                    center = Offset(r.right - 2f, r.top + 2f))
             }
             if (inSummaryMode && n.id in summarySelectionIds) {
                 drawRoundRect(color = selection,

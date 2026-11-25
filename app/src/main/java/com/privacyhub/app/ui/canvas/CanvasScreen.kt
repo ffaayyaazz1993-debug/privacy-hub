@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -137,6 +138,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         actionNode?.let { vm.addChild(it.id) }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
+                    IconButton(onClick = { vm.toggleMultiSelectMode() }) {
+                        Icon(Icons.Rounded.DoneAll, contentDescription = "Select nodes")
+                    }
                     IconButton(onClick = { vm.toggleSummaryMode() }) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = "Create summary")
                     }
@@ -233,6 +237,16 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
             showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        if (vm.multiSelectMode) {
+            Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${vm.multiSelectedIds.size} nodes selected",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.clearMultiSelection() }) { Text("Clear") }
+                    Button(onClick = { vm.toggleMultiSelectMode() }) { Text("Done") }
+                }
+            }
         }
         if (vm.summaryMode) {
             Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) {
@@ -352,6 +366,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 private val toolbarLegend = listOf(
     "Child (+ in circle)" to "Add a child under the central node",
     "Add branch (+)" to "Add a branch (child of the root)",
+    "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Scope/limit note on the central node",
     "Edit" to "Edit the central node's fields",
@@ -374,6 +389,7 @@ private val toolbarLegend = listOf(
 private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Child (+ in circle)" -> Icons.Rounded.AddCircleOutline
     "Add branch (+)", "Branch" -> Icons.Rounded.Add
+    "Select nodes" -> Icons.Rounded.DoneAll
     "Create summary" -> Icons.Rounded.SelectAll
     "Boundary" -> Icons.Rounded.Flag
     "Edit", "Edit menu" -> Icons.Rounded.Edit
