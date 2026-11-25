@@ -1,6 +1,8 @@
 package com.privacyhub.app
 
 import com.privacyhub.app.data.db.MindMapSummary
+import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.ui.canvas.seedSummarySelection
 import com.privacyhub.app.data.export.BackupManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -33,5 +35,23 @@ class SummaryTest {
         val restored = BackupManager.deserialize(json)
         assertNotNull(restored)
         assertTrue(restored!!.summaries.isEmpty())
+    }
+
+    private val nodes = listOf(
+        NodeEntity(id = 1, projectId = 1, title = "Root"),
+        NodeEntity(id = 2, projectId = 1, parentId = 1, title = "A"),
+        NodeEntity(id = 3, projectId = 1, parentId = 1, title = "B"),
+    )
+
+    @Test fun openedSummarySeedsSelectedNode() {
+        assertEquals(setOf(2L), seedSummarySelection(2L, nodes))
+    }
+
+    @Test fun rootSelectionIsNotSeeded() {
+        assertTrue(seedSummarySelection(1L, nodes).isEmpty())
+    }
+
+    @Test fun missingSelectionStaysEmpty() {
+        assertTrue(seedSummarySelection(null, nodes).isEmpty())
     }
 }

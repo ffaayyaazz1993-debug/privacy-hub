@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** Authoritative canvas selection seeds Summary selection; roots are not summarisable. */
+internal fun seedSummarySelection(selectedId: Long?, nodes: List<NodeEntity>): Set<Long> =
+    if (selectedId != null && nodes.any { it.id == selectedId && it.parentId != null }) setOf(selectedId)
+    else emptySet()
+
 class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long) : ViewModel() {
     val project: StateFlow<ProjectEntity?> = repo.projects.observe(projectId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -303,7 +308,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
 
     fun toggleSummaryMode() {
         summaryMode = !summaryMode
-        if (!summaryMode) summarySelection = emptySet()
+        summarySelection = if (summaryMode) seedSummarySelection(selectedId, _nodes.value) else emptySet()
         selectedConnectorId = null
     }
 
