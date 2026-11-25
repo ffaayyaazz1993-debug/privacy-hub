@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
+import kotlinx.coroutines.launch
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.ui.repository
@@ -94,6 +96,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
+    var showDeleteMap by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
@@ -113,10 +117,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
-                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
                         nodes.firstOrNull { it.parentId == null }?.let { vm.addChild(it.id) }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
+                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = {
                         nodes.firstOrNull { it.parentId == null }?.let { relationshipFor = it }
                     }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Relationship") }
@@ -138,9 +142,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = {
                         nodes.firstOrNull { it.parentId == null }?.let { onAddTimer(it) }
                     }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
-                    IconButton(onClick = {
-                        nodes.firstOrNull { it.parentId == null }?.let { deleteTarget = it }
-                    }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
+                    IconButton(onClick = { showDeleteMap = true }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete mind map") }
                     IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
@@ -214,11 +216,26 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     if (showToolbarHelp) {
         ToolbarHelpDialog(onDismiss = { showToolbarHelp = false })
     }
+    if (showDeleteMap) {
+        AlertDialog(onDismissRequest = { showDeleteMap = false },
+            title = { Text("Delete mind map") },
+            text = { Text("This removes the whole \"${project?.title ?: "mind map"}\" including every node. This cannot be undone.") },
+            confirmButton = {
+                Button(onClick = {
+                    scope.launch {
+                        repo.projects.deleteById(projectId)
+                        showDeleteMap = false
+                        onBack()
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteMap = false }) { Text("Cancel") } })
+    }
 }
 
 private val toolbarLegend = listOf(
-    "Add branch (+)" to "Add a new child under the central node",
-    "Child" to "Add a child under the central node",
+    "Child (+ in circle)" to "Add a child under the central node",
+    "Add branch (+)" to "Add a branch (child of the root)",
     "Relationship" to "Choose the parent of the central node",
     "Summary" to "Stats and session totals for the central node",
     "Boundary" to "Scope/limit note on the central node",
@@ -226,7 +243,7 @@ private val toolbarLegend = listOf(
     "Rename" to "Rename the central node",
     "Branch" to "Add a branch (child of the root)",
     "Timer" to "Add a timer on the central node",
-    "Delete" to "Delete the central node",
+    "Delete" to "Delete the entire mind map",
     "Auto arrange" to "Re-layout the whole map",
     "Workspace dashboard" to "Open the project dashboard",
     "Project statistics" to "Open project stats",
