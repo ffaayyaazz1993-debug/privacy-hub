@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerId
@@ -30,9 +31,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.hypot
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.data.db.RelationshipConnector
+import com.privacyhub.app.domain.layout.ConnectorGeometry
 import com.privacyhub.app.domain.layout.MindMapLayout
 import com.privacyhub.app.domain.layout.ZoomMath
 
@@ -47,9 +51,42 @@ private fun hitTest(screen: Offset, nodes: List<NodeEntity>, offset: Offset, sca
     return null
 }
 
+private data class ConnectorHit(val id: Long, val kind: String) // source | target | control | line
+
+private fun connectorScreenPoints(c: RelationshipConnector, byId: Map<Long, com.privacyhub.app.data.db.NodeEntity>,
+                                  offset: Offset, scale: Float): List<Offset>? {
+    val a = byId[c.sourceNodeId] ?: return null
+    val b = byId[c.targetNodeId] ?: return null
+    val p1 = ConnectorGeometry.anchor(a, b, c.sourceAnchor)
+    val p2 = ConnectorGeometry.anchor(b, a, c.targetAnchor)
+    val cp = ConnectorGeometry.control(p1, p2, c)
+    return ConnectorGeometry.points(c.lineShape, p1, p2, cp).map { it * scale + offset }
+}
+
+private fun hitConnector(screen: Offset, connectors: List<RelationshipConnector>,
+                         byId: Map<Long, com.privacyhub.app.data.db.NodeEntity>,
+                         offset: Offset, scale: Float, selectedOnly: Boolean): ConnectorHit? {
+    val ordered = if (selectedOnly) connectors.sortedByDescending { it.id } else connectors.asReversed()
+    for (c in ordered) {
+        if (selectedOnly && c.id != selectedOnlyId) continue
+        val pts = connectorScreenPoints(c, byId, offset, scale) ?: continue
+        if (selectedOnly) {
+            if ((pts.first() - screen).getDistance() < 16f) return ConnectorHit(c.id, "source")
+            if ((pts.last() - screen).getDistance() < 16f) return ConnectorHit(c.id, "target")
+            val mid = pts[pts.size / 2]
+            if ((mid - screen).getDistance() < 16f) return ConnectorHit(c.id, "control")
+        }
+        if (ConnectorGeometry.distance(pts, screen) < 14f) return ConnectorHit(c.id, "line")
+    }
+    return null
+}
+
+private var selectedOnlyId: Long = -1L
+
 @Composable
 fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                   onNodeDoubleTap: (Long) -> Unit = {},
+                  onConnectorDoubleTap: (Long) -> Unit = {},
                   modifier: Modifier = Modifier) {
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
@@ -60,6 +97,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     val edgeColor = MaterialTheme.colorScheme.outlineVariant
     val rootFill = MaterialTheme.colorScheme.primaryContainer
     val rootText = MaterialTheme.colorScheme.onPrimaryContainer
+    val connectorColor = MaterialTheme.colorScheme.tertiary
+    val labelBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(false) }
@@ -77,7 +116,17 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 var lastTapNodeId = -1L
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var draggingId: Long? = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                    selectedOnlyId = vm.selectedConnectorId ?: -1L
+                    val byIdDown = vm.nodes.value.associateBy { it.id }
+                    val connHit = hitConnector(down.position, vm.connectors.value, byIdDown,
+                        vm.offset, vm.scale, vm.selectedConnectorId != null)
+                    var handleDrag: ConnectorHit? = connHit?.takeIf { it.kind != "line" }
+                    var handleStart = down.position
+                    var handleStartControl: Offset? = connHit?.let { hit ->
+                        vm.connectors.value.firstOrNull { it.id == hit.id }?.let { Offset(it.controlDx, it.controlDy) }
+                    }
+                    var draggingId: Long? = if (connHit == null)
+                        hitTest(down.position, vm.nodes.value, vm.offset, vm.scale) else null
                     var startedNodeMove = false
                     var isDragging = false
                     var totalMove = 0f
@@ -118,6 +167,13 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             pressed.forEach { it.consume() }
                         } else {
                             val c = pressed.first()
+                            if (handleDrag != null) {
+                                totalMove += (c.position - lastSingle).getDistance()
+                                isDragging = true
+                                lastSingle = c.position
+                                c.consume()
+                                continue
+                            }
                             val delta = c.position - lastSingle
                             totalMove += delta.getDistance()
                             if (totalMove > TOUCH_SLOP) {
@@ -135,17 +191,55 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                         }
                     }
                     if (startedNodeMove) draggingId?.let { vm.endMove(it) }
+                    val handle = handleDrag
+                    if (handle != null && totalMove > TOUCH_SLOP) {
+                        val target = vm.connectors.value.firstOrNull { it.id == handle.id }
+                        if (target != null) {
+                            when (handle.kind) {
+                                "source", "target" -> {
+                                    val nodeId = hitTest(lastSingle, vm.nodes.value, vm.offset, vm.scale)
+                                    if (nodeId != null && ConnectorGeometry.validEndpoints(
+                                            if (handle.kind == "source") nodeId else target.sourceNodeId,
+                                            if (handle.kind == "source") target.targetNodeId else nodeId)) {
+                                        vm.updateConnector(if (handle.kind == "source")
+                                            target.copy(sourceNodeId = nodeId) else target.copy(targetNodeId = nodeId))
+                                    }
+                                }
+                                "control" -> {
+                                    val start = handleStartControl ?: Offset.Zero
+                                    val dx = (lastSingle.x - handleStart.x) / vm.scale
+                                    val dy = (lastSingle.y - handleStart.y) / vm.scale
+                                    vm.updateConnector(target.copy(controlDx = start.x + dx, controlDy = start.y + dy))
+                                }
+                            }
+                        }
+                    }
                     if (!isDragging && !longPressFired) {
-                        val id = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                         val now = System.currentTimeMillis()
-                        if (id != null && id == lastTapNodeId && now - lastTapTime <= DOUBLE_TAP_MS) {
-                            // Second tap of a double tap: select once, open editor, no duplicate select.
-                            lastTapNodeId = -1L; lastTapTime = 0L
-                            onNodeDoubleTap(id)
+                        if (connHit != null) {
+                            vm.selectedId = null
+                            if (connHit.kind == "line" && now - lastTapTime <= DOUBLE_TAP_MS &&
+                                lastTapNodeId == -connHit.id) {
+                                lastTapNodeId = -1L; lastTapTime = 0L
+                                onConnectorDoubleTap(connHit.id)
+                            } else {
+                                vm.selectedConnectorId = connHit.id
+                                lastTapNodeId = -connHit.id
+                                lastTapTime = now
+                            }
                         } else {
-                            lastTapNodeId = id ?: -1L
-                            lastTapTime = now
-                            vm.selectedId = id
+                            val id = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                            vm.selectedConnectorId = null
+                            if (id != null && vm.connectMode) {
+                                vm.onCanvasNodeTap(id)
+                            } else if (id != null && id == lastTapNodeId && now - lastTapTime <= DOUBLE_TAP_MS) {
+                                lastTapNodeId = -1L; lastTapTime = 0L
+                                onNodeDoubleTap(id)
+                            } else {
+                                lastTapNodeId = id ?: -1L
+                                lastTapTime = now
+                                vm.selectedId = id
+                            }
                         }
                     } else {
                         lastTapNodeId = -1L; lastTapTime = 0L
@@ -164,6 +258,63 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             return Rect(r.left * scale + offset.x, r.top * scale + offset.y, r.right * scale + offset.x, r.bottom * scale + offset.y)
         }
         fun visible(r: Rect): Boolean = r.overlaps(viewRect)
+
+        // Relationship connectors: independent links drawn behind hierarchy edges and nodes.
+        for (c in vm.connectors.value) {
+            val pts = connectorScreenPoints(c, byId, offset, scale) ?: continue
+            if (pts.none { visible(Rect(it - Offset(20f, 20f), it + Offset(20f, 20f))) }) continue
+            val cp = if (pts.size > 2) pts[pts.size / 2] else (pts.first() + pts.last()) / 2f
+            val path = Path().apply {
+                when (c.lineShape) {
+                    "straight" -> { moveTo(pts.first().x, pts.first().y); lineTo(pts.last().x, pts.last().y) }
+                    "angled" -> {
+                        moveTo(pts[0].x, pts[0].y); lineTo(pts[1].x, pts[1].y); lineTo(pts[2].x, pts[2].y)
+                    }
+                    else -> {
+                        moveTo(pts.first().x, pts.first().y)
+                        quadraticBezierTo(cp.x, cp.y, pts.last().x, pts.last().y)
+                    }
+                }
+            }
+            val selected = c.id == vm.selectedConnectorId
+            val effect = when (c.linePattern) {
+                "dashed" -> PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                "dotted" -> PathEffect.dashPathEffect(floatArrayOf(3f, 8f), 0f)
+                else -> null
+            }
+            val stroke = Stroke(width = (c.lineWidth * scale * if (selected) 1.6f else 1f).coerceAtLeast(1f),
+                pathEffect = effect)
+            drawPath(path, color = if (selected) selection else if (c.lineColor != 0) Color(c.lineColor) else connectorColor,
+                style = stroke)
+            fun arrow(at: Offset, from: Offset) {
+                val dx = at.x - from.x; val dy = at.y - from.y
+                val len = hypot(dx, dy).coerceAtLeast(1f)
+                val ux = dx / len; val uy = dy / len
+                val size = 12f * scale
+                val p1 = at - Offset(ux * size + uy * size * 0.6f, uy * size - ux * size * 0.6f)
+                val p2 = at - Offset(ux * size - uy * size * 0.6f, uy * size + ux * size * 0.6f)
+                drawLine(selection, p1, at, strokeWidth = 2f * scale)
+                drawLine(selection, p2, at, strokeWidth = 2f * scale)
+            }
+            if (c.endArrow == "arrow" && pts.size > 1) arrow(pts.last(), pts[pts.size - 2])
+            if (c.startArrow == "arrow" && pts.size > 1) arrow(pts.first(), pts[1])
+            if (c.label.isNotBlank()) {
+                val lp = ConnectorGeometry.labelPoint(c.lineShape,
+                    pts.first(), pts.last(), cp, c.labelPosition)
+                val textStyle = TextStyle(color = nodeText, fontSize = (12f * scale).coerceAtLeast(9f).sp)
+                val measured = textMeasurer.measure(AnnotatedString(c.label), style = textStyle)
+                drawRoundRect(color = labelBg,
+                    topLeft = lp - Offset(measured.size.width / 2f + 8f, measured.size.height / 2f + 4f),
+                    size = Size(measured.size.width + 16f, measured.size.height + 8f),
+                    cornerRadius = CornerRadius(6f * scale))
+                drawText(measured, topLeft = lp - Offset(measured.size.width / 2f, measured.size.height / 2f))
+            }
+            if (selected) {
+                drawCircle(selection, radius = 9f * scale, center = pts.first())
+                drawCircle(selection, radius = 9f * scale, center = pts.last())
+                drawRect(selection, topLeft = cp - Offset(8f, 8f), size = Size(16f, 16f))
+            }
+        }
 
         val edgePath = Path()
         for (n in nodes) {

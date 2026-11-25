@@ -262,6 +262,7 @@ interface RelationshipConnectorDao {
     suspend fun deleteByNodes(ids: List<Long>)
     @Query("DELETE FROM relationship_connectors WHERE projectId = :projectId")
     suspend fun deleteByProject(projectId: Long)
+    @Query("SELECT * FROM relationship_connectors") fun observeAll(): Flow<List<RelationshipConnector>>
     @Query("SELECT * FROM relationship_connectors WHERE projectId = :projectId ORDER BY id")
     fun observeByProject(projectId: Long): Flow<List<RelationshipConnector>>
     @Query("SELECT * FROM relationship_connectors WHERE id = :id") suspend fun get(id: Long): RelationshipConnector?

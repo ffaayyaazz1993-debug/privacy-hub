@@ -9,9 +9,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.data.db.RelationshipConnector
 import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.layout.MindMapLayout
+import com.privacyhub.app.domain.layout.ConnectorGeometry
 import com.privacyhub.app.domain.model.NodeStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +31,13 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     private val _nodes = MutableStateFlow<List<NodeEntity>>(emptyList())
     val nodes: StateFlow<List<NodeEntity>> = _nodes
 
+    private val _connectors = MutableStateFlow<List<RelationshipConnector>>(emptyList())
+    val connectors: StateFlow<List<RelationshipConnector>> = _connectors
+
+    var connectMode by mutableStateOf(false)       // Relationship connector tool active
+    var connectFrom by mutableStateOf<Long?>(null) // first endpoint chosen in connect mode
+    var selectedConnectorId by mutableStateOf<Long?>(null)
+
     var offset by mutableStateOf(Offset.Zero)
     var scale by mutableStateOf(1f)
     var selectedId by mutableStateOf<Long?>(null)
@@ -44,6 +53,9 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         viewModelScope.launch {
             _nodes.value = repo.nodes.getByProject(projectId)
             loaded = true
+        }
+        viewModelScope.launch {
+            repo.connectors.observeByProject(projectId).collect { _connectors.value = it }
         }
     }
 
@@ -197,5 +209,47 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     fun setStatus(nodeId: Long, status: NodeStatus) {
         val n = _nodes.value.find { it.id == nodeId } ?: return
         updateNode(n.copy(status = status))
+    }
+
+    // ---- Relationship connectors (independent of hierarchy) ----
+
+    fun startConnect(first: Long? = null) {
+        connectMode = true
+        connectFrom = first
+        selectedConnectorId = null
+    }
+
+    fun cancelConnect() { connectMode = false; connectFrom = null }
+
+    /** Called by the canvas on every node tap while the connector tool is active. */
+    fun onCanvasNodeTap(id: Long) {
+        if (!connectMode) return
+        val first = connectFrom
+        if (first == null) { connectFrom = id; return }
+        if (!ConnectorGeometry.validEndpoints(first, id)) { cancelConnect(); return }
+        val existing = _connectors.value.firstOrNull {
+            (it.sourceNodeId == first && it.targetNodeId == id ||
+                it.sourceNodeId == id && it.targetNodeId == first) && it.label.isBlank()
+        }
+        if (existing != null) {
+            selectedConnectorId = existing.id
+            cancelConnect()
+            return
+        }
+        viewModelScope.launch {
+            val newId = repo.connectors.insert(RelationshipConnector(
+                projectId = projectId, sourceNodeId = first, targetNodeId = id))
+            selectedConnectorId = newId
+        }
+        cancelConnect()
+    }
+
+    fun updateConnector(c: RelationshipConnector) {
+        viewModelScope.launch { repo.connectors.update(c.copy(updatedAt = System.currentTimeMillis())) }
+    }
+
+    fun deleteConnector(id: Long) {
+        viewModelScope.launch { repo.connectors.deleteById(id) }
+        selectedConnectorId = null
     }
 }

@@ -16,6 +16,7 @@ import com.privacyhub.app.data.db.ProjectTemplateEntity
 import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.ReferenceEntity
+import com.privacyhub.app.data.db.RelationshipConnector
 import com.privacyhub.app.data.db.RoutineEntity
 import com.privacyhub.app.data.db.WeeklyReflectionEntity
 import com.privacyhub.app.data.db.UserSettingsEntity
@@ -25,7 +26,7 @@ import kotlinx.coroutines.flow.first
 /** Open-JSON export/import so users are never locked in. Import merges (remaps ids). */
 class BackupManager(private val repo: FocusMapRepository) {
     data class Backup(
-        val version: Int = 8,
+        val version: Int = 9,
         val exportedAt: Long = System.currentTimeMillis(),
         val projects: List<ProjectEntity> = emptyList(),
         val nodes: List<NodeEntity> = emptyList(),
@@ -45,6 +46,7 @@ class BackupManager(private val repo: FocusMapRepository) {
         val nodeDetox: List<NodeDetoxEntity> = emptyList(),
         val projectTemplates: List<ProjectTemplateEntity> = emptyList(),
         val customTimers: List<CustomTimerEntity> = emptyList(),
+        val connectors: List<RelationshipConnector> = emptyList(),
     )
 
     companion object {
@@ -102,7 +104,7 @@ class BackupManager(private val repo: FocusMapRepository) {
     /** Returns the number of projects imported. Existing data is preserved. */
     suspend fun importJson(json: String): Int {
         val backup = deserialize(json) ?: throw IllegalArgumentException("Invalid or unsupported FocusMap backup file")
-        if (backup.version > 8) throw IllegalArgumentException("Backup version ${backup.version} is newer than supported (8)")
+        if (backup.version > 9) throw IllegalArgumentException("Backup version ${backup.version} is newer than supported (9)")
         val projectsIn = backup.projects.orEmpty()
         val nodesIn = backup.nodes.orEmpty()
         val sessionsIn = backup.sessions.orEmpty()
@@ -133,6 +135,15 @@ class BackupManager(private val repo: FocusMapRepository) {
                     idMap[n.id] = newId
                 }
                 remaining.removeAll(ready.toSet())
+            }
+            val existing = repo.connectors.observeByProject(newPid).first()
+            for (conn in backup.connectors.orEmpty().filter { it.projectId == p.id }) {
+                val src = idMap[conn.sourceNodeId] ?: continue
+                val dst = idMap[conn.targetNodeId] ?: continue
+                if (src == dst) continue
+                val duplicate = existing.any { it.sourceNodeId == src && it.targetNodeId == dst && it.label == conn.label }
+                if (!duplicate) repo.connectors.insert(conn.copy(id = 0, projectId = newPid,
+                    sourceNodeId = src, targetNodeId = dst, createdAt = now, updatedAt = now))
             }
             for (sess in sessionsIn.filter { it.projectId == p.id }) {
                 val newNode = idMap[sess.nodeId] ?: continue

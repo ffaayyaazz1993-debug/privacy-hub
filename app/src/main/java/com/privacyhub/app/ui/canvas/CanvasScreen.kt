@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -84,6 +85,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     val vm: CanvasViewModel = viewModel(factory = viewModelFactory { initializer { CanvasViewModel(repo, projectId) } })
     val project by vm.project.collectAsStateWithLifecycle()
     val nodes by vm.nodes.collectAsStateWithLifecycle()
+    val connectors by vm.connectors.collectAsStateWithLifecycle()
     val selected = nodes.find { it.id == vm.selectedId }
     // Toolbar actions act on the selected node; fall back to the central node.
     val actionNode = selected ?: nodes.firstOrNull { it.parentId == null }
@@ -98,6 +100,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
+    var labelEditFor by remember { mutableStateOf<Long?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
@@ -106,7 +109,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }, onNodeDoubleTap = { id ->
             vm.selectedId = id
             editing = vm.nodes.value.find { it.id == id }
-        }, modifier = Modifier.fillMaxSize())
+        }, onConnectorDoubleTap = { labelEditFor = it }, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
@@ -144,6 +147,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     if (target != null) deleteTarget = target
                     else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
                 }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
+                IconButton(onClick = {
+                    vm.startConnect(actionNode?.id)
+                    Toast.makeText(context, "Tap another node to connect", Toast.LENGTH_SHORT).show()
+                }) { Icon(Icons.Rounded.Link, contentDescription = "Connect") }
                     IconButton(onClick = {
                         vm.autoArrange()
                         Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
@@ -180,6 +187,29 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
             showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
+        connectors.firstOrNull { it.id == vm.selectedConnectorId }?.let { c ->
+            ConnectorPanel(c, onUpdate = { vm.updateConnector(it) }, onEditLabel = { labelEditFor = c.id },
+                onDelete = { vm.deleteConnector(c.id) }, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        if (vm.connectMode) {
+            androidx.compose.material3.Snackbar(modifier = Modifier.align(Alignment.BottomCenter)) {
+                Text(if (vm.connectFrom == null) "Connector: tap the first node"
+                     else "Connector: tap the second node (or tap again to cancel)")
+            }
+        }
+    }
+
+    labelEditFor?.let { id ->
+        val c = connectors.firstOrNull { it.id == id }
+        if (c != null) {
+            var draft by remember(id) { mutableStateOf(c.label) }
+            AlertDialog(onDismissRequest = { labelEditFor = null }, title = { Text("Connector label") },
+                text = { OutlinedTextField(value = draft, onValueChange = { draft = it },
+                    singleLine = true, label = { Text("Description") }) },
+                confirmButton = { Button(onClick = {
+                    vm.updateConnector(c.copy(label = draft.trim())); labelEditFor = null }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { labelEditFor = null }) { Text("Cancel") } })
+        } else labelEditFor = null
     }
 
     editing?.let { n ->
@@ -225,6 +255,7 @@ private val toolbarLegend = listOf(
     "Branch" to "Add a branch (child of the root)",
     "Timer" to "Add a timer on the central node",
     "Delete" to "Delete only the selected node",
+    "Connect" to "Create a relationship connector between two nodes",
     "Auto arrange" to "Re-layout the whole map",
     "Workspace dashboard" to "Open the project dashboard",
     "Project statistics" to "Open project stats",
