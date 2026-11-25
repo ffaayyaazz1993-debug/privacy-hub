@@ -192,6 +192,19 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `nodes` ADD COLUMN `isSummaryTopic` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `mindmap_summaries` ADD COLUMN `text` TEXT NOT NULL DEFAULT ''")
+        // Preserve user text, then detach old ordinary summary-topic nodes from the hierarchy.
+        db.execSQL("UPDATE `mindmap_summaries` SET `text` = COALESCE((SELECT `title` FROM `nodes` " +
+            "WHERE `nodes`.`id` = `mindmap_summaries`.`topicNodeId`), '')")
+        db.execSQL("UPDATE `nodes` SET `parentId` = NULL, `isSummaryTopic` = 1 " +
+            "WHERE `id` IN (SELECT `topicNodeId` FROM `mindmap_summaries`)")
+    }
+}
+
 @Database(
     entities = [ProjectEntity::class, NodeEntity::class, FocusSessionEntity::class, UserSettingsEntity::class,
     FlashcardEntity::class, ReviewLogEntity::class, SchedulerSettingsEntity::class,
@@ -199,7 +212,7 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     DetoxProfileEntity::class, DetoxAppEntity::class, NodeDetoxEntity::class,
     DetoxScheduleEntity::class, DetoxActivationEntity::class, ProjectTemplateEntity::class,
     CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -227,7 +240,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { instance = it }
         }
     }
 }

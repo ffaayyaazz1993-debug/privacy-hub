@@ -101,7 +101,10 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
             repo.connectors.observeByProject(projectId).collect { _connectors.value = it }
         }
         viewModelScope.launch {
-            repo.summaries.observeByProject(projectId).collect { _summaries.value = it }
+            repo.summaries.observeByProject(projectId).collect {
+                _summaries.value = it
+                repositionSummaryTopics()
+            }
         }
     }
 
@@ -114,6 +117,28 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         undoStack.addLast(_nodes.value.map { it.copy() })
         if (undoStack.size > 60) undoStack.removeFirst()
         redoStack.clear(); syncCounts()
+    }
+
+    /** Keep detached summary topics beside their member group, including migrated records. */
+    private fun repositionSummaryTopics() {
+        val byId = _nodes.value.associateBy { it.id }
+        _summaries.value.forEach { s ->
+            val topic = byId[s.topicNodeId] ?: return@forEach
+            if (!topic.isSummaryTopic) return@forEach
+            val rects = s.members.mapNotNull { byId[it] }.map { MindMapLayout.nodeRect(it) }
+            if (rects.isEmpty()) return@forEach
+            val left = rects.minOf { it.left }; val right = rects.maxOf { it.right }
+            val cy = rects.map { it.center.y }.average().toFloat()
+            val parentCx = byId[s.parentNodeId]?.let { MindMapLayout.nodeRect(it).center.x }
+                ?: (left + right) / 2f
+            val rightSide = (left + right) / 2f >= parentCx
+            val x = if (rightSide) right + 110f else left - 110f
+            if (topic.positionX != x || topic.positionY != cy) {
+                val moved = topic.copy(positionX = x, positionY = cy)
+                _nodes.value = _nodes.value.map { if (it.id == topic.id) moved else it }
+                viewModelScope.launch { repo.nodes.update(moved) }
+            }
+        }
     }
     private suspend fun reload() { _nodes.value = repo.nodes.getByProject(projectId) }
 
@@ -200,7 +225,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
 
     fun autoArrange() {
         pushUndo()
-        val pos = MindMapLayout.arrange(_nodes.value)
+        val pos = MindMapLayout.arrange(_nodes.value.filterNot { it.isSummaryTopic })
         viewModelScope.launch {
             _nodes.value.forEach { n -> pos[n.id]?.let { repo.nodes.update(n.copy(positionX = it.x, positionY = it.y)) } }
             reload()
@@ -339,16 +364,20 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
                 continue
             }
             val inRange = siblings.subList(lo, hi + 1)
-            val cy = inRange.map { MindMapLayout.nodeRect(it).center.y }.average().toFloat()
-            val cx = inRange.map { MindMapLayout.nodeRect(it).center.x }.average().toFloat()
+            val rects = inRange.map { MindMapLayout.nodeRect(it) }
+            val cy = rects.map { it.center.y }.average().toFloat()
+            val left = rects.minOf { it.left }; val right = rects.maxOf { it.right }
             val parentCx = MindMapLayout.nodeRect(_nodes.value.first { it.id == parentId }).center.x
-            val topic = NodeEntity(projectId = projectId, parentId = parentId,
-                title = "", positionX = cx + if (cx >= parentCx) 220f else -220f, positionY = cy)
+            val rightSide = (left + right) / 2f >= parentCx
+            // Detached, typed summary topic placed beyond the brace, never inside the branch.
+            val topic = NodeEntity(projectId = projectId, parentId = null, isSummaryTopic = true,
+                title = "", positionX = if (rightSide) right + 110f else left - 110f, positionY = cy)
             val topicNodeId = repo.nodes.insert(topic)
             // Keep canvas state in sync immediately; a Room Flow restart is not enough.
             _nodes.value = _nodes.value + topic.copy(id = topicNodeId)
             val summary = MindMapSummary(projectId = projectId, parentNodeId = parentId,
-                topicNodeId = topicNodeId, memberIds = inRange.map { it.id }.joinToString(","))
+                topicNodeId = topicNodeId, text = "",
+                memberIds = inRange.map { it.id }.joinToString(","))
             val summaryId = repo.summaries.insert(summary)
             _summaries.value = _summaries.value + summary.copy(id = summaryId)
             selectedSummaryId = summaryId
@@ -373,7 +402,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         val s = _summaries.value.firstOrNull { it.id == summaryId } ?: return
         val topicId = s.topicNodeId
         val node = _nodes.value.firstOrNull { it.id == topicId } ?: return
-        updateSummary(s)
+        updateSummary(s.copy(text = text))
         _nodes.value = _nodes.value.map { if (it.id == topicId) it.copy(title = text) else it }
         viewModelScope.launch { repo.nodes.update(node.copy(title = text)) }
         selectedSummaryId = null // save completes: dismiss the summary panel

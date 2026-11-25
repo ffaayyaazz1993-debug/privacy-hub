@@ -61,8 +61,9 @@ private fun summaryBracket(s: MindMapSummary, byId: Map<Long, com.privacyhub.app
                            offset: Offset, scale: Float): SummaryBracket? {
     val rects = s.members.mapNotNull { byId[it] }.map { screenRectLocal(it, offset, scale) }
     if (rects.isEmpty()) return null
-    val rect = Rect(rects.minOf { it.left }, rects.minOf { it.top },
-        rects.maxOf { it.right }, rects.maxOf { it.bottom })
+    val padY = 18f * scale
+    val rect = Rect(rects.minOf { it.left }, rects.minOf { it.top } - padY,
+        rects.maxOf { it.right }, rects.maxOf { it.bottom } + padY)
     val parent = byId[s.parentNodeId]
     val parentCx = parent?.let { MindMapLayout.nodeRect(it).center.x * scale + offset.x } ?: rect.center.x
     val right = rect.center.x >= parentCx
@@ -364,6 +365,13 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                       else if (sum.bracketColor != 0) Color(sum.bracketColor) else connectorColor
             drawPath(path, col.copy(alpha = if (sum.id == activeSummaryId) 1f else 0.85f),
                 style = Stroke(width = (sum.bracketWidth * scale).coerceAtLeast(1.5f)))
+            // Attach the summary topic to the brace midpoint (never a hierarchy edge).
+            val topicRect = byId[sum.topicNodeId]?.let { screenRect(it) }
+            if (topicRect != null) {
+                val attachX = if (b.sideRight) topicRect.left else topicRect.right
+                drawLine(col.copy(alpha = 0.8f), Offset(b.start.x, midY), Offset(attachX, midY),
+                    (sum.bracketWidth * scale).coerceAtLeast(1.5f))
+            }
             if (sum.id == activeSummaryId) {
                 drawCircle(col, radius = 8f * scale, center = b.start)
                 drawCircle(col, radius = 8f * scale, center = b.end)

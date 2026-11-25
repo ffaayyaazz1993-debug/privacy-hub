@@ -49,6 +49,7 @@ data class NodeEntity(
     val taskStatus: String = "",
     val dependencies: String = "",
     val collapsed: Boolean = false,
+    val isSummaryTopic: Boolean = false,
     val boundaryNote: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -406,6 +407,7 @@ data class MindMapSummary(
     val textSize: Float = 13f,
     val textColor: Int = 0,
     val bold: Boolean = false,
+    val text: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
