@@ -276,6 +276,7 @@ interface MindMapSummaryDao {
     @Query("DELETE FROM mindmap_summaries WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
     @Query("DELETE FROM mindmap_summaries WHERE topicNodeId = :nodeId OR parentNodeId = :nodeId")
     suspend fun deleteByNode(nodeId: Long)
+    @Query("SELECT * FROM mindmap_summaries") fun observeAll(): Flow<List<MindMapSummary>>
     @Query("SELECT * FROM mindmap_summaries WHERE projectId = :projectId ORDER BY id")
     fun observeByProject(projectId: Long): Flow<List<MindMapSummary>>
     @Query("SELECT * FROM mindmap_summaries WHERE id = :id") suspend fun get(id: Long): MindMapSummary?
