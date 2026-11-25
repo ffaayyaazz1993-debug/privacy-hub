@@ -394,7 +394,7 @@ private fun toolbarSymbol(name: String): ImageVector? = when (name) {
 private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Toolbar symbols") },
         text = {
-            Column {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 toolbarLegend.forEach { (name, desc) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val symbol = toolbarSymbol(name)
