@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -59,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -368,14 +370,45 @@ private val toolbarLegend = listOf(
 )
 
 @Composable
+
+private fun toolbarSymbol(name: String): ImageVector? = when (name) {
+    "Child (+ in circle)" -> Icons.Rounded.AddCircleOutline
+    "Add branch (+)", "Branch" -> Icons.Rounded.Add
+    "Create summary" -> Icons.Rounded.SelectAll
+    "Boundary" -> Icons.Rounded.Flag
+    "Edit", "Edit menu" -> Icons.Rounded.Edit
+    "Rename" -> Icons.Rounded.DriveFileRenameOutline
+    "Timer" -> Icons.Rounded.Timer
+    "Delete" -> Icons.Rounded.DeleteOutline
+    "Connect" -> Icons.Rounded.Link
+    "Auto arrange" -> Icons.Rounded.AutoFixHigh
+    "Workspace dashboard" -> Icons.Rounded.Dashboard
+    "Project statistics" -> Icons.Rounded.Info
+    "Undo" -> Icons.AutoMirrored.Rounded.Undo
+    "Redo" -> Icons.AutoMirrored.Rounded.Redo
+    "Zoom in / Zoom out / Fit to screen" -> Icons.Rounded.ZoomIn
+    else -> null
+}
+
+@Composable
 private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Toolbar symbols") },
         text = {
             Column {
                 toolbarLegend.forEach { (name, desc) ->
-                    Text(name, fontWeight = FontWeight.Bold)
-                    Text(desc, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val symbol = toolbarSymbol(name)
+                        if (symbol != null) {
+                            Icon(symbol, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 10.dp).size(22.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(name, fontWeight = FontWeight.Bold)
+                            Text(desc, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
             }
