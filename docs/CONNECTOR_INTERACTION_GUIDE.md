@@ -11,7 +11,7 @@
 - Tap a connector line: selects it; handles appear (round endpoints, square control point).
 - Double-tap the line: opens the free-text label dialog.
 - Selected connector shows one scrollable bottom panel with seven sections:
-  1. Label (multiline field + Save Label), 2. Line Shape (Curved/Straight/Angled),
+  1. Label (multiline field; Save Label appears only while text is unsaved and disappears after saving), 2. Line Shape (Curved/Straight/Angled),
   3. Line Style (Solid/Dashed), 4. Arrowheads (independent Start/End toggles),
   5. Line Width (slider, value in px; Room write only on drag release),
   6. Theme / Colour (circular swatches with accessibility descriptions),

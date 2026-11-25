@@ -31,7 +31,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +45,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.privacyhub.app.data.db.RelationshipConnector
-import kotlinx.coroutines.delay
 
 @Composable
 private fun CompactToggle(text: String, selected: Boolean, onClick: () -> Unit) {
@@ -70,7 +68,6 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
                    onEditLabel: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     var label by remember(c.id, c.label) { mutableStateOf(c.label) }
     var width by remember(c.id, c.lineWidth) { mutableFloatStateOf(c.lineWidth) }
-    var saved by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val buttonPad = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
     val colors = listOf(
@@ -81,8 +78,6 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
         Text(title, style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary)
     }
-
-    LaunchedEffect(saved) { if (saved) { delay(1800); saved = false } }
 
     Card(modifier.imePadding().fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 220.dp)
@@ -95,16 +90,9 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
             OutlinedTextField(value = label, onValueChange = { label = it },
                 label = { Text("Description (optional)") }, maxLines = 3,
                 modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { onUpdate(c.copy(label = label.trim())); saved = true },
-                    contentPadding = buttonPad) {
-                    Text("Save Label")
-                }
-                if (saved) {
-                    Spacer(Modifier.padding(8.dp))
-                    Text("Saved", color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodySmall)
-                }
+            if (label.trim() != c.label) {
+                Button(onClick = { onUpdate(c.copy(label = label.trim())) },
+                    contentPadding = buttonPad) { Text("Save Label") }
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
