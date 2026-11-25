@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,12 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +48,22 @@ import androidx.compose.ui.unit.dp
 import com.privacyhub.app.data.db.RelationshipConnector
 import kotlinx.coroutines.delay
 
+@Composable
+private fun CompactToggle(text: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(Modifier.clip(shape)
+        .background(if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceVariant)
+        .border(1.dp, if (selected) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.outline, shape)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 6.dp, vertical = 3.dp)) {
+        Text(text, style = MaterialTheme.typography.bodySmall,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** Bottom-panel editor for the selected relationship connector: seven organised sections. */
 @Composable
 fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -> Unit,
@@ -55,6 +72,7 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
     var width by remember(c.id, c.lineWidth) { mutableFloatStateOf(c.lineWidth) }
     var saved by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val buttonPad = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
     val colors = listOf(
         0 to "Theme", 0xFFE57373.toInt() to "Red", 0xFF81C784.toInt() to "Green",
         0xFF64B5F6.toInt() to "Blue", 0xFFFFB74D.toInt() to "Orange"
@@ -78,7 +96,8 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
                 label = { Text("Description (optional)") }, maxLines = 3,
                 modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { onUpdate(c.copy(label = label.trim())); saved = true }) {
+                Button(onClick = { onUpdate(c.copy(label = label.trim())); saved = true },
+                    contentPadding = buttonPad) {
                     Text("Save Label")
                 }
                 if (saved) {
@@ -92,43 +111,31 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
             // 2. Line shape
             heading("2. Line Shape")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                FilterChip(selected = c.lineShape == "curved",
-                    onClick = { onUpdate(c.copy(lineShape = "curved")) },
-                    label = { Text("Curved") })
+                CompactToggle("Curved", c.lineShape == "curved") { onUpdate(c.copy(lineShape = "curved")) }
                 Spacer(Modifier.padding(4.dp))
-                FilterChip(selected = c.lineShape == "straight",
-                    onClick = { onUpdate(c.copy(lineShape = "straight")) },
-                    label = { Text("Straight") })
+                CompactToggle("Straight", c.lineShape == "straight") { onUpdate(c.copy(lineShape = "straight")) }
                 Spacer(Modifier.padding(4.dp))
-                FilterChip(selected = c.lineShape == "angled",
-                    onClick = { onUpdate(c.copy(lineShape = "angled")) },
-                    label = { Text("Angled") })
+                CompactToggle("Angled", c.lineShape == "angled") { onUpdate(c.copy(lineShape = "angled")) }
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
             // 3. Line style
             heading("3. Line Style")
             Row(Modifier.fillMaxWidth()) {
-                FilterChip(selected = c.linePattern != "dashed",
-                    onClick = { onUpdate(c.copy(linePattern = "solid")) },
-                    label = { Text("Solid") }, modifier = Modifier.weight(1f))
+                CompactToggle("Solid", c.linePattern != "dashed") { onUpdate(c.copy(linePattern = "solid")) }
                 Spacer(Modifier.padding(4.dp))
-                FilterChip(selected = c.linePattern == "dashed",
-                    onClick = { onUpdate(c.copy(linePattern = "dashed")) },
-                    label = { Text("Dashed") }, modifier = Modifier.weight(1f))
+                CompactToggle("Dashed", c.linePattern == "dashed") { onUpdate(c.copy(linePattern = "dashed")) }
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
             // 4. Arrowheads
             heading("4. Arrowheads")
             Row(Modifier.fillMaxWidth()) {
-                FilterChip(selected = c.startArrow == "arrow", onClick = {
-                    onUpdate(c.copy(startArrow = if (c.startArrow == "arrow") "none" else "arrow")) },
-                    label = { Text("Start Arrow") }, modifier = Modifier.weight(1f))
+                CompactToggle("Start Arrow", c.startArrow == "arrow") {
+                    onUpdate(c.copy(startArrow = if (c.startArrow == "arrow") "none" else "arrow")) }
                 Spacer(Modifier.padding(4.dp))
-                FilterChip(selected = c.endArrow == "arrow", onClick = {
-                    onUpdate(c.copy(endArrow = if (c.endArrow == "arrow") "none" else "arrow")) },
-                    label = { Text("End Arrow") }, modifier = Modifier.weight(1f))
+                CompactToggle("End Arrow", c.endArrow == "arrow") {
+                    onUpdate(c.copy(endArrow = if (c.endArrow == "arrow") "none" else "arrow")) }
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
@@ -163,22 +170,22 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
                 OutlinedButton(onClick = {
                     onUpdate(c.copy(controlDx = 0f, controlDy = 0f,
                         sourceAnchor = 0.5f, targetAnchor = 0.5f, labelPosition = 0.5f))
-                }, modifier = Modifier.weight(1f)) { Text("Reset Geometry") }
+                }, contentPadding = buttonPad) { Text("Reset Geometry") }
                 Spacer(Modifier.padding(4.dp))
                 OutlinedButton(onClick = {
                     onUpdate(c.copy(lineColor = 0, lineWidth = 2.5f, lineShape = "curved",
                         linePattern = "solid", startArrow = "none", endArrow = "none"))
-                }, modifier = Modifier.weight(1f)) { Text("Reset Style") }
+                }, contentPadding = buttonPad) { Text("Reset Style") }
             }
             Row(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onEditLabel, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = onEditLabel, contentPadding = buttonPad) {
                     Text("Edit Label")
                 }
                 Spacer(Modifier.padding(4.dp))
                 Button(onClick = { confirmDelete = true },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.weight(1f)) { Text("Delete Connector") }
+                    contentPadding = buttonPad) { Text("Delete Connector") }
             }
         }
     }
@@ -188,8 +195,10 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
             title = { Text("Delete connector?") },
             text = { Text("Only the connector is removed. Both topics remain unchanged.") },
             confirmButton = {
-                Button(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") }
+                Button(onClick = { confirmDelete = false; onDelete() },
+                    contentPadding = buttonPad) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = { confirmDelete = false },
+                contentPadding = buttonPad) { Text("Cancel") } })
     }
 }
