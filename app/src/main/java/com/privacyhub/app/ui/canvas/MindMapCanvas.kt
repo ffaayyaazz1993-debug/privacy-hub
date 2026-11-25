@@ -119,6 +119,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     val summaries by vm.summaries.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
     val nodeFill = MaterialTheme.colorScheme.surfaceVariant
+    val summarySurface = MaterialTheme.colorScheme.surface
+    val summaryOutline = MaterialTheme.colorScheme.outline
     val nodeText = MaterialTheme.colorScheme.onSurface
     val border = MaterialTheme.colorScheme.outline
     val selection = MaterialTheme.colorScheme.primary
@@ -180,8 +182,10 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     var handleStartControl: Offset? = connHit?.let { hit ->
                         vm.connectors.value.firstOrNull { it.id == hit.id }?.let { Offset(it.controlDx, it.controlDy) }
                     }
-                    var draggingId: Long? = if (connHit == null && summaryHitId == null && scopeDrag == null)
-                        hitTest(down.position, vm.nodes.value, vm.offset, vm.scale) else null
+                    var draggingId: Long? = if (connHit == null && summaryHitId == null && scopeDrag == null) {
+                        val hit = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                        if (vm.summaries.value.none { it.topicNodeId == hit }) hit else null
+                    } else null
                     var startedNodeMove = false
                     var isDragging = false
                     var totalMove = 0f
@@ -194,7 +198,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                         if (event == null) {
                             val id = draggingId
                             if (id != null && !isDragging && !longPressFired) {
-                                onNodeLongPress(id)
+                                if (vm.summaries.value.none { it.topicNodeId == id }) onNodeLongPress(id)
                                 longPressFired = true
                             }
                             continue
@@ -304,12 +308,20 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                         } else {
                             val id = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             vm.selectedConnectorId = null
-                            if (id != null && vm.connectMode) {
+                            val sumAtNode = summaries.firstOrNull { it.topicNodeId == id }
+                            if (id != null && sumAtNode != null && id == lastTapNodeId &&
+                                now - lastTapTime <= DOUBLE_TAP_MS) {
+                                lastTapNodeId = -1L; lastTapTime = 0L
+                                onSummaryDoubleTap(sumAtNode.id)
+                            } else if (id != null && sumAtNode != null && !vm.connectMode) {
+                                vm.selectedId = null
+                                vm.selectedSummaryId = sumAtNode.id
+                                lastTapNodeId = id; lastTapTime = now
+                            } else if (id != null && vm.connectMode) {
                                 vm.onCanvasNodeTap(id)
                             } else if (id != null && id == lastTapNodeId && now - lastTapTime <= DOUBLE_TAP_MS) {
                                 lastTapNodeId = -1L; lastTapTime = 0L
-                                val sum = summaries.firstOrNull { it.topicNodeId == id }
-                                if (sum != null) onSummaryDoubleTap(sum.id) else onNodeDoubleTap(id)
+                                onNodeDoubleTap(id)
                             } else {
                                 lastTapNodeId = id ?: -1L
                                 lastTapTime = now
@@ -337,11 +349,16 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
         // Summary brackets: grouped sibling topics, behind nodes and connector lines.
         for (sum in summaries) {
             val b = summaryBracket(sum, byId, nodes, offset, scale) ?: continue
+            val dir = if (b.sideRight) 1f else -1f
+            val midY = (b.start.y + b.end.y) / 2f
+            val tip = 14f * scale
+            val inward = 9f * scale
             val path = Path().apply {
-                moveTo(b.start.x, b.start.y)
-                quadraticBezierTo(
-                    b.start.x + (if (b.sideRight) 22f else -22f) * scale,
-                    (b.start.y + b.end.y) / 2f, b.end.x, b.end.y)
+                moveTo(b.start.x + dir * tip, b.start.y)
+                cubicTo(b.start.x - dir * inward, b.start.y,
+                    b.start.x - dir * inward, midY, b.start.x, midY)
+                cubicTo(b.end.x - dir * inward, midY,
+                    b.end.x - dir * inward, b.end.y, b.end.x + dir * tip, b.end.y)
             }
             val col = if (sum.id == activeSummaryId) selection
                       else if (sum.bracketColor != 0) Color(sum.bracketColor) else connectorColor
@@ -439,11 +456,13 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             val sz = Size(r.width, r.height)
             val tl = Offset(r.left, r.top)
             val sumStyle = summaries.firstOrNull { it.topicNodeId == n.id }
-            val fill = if (sumStyle != null && sumStyle.topicFill != 0) Color(sumStyle.topicFill)
+            val fill = if (sumStyle != null) (if (sumStyle.topicFill != 0) Color(sumStyle.topicFill)
+                       else summarySurface)
                        else if (n.colorArgb != 0) Color(n.colorArgb) else if (isRoot) rootFill else nodeFill
             drawRoundRect(color = fill, topLeft = tl, size = sz, cornerRadius = CornerRadius(corner, corner))
             val borderCol = if (isSel) selection
-                else if (sumStyle != null && sumStyle.topicBorder != 0) Color(sumStyle.topicBorder) else border
+                else if (sumStyle != null) (if (sumStyle.topicBorder != 0)
+                    Color(sumStyle.topicBorder) else summaryOutline) else border
             drawRoundRect(color = borderCol, topLeft = tl, size = sz,
                 cornerRadius = CornerRadius(corner, corner),
                 style = Stroke(width = if (isSel) 3f else if (sumStyle != null)
