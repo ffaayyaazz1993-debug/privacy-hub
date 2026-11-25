@@ -10,9 +10,13 @@
 ## Select / edit
 - Tap a connector line: selects it; handles appear (round endpoints, square control point).
 - Double-tap the line: opens the free-text label dialog.
-- Selected connector shows a compact format panel: label field, Save label, Curved /
-  Straight / Angled, Dashed, Start arrow, End arrow, width cycle, colour presets,
-  Reset geometry, Reset style, Edit label, Delete connector.
+- Selected connector shows one scrollable bottom panel with seven sections:
+  1. Label (multiline field + Save Label), 2. Line Shape (Curved/Straight/Angled),
+  3. Line Style (Solid/Dashed), 4. Arrowheads (independent Start/End toggles),
+  5. Line Width (slider, value in px; Room write only on drag release),
+  6. Theme / Colour (circular swatches with accessibility descriptions),
+  7. Connector Actions (Reset Geometry, Reset Style, Edit Label, Delete Connector with
+  confirmation). Panel has a max height and scrolls vertically; no horizontal clipping.
 
 ## Drag
 - Drag an endpoint circle onto another node: endpoint association changes on release;
