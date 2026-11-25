@@ -320,7 +320,11 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                                 lastTapNodeId = -1L; lastTapTime = 0L
                                 onSummaryDoubleTap(sumAtNode.id)
                             } else if (id != null && sumAtNode != null && !vm.connectMode) {
+                                // Summary tap goes straight to its control panel.
+                                vm.multiSelectMode = false
+                                vm.summaryMode = false
                                 vm.selectedId = null
+                                vm.selectedConnectorId = null
                                 vm.selectedSummaryId = sumAtNode.id
                                 lastTapNodeId = id; lastTapTime = now
                             } else if (id != null && vm.connectMode) {
