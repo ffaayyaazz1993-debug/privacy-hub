@@ -162,14 +162,44 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `mindmap_summaries` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `projectId` INTEGER NOT NULL,
+            `parentNodeId` INTEGER NOT NULL,
+            `topicNodeId` INTEGER NOT NULL,
+            `memberIds` TEXT NOT NULL,
+            `bracketShape` TEXT NOT NULL,
+            `bracketColor` INTEGER NOT NULL,
+            `bracketWidth` REAL NOT NULL,
+            `topicFill` INTEGER NOT NULL,
+            `topicBorder` INTEGER NOT NULL,
+            `topicBorderWidth` REAL NOT NULL,
+            `textSize` REAL NOT NULL,
+            `textColor` INTEGER NOT NULL,
+            `bold` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON DELETE CASCADE,
+            FOREIGN KEY(`parentNodeId`) REFERENCES `nodes`(`id`) ON DELETE CASCADE,
+            FOREIGN KEY(`topicNodeId`) REFERENCES `nodes`(`id`) ON DELETE CASCADE
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_mindmap_summaries_projectId` ON `mindmap_summaries` (`projectId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_mindmap_summaries_parentNodeId` ON `mindmap_summaries` (`parentNodeId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_mindmap_summaries_topicNodeId` ON `mindmap_summaries` (`topicNodeId`)")
+    }
+}
+
 @Database(
     entities = [ProjectEntity::class, NodeEntity::class, FocusSessionEntity::class, UserSettingsEntity::class,
     FlashcardEntity::class, ReviewLogEntity::class, SchedulerSettingsEntity::class,
     ReferenceEntity::class, RoutineEntity::class, PlannedSessionEntity::class, WeeklyReflectionEntity::class,
     DetoxProfileEntity::class, DetoxAppEntity::class, NodeDetoxEntity::class,
     DetoxScheduleEntity::class, DetoxActivationEntity::class, ProjectTemplateEntity::class,
-    CustomTimerEntity::class, RelationshipConnector::class],
-    version = 11,
+    CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class],
+    version = 12,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -189,6 +219,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
     abstract fun projectTemplateDao(): ProjectTemplateDao
     abstract fun customTimerDao(): CustomTimerDao
     abstract fun connectorDao(): RelationshipConnectorDao
+    abstract fun summaryDao(): MindMapSummaryDao
 
 
     companion object {
@@ -196,7 +227,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { instance = it }
         }
     }
 }

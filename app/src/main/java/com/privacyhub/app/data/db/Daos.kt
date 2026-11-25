@@ -267,3 +267,16 @@ interface RelationshipConnectorDao {
     fun observeByProject(projectId: Long): Flow<List<RelationshipConnector>>
     @Query("SELECT * FROM relationship_connectors WHERE id = :id") suspend fun get(id: Long): RelationshipConnector?
 }
+
+@Dao
+interface MindMapSummaryDao {
+    @Insert suspend fun insert(s: MindMapSummary): Long
+    @Update suspend fun update(s: MindMapSummary)
+    @Query("DELETE FROM mindmap_summaries WHERE id = :id") suspend fun deleteById(id: Long)
+    @Query("DELETE FROM mindmap_summaries WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
+    @Query("DELETE FROM mindmap_summaries WHERE topicNodeId = :nodeId OR parentNodeId = :nodeId")
+    suspend fun deleteByNode(nodeId: Long)
+    @Query("SELECT * FROM mindmap_summaries WHERE projectId = :projectId ORDER BY id")
+    fun observeByProject(projectId: Long): Flow<List<MindMapSummary>>
+    @Query("SELECT * FROM mindmap_summaries WHERE id = :id") suspend fun get(id: Long): MindMapSummary?
+}

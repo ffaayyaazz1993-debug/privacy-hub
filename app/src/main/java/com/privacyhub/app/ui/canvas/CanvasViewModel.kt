@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
 import com.privacyhub.app.data.db.RelationshipConnector
+import com.privacyhub.app.data.db.MindMapSummary
 import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.layout.MindMapLayout
@@ -34,9 +35,16 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     private val _connectors = MutableStateFlow<List<RelationshipConnector>>(emptyList())
     val connectors: StateFlow<List<RelationshipConnector>> = _connectors
 
+    private val _summaries = MutableStateFlow<List<MindMapSummary>>(emptyList())
+    val summaries: StateFlow<List<MindMapSummary>> = _summaries
+
     var connectMode by mutableStateOf(false)       // Relationship connector tool active
     var connectFrom by mutableStateOf<Long?>(null) // first endpoint chosen in connect mode
     var selectedConnectorId by mutableStateOf<Long?>(null)
+
+    var summaryMode by mutableStateOf(false)
+    var summarySelection by mutableStateOf<Set<Long>>(emptySet())
+    var selectedSummaryId by mutableStateOf<Long?>(null)
 
     // Temporary relationship-mode highlighting. Never changes saved connector styles.
     var relationshipMode by mutableStateOf(false)
@@ -86,6 +94,9 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         }
         viewModelScope.launch {
             repo.connectors.observeByProject(projectId).collect { _connectors.value = it }
+        }
+        viewModelScope.launch {
+            repo.summaries.observeByProject(projectId).collect { _summaries.value = it }
         }
     }
 
@@ -286,5 +297,104 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         highlightedConnectorIds = highlightedConnectorIds - id
         viewModelScope.launch { repo.connectors.deleteById(id) }
         selectedConnectorId = null
+    }
+
+    // ---- Mind map summaries (independent of connectors and hierarchy) ----
+
+    fun toggleSummaryMode() {
+        summaryMode = !summaryMode
+        if (!summaryMode) summarySelection = emptySet()
+        selectedConnectorId = null
+    }
+
+    fun toggleSummarySelection(id: Long) {
+        if (!summaryMode) return
+        val node = _nodes.value.firstOrNull { it.id == id } ?: return
+        if (node.parentId == null) return // roots cannot be summarised
+        summarySelection = if (id in summarySelection) summarySelection - id else summarySelection + id
+    }
+
+    /** Creates one summary per eligible sibling group. Returns a user-facing result message. */
+    suspend fun createSummariesFromSelection(): String {
+        if (summarySelection.size < 1) return "Select at least one topic."
+        val chosen = _nodes.value.filter { it.id in summarySelection && it.parentId != null }
+        if (chosen.size != summarySelection.size) return "The central topic cannot be summarised."
+        val groups = chosen.groupBy { it.parentId }
+        var created = 0
+        val skipped = mutableListOf<String>()
+        for ((parent, members) in groups) {
+            val parentId = parent ?: continue
+            val siblings = _nodes.value.filter { it.parentId == parentId }
+                .sortedWith(compareBy({ it.positionY }, { it.positionX }))
+            val indices = members.map { siblings.indexOf(it) }
+            if (indices.any { it < 0 }) { skipped += "unknown sibling order"; continue }
+            val lo = indices.minOrNull()!!; val hi = indices.maxOrNull()!!
+            if (indices.toSet() != (lo..hi).toSet()) {
+                skipped += "non-contiguous topics in one branch"
+                continue
+            }
+            val inRange = siblings.subList(lo, hi + 1)
+            val cy = inRange.map { MindMapLayout.nodeRect(it).center.y }.average().toFloat()
+            val cx = inRange.map { MindMapLayout.nodeRect(it).center.x }.average().toFloat()
+            val parentCx = MindMapLayout.nodeRect(_nodes.value.first { it.id == parentId }).center.x
+            val topicNodeId = repo.nodes.insert(NodeEntity(projectId = projectId, parentId = parentId,
+                title = "", positionX = cx + if (cx >= parentCx) 220f else -220f, positionY = cy))
+            val summaryId = repo.summaries.insert(MindMapSummary(projectId = projectId,
+                parentNodeId = parentId, topicNodeId = topicNodeId,
+                memberIds = inRange.map { it.id }.joinToString(",")))
+            selectedSummaryId = summaryId
+            created++
+        }
+        summaryMode = false
+        summarySelection = emptySet()
+        return when {
+            created == 0 -> "Invalid selection: ${skipped.distinct().joinToString("; ")}"
+            skipped.isNotEmpty() -> "$created summary created; skipped ${skipped.distinct().joinToString("; ")}"
+            else -> "$created summary created. Write its text below."
+        }
+    }
+
+    fun updateSummary(s: MindMapSummary) {
+        val next = s.copy(updatedAt = System.currentTimeMillis())
+        _summaries.value = _summaries.value.map { if (it.id == next.id) next else it }
+        viewModelScope.launch { repo.summaries.update(next) }
+    }
+
+    fun setSummaryText(summaryId: Long, text: String) {
+        val s = _summaries.value.firstOrNull { it.id == summaryId } ?: return
+        val topicId = s.topicNodeId
+        val node = _nodes.value.firstOrNull { it.id == topicId } ?: return
+        updateSummary(s)
+        viewModelScope.launch { repo.nodes.update(node.copy(title = text)) }
+        _nodes.value = _nodes.value.map { if (it.id == topicId) it.copy(title = text) else it }
+    }
+
+    fun adjustSummaryScope(summaryId: Long, edge: String, delta: Int) {
+        val s = _summaries.value.firstOrNull { it.id == summaryId } ?: return
+        val siblings = _nodes.value.filter { it.parentId == s.parentNodeId }
+            .sortedWith(compareBy({ it.positionY }, { it.positionX }))
+        val current = s.members.map { id -> siblings.indexOfFirst { n -> n.id == id } }
+        if (current.any { it < 0 }) return
+        var lo = current.minOrNull()!!; var hi = current.maxOrNull()!!
+        if (edge == "start") lo = (lo + delta).coerceIn(0, hi)
+        else hi = (hi + delta).coerceIn(lo, siblings.lastIndex)
+        val next = siblings.subList(lo, hi + 1).map { it.id }
+        updateSummary(s.copy(memberIds = next.joinToString(",")))
+    }
+
+    fun addSummarySubtopic(summaryId: Long) {
+        val s = _summaries.value.firstOrNull { it.id == summaryId } ?: return
+        viewModelScope.launch { repo.nodes.insert(NodeEntity(projectId = projectId,
+            parentId = s.topicNodeId, title = "New subtopic")) }
+    }
+
+    fun deleteSummary(summaryId: Long) {
+        val s = _summaries.value.firstOrNull { it.id == summaryId } ?: return
+        _summaries.value = _summaries.value.filterNot { it.id == summaryId }
+        selectedSummaryId = null
+        viewModelScope.launch {
+            repo.summaries.deleteById(summaryId)
+            repo.nodes.deleteById(s.topicNodeId)
+        }
     }
 }

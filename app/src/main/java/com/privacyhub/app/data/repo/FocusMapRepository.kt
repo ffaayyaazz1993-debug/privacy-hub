@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.map
 class FocusMapRepository(private val db: FocusMapDatabase) {
     val projects = db.projectDao()
     val connectors = db.connectorDao()
+    val summaries = db.summaryDao()
     val nodes = db.nodeDao()
     val sessions = db.sessionDao()
     val settings = db.settingsDao()
@@ -149,6 +150,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         val node = nodes.get(nodeId) ?: return
         nodes.reparentChildren(nodeId, node.parentId)
         connectors.deleteByNode(nodeId)
+        cleanupSummaryMembers(nodeId, node.projectId)
         if (node.parentId != null) {
             sessions.reassignSessions(nodeId, node.parentId!!)
             cards.reassignCards(nodeId, node.parentId!!)
@@ -173,6 +175,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
             byParent[id]?.forEach { doomed.add(it.id) }
         }
         connectors.deleteByNodes(ids.toList())
+        ids.forEach { cleanupSummaryMembers(it, node.projectId) }
         ids.forEach { sessions.deleteByNode(it); nodes.deleteById(it) }
         cards.deleteByNodeIds(ids.toList())
     }
@@ -388,4 +391,17 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     suspend fun blockedPackages(profileIds: List<Long>): List<String> = detox.packagesFor(profileIds)
 
     suspend fun saveReflection(r: WeeklyReflectionEntity) = reflections.upsert(r.copy(updatedAt = System.currentTimeMillis()))
+
+    /** Remove a deleted node from summary membership; drop summaries left with no members. */
+    suspend fun cleanupSummaryMembers(nodeId: Long, projectId: Long) {
+        summaries.deleteByNode(nodeId)
+        val affected = summaries.observeByProject(projectId).first()
+        affected.forEach { s ->
+            val remaining = s.members.filter { it != nodeId }
+            if (remaining.isEmpty()) summaries.deleteById(s.id)
+            else if (remaining.size != s.members.size)
+                summaries.update(s.copy(memberIds = remaining.joinToString(","),
+                    updatedAt = System.currentTimeMillis()))
+        }
+    }
 }

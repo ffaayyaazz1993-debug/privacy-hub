@@ -380,3 +380,34 @@ data class RelationshipConnector(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )
+
+/** XMind-style summary: groups sibling topics with a bracket and an editable summary topic node. */
+@Entity(
+    tableName = "mindmap_summaries",
+    foreignKeys = [
+        ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = NodeEntity::class, parentColumns = ["id"], childColumns = ["parentNodeId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = NodeEntity::class, parentColumns = ["id"], childColumns = ["topicNodeId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("projectId"), Index("parentNodeId"), Index("topicNodeId")],
+)
+data class MindMapSummary(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val parentNodeId: Long,       // branch parent shared by all members
+    val topicNodeId: Long,        // summary topic node (supports ordinary child subtopics)
+    val memberIds: String = "",   // comma-separated, ordered topic ids
+    val bracketShape: String = "curved",
+    val bracketColor: Int = 0,    // 0 = theme
+    val bracketWidth: Float = 2.5f,
+    val topicFill: Int = 0,
+    val topicBorder: Int = 0,
+    val topicBorderWidth: Float = 2f,
+    val textSize: Float = 13f,
+    val textColor: Int = 0,
+    val bold: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val members: List<Long> get() = memberIds.split(',').filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }
+}
