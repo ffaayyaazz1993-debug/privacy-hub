@@ -101,6 +101,9 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     val connectorColor = MaterialTheme.colorScheme.tertiary
     val labelBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
     val activeConnectorId = vm.selectedConnectorId
+    val relMode = vm.relationshipMode
+    val highlightedConnectors = vm.highlightedConnectorIds
+    val highlightedNodes = vm.highlightedNodeIds
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(false) }
@@ -279,12 +282,16 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 }
             }
             val selected = c.id == activeConnectorId
+            val highlighted = relMode && c.id in highlightedConnectors
+            if (highlighted) drawPath(path, color = selection.copy(alpha = 0.22f),
+                style = Stroke(width = (c.lineWidth * scale + 8f).coerceAtLeast(7f))) // temporary glow
             val effect = when (c.linePattern) {
                 "dashed" -> PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
                 "dotted" -> PathEffect.dashPathEffect(floatArrayOf(3f, 8f), 0f)
                 else -> null
             }
-            val stroke = Stroke(width = (c.lineWidth * scale * if (selected) 1.6f else 1f).coerceAtLeast(1f),
+            val stroke = Stroke(width = (c.lineWidth * scale *
+                (if (selected) 1.6f else if (highlighted) 1.8f else 1f)).coerceAtLeast(1f),
                 pathEffect = effect)
             drawPath(path, color = if (selected) selection else if (c.lineColor != 0) Color(c.lineColor) else connectorColor,
                 style = stroke)
@@ -346,6 +353,12 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             drawRoundRect(color = fill, topLeft = tl, size = sz, cornerRadius = CornerRadius(corner, corner))
             drawRoundRect(color = if (isSel) selection else border, topLeft = tl, size = sz,
                 cornerRadius = CornerRadius(corner, corner), style = Stroke(width = if (isSel) 3f else 1.5f))
+            if (relMode && n.id in highlightedNodes && !isSel) {
+                drawRoundRect(color = selection.copy(alpha = 0.75f),
+                    topLeft = tl - Offset(4f, 4f), size = Size(r.width + 8f, r.height + 8f),
+                    cornerRadius = CornerRadius(corner + 2f, corner + 2f),
+                    style = Stroke(width = 2.5f))
+            }
             drawCircle(statusColor(n.status), radius = 4f * scale, center = Offset(r.left + 10f * scale, r.center.y))
             val label = MindMapLayout.nodeLabel(n)
             val lines = MindMapLayout.nodeLines(label)

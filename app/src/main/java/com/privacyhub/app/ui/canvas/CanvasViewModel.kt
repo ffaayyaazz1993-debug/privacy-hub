@@ -38,6 +38,36 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     var connectFrom by mutableStateOf<Long?>(null) // first endpoint chosen in connect mode
     var selectedConnectorId by mutableStateOf<Long?>(null)
 
+    // Temporary relationship-mode highlighting. Never changes saved connector styles.
+    var relationshipMode by mutableStateOf(false)
+    var highlightedConnectorIds by mutableStateOf<Set<Long>>(emptySet())
+    var highlightedNodeIds by mutableStateOf<Set<Long>>(emptySet())
+
+    fun connectorsFor(nodeId: Long): List<RelationshipConnector> = _connectors.value.filter {
+        it.sourceNodeId == nodeId || it.targetNodeId == nodeId
+    }
+
+    fun enterRelationshipMode(nodeId: Long?) {
+        if (nodeId == null) return
+        val attached = connectorsFor(nodeId)
+        highlightedConnectorIds = attached.map { it.id }.toSet()
+        highlightedNodeIds = buildSet {
+            add(nodeId)
+            attached.forEach { add(it.sourceNodeId); add(it.targetNodeId) }
+        }
+        relationshipMode = true
+    }
+
+    fun exitRelationshipMode() {
+        relationshipMode = false
+        highlightedConnectorIds = emptySet()
+        highlightedNodeIds = emptySet()
+    }
+
+    fun clearHighlightIfUnrelated(nodeId: Long?) {
+        if (relationshipMode && nodeId != null && nodeId !in highlightedNodeIds) exitRelationshipMode()
+    }
+
     var offset by mutableStateOf(Offset.Zero)
     var scale by mutableStateOf(1f)
     var selectedId by mutableStateOf<Long?>(null)
@@ -253,6 +283,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
 
     fun deleteConnector(id: Long) {
         _connectors.value = _connectors.value.filterNot { it.id == id }
+        highlightedConnectorIds = highlightedConnectorIds - id
         viewModelScope.launch { repo.connectors.deleteById(id) }
         selectedConnectorId = null
     }

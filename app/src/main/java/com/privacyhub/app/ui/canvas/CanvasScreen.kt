@@ -3,6 +3,7 @@ package com.privacyhub.app.ui.canvas
 import android.widget.Toast
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -48,6 +50,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.rememberScrollState
@@ -100,6 +103,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var summaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
+    var editMenuExpanded by remember { mutableStateOf(false) }
     var labelEditFor by remember { mutableStateOf<Long?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -110,6 +114,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             vm.selectedId = id
             editing = vm.nodes.value.find { it.id == id }
         }, onConnectorDoubleTap = { labelEditFor = it }, modifier = Modifier.fillMaxSize())
+        LaunchedEffect(vm.selectedId) { vm.clearHighlightIfUnrelated(vm.selectedId) }
+        if (editMenuExpanded) {
+            Box(Modifier.fillMaxSize().clickable { editMenuExpanded = false })
+        }
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
@@ -175,6 +183,40 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 vm.requestFit()
                 Toast.makeText(context, "Fit to screen", Toast.LENGTH_SHORT).show()
             }) { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = "Fit to screen") }
+            IconButton(onClick = { editMenuExpanded = !editMenuExpanded }) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit menu")
+            }
+        }
+        if (editMenuExpanded) {
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 172.dp)
+                    .background(MaterialTheme.colorScheme.surface,
+                        androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .padding(4.dp)
+            ) {
+                TextButton(onClick = {
+                    editMenuExpanded = false
+                    if (selected != null) editing = selected
+                    else Toast.makeText(context, "Select a node first.", Toast.LENGTH_SHORT).show()
+                }) { Text("Edit Node") }
+                TextButton(onClick = {
+                    editMenuExpanded = false
+                    val source = selected
+                    if (source == null) {
+                        Toast.makeText(context, "Select a node first.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        vm.enterRelationshipMode(source.id)
+                        val attached = vm.connectorsFor(source.id)
+                        if (attached.isEmpty()) {
+                            Toast.makeText(context, "No existing relationships for this node.",
+                                Toast.LENGTH_SHORT).show()
+                            vm.startConnect(source.id)
+                        } else {
+                            vm.selectedConnectorId = attached.first().id
+                        }
+                    }
+                }) { Text("Relationship Connector") }
+            }
         }
         if (selected != null) {
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
@@ -187,9 +229,33 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
             showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
-        connectors.firstOrNull { it.id == vm.selectedConnectorId }?.let { c ->
-            ConnectorPanel(c, onUpdate = { vm.updateConnector(it) }, onEditLabel = { labelEditFor = c.id },
-                onDelete = { vm.deleteConnector(c.id) }, modifier = Modifier.align(Alignment.BottomCenter))
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            if (vm.relationshipMode) {
+                val focusId = selected?.id
+                    ?: connectors.firstOrNull { it.id == vm.selectedConnectorId }?.sourceNodeId
+                val attached = if (focusId != null) vm.connectorsFor(focusId) else emptyList()
+                Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    if (attached.isEmpty()) {
+                        Text("No existing relationships for this node.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp))
+                    } else {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            attached.forEach { c ->
+                                AssistChip(onClick = { vm.selectedConnectorId = c.id },
+                                    label = { Text(c.label.ifBlank { "Connector #${c.id}" }) })
+                                Spacer(Modifier.padding(4.dp))
+                            }
+                            TextButton(onClick = { vm.exitRelationshipMode() }) { Text("Done") }
+                        }
+                    }
+                }
+            }
+            connectors.firstOrNull { it.id == vm.selectedConnectorId }?.let { c ->
+                ConnectorPanel(c, onUpdate = { vm.updateConnector(it) }, onEditLabel = { labelEditFor = c.id },
+                    onDelete = { vm.deleteConnector(c.id) }, modifier = Modifier.fillMaxWidth())
+            }
         }
         if (vm.connectMode) {
             androidx.compose.material3.Snackbar(modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -262,6 +328,7 @@ private val toolbarLegend = listOf(
     "Undo" to "Undo the last change",
     "Redo" to "Redo the undone change",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
+    "Edit menu" to "Edit selected node or manage its relationship connectors",
 )
 
 @Composable
