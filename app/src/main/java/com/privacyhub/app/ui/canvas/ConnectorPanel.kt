@@ -164,9 +164,9 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
-            // 7. Connector actions
+            // 7. Connector actions — one horizontally scrollable action strip
             heading("7. Connector Actions")
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 OutlinedButton(onClick = {
                     onUpdate(c.copy(controlDx = 0f, controlDy = 0f,
                         sourceAnchor = 0.5f, targetAnchor = 0.5f, labelPosition = 0.5f))
@@ -176,8 +176,7 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
                     onUpdate(c.copy(lineColor = 0, lineWidth = 2.5f, lineShape = "curved",
                         linePattern = "solid", startArrow = "none", endArrow = "none"))
                 }, contentPadding = buttonPad) { Text("Reset Style") }
-            }
-            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.padding(4.dp))
                 OutlinedButton(onClick = onEditLabel, contentPadding = buttonPad) {
                     Text("Edit Label")
                 }
@@ -187,6 +186,7 @@ fun ConnectorPanel(c: RelationshipConnector, onUpdate: (RelationshipConnector) -
                         containerColor = MaterialTheme.colorScheme.error),
                     contentPadding = buttonPad) { Text("Delete Connector") }
             }
+
         }
     }
 
