@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -257,9 +259,13 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }
         if (vm.multiSelectMode) {
             Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${vm.multiSelectedIds.size} nodes selected",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center, maxLines = 1,
+                        modifier = Modifier.weight(1f))
                     TextButton(onClick = { vm.clearMultiSelection() }) { Text("Clear") }
                     Button(onClick = { vm.toggleMultiSelectMode() }) { Text("Done") }
                 }
@@ -267,16 +273,22 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }
         if (vm.summaryMode) {
             Card(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${vm.summarySelection.size} selected",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center, maxLines = 1,
+                        modifier = Modifier.weight(1f))
                     TextButton(onClick = { vm.toggleSummaryMode() }) { Text("Cancel") }
                     Button(onClick = {
                         scope.launch {
                             val result = vm.createSummariesFromSelection()
                             Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
                         }
-                    }) { Text("Create Summary") }
+                    }) {
+                        Text("Create Summary")
+                    }
                 }
             }
         }
