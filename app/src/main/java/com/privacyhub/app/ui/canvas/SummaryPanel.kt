@@ -3,6 +3,7 @@ package com.privacyhub.app.ui.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -53,24 +55,28 @@ fun SummaryPanel(s: MindMapSummary, initialText: String, onUpdate: (MindMapSumma
 
     Card(modifier.fillMaxWidth().padding(8.dp)) {
         Column(Modifier.fillMaxWidth().heightIn(max = 260.dp)
-            .verticalScroll(rememberScrollState()).padding(12.dp)) {
+            .verticalScroll(rememberScrollState()).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("SUMMARY CONTROL PANEL", style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
             OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = false,
                 maxLines = 2, label = { Text("Summary text") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { onSetText(text) }) { Text("Save Text") }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text("Bracket", style = MaterialTheme.typography.labelMedium)
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = s.bracketShape != "angled",
                     onClick = { onUpdate(s.copy(bracketShape = "curved")) },
                     label = { Text("Curved") })
-                Spacer(Modifier.padding(4.dp))
                 FilterChip(selected = s.bracketShape == "angled",
                     onClick = { onUpdate(s.copy(bracketShape = "angled")) },
                     label = { Text("Angled") })
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 palette.forEach { (argb, name) ->
                     val selected = s.bracketColor == argb
                     val swatch = if (argb == 0) MaterialTheme.colorScheme.outlineVariant else Color(argb)
@@ -80,7 +86,6 @@ fun SummaryPanel(s: MindMapSummary, initialText: String, onUpdate: (MindMapSumma
                             else MaterialTheme.colorScheme.outline, CircleShape)
                         .clickable { onUpdate(s.copy(bracketColor = argb)) }
                         .semantics { contentDescription = "$name summary bracket colour" })
-                    Spacer(Modifier.padding(horizontal = 5.dp))
                 }
             }
             Text("Thickness: ${s.bracketWidth.toInt()} px", style = MaterialTheme.typography.bodySmall)
@@ -91,26 +96,23 @@ fun SummaryPanel(s: MindMapSummary, initialText: String, onUpdate: (MindMapSumma
                 onValueChange = { onUpdate(s.copy(textSize = it)) })
             FilterChip(selected = s.bold, onClick = { onUpdate(s.copy(bold = !s.bold)) },
                 label = { Text("Bold text") })
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text("Scope", style = MaterialTheme.typography.labelMedium)
-            Row(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { onScope("start", -1) }, modifier = Modifier.weight(1f)) {
-                    Text("Upper −") }
-                Spacer(Modifier.padding(4.dp))
-                OutlinedButton(onClick = { onScope("start", 1) }, modifier = Modifier.weight(1f)) {
-                    Text("Upper +") }
-                Spacer(Modifier.padding(4.dp))
-                OutlinedButton(onClick = { onScope("end", 1) }, modifier = Modifier.weight(1f)) {
-                    Text("Lower +") }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { onScope("start", -1) }) { Text("Upper −") }
+                OutlinedButton(onClick = { onScope("start", 1) }) { Text("Upper +") }
+                OutlinedButton(onClick = { onScope("end", 1) }) { Text("Lower +") }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Row(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onAddSubtopic, modifier = Modifier.weight(1f)) {
-                    Text("Add Subtopic") }
-                Spacer(Modifier.padding(4.dp))
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onAddSubtopic) { Text("Add Subtopic") }
                 Button(onClick = { confirm = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.weight(1f)) { Text("Delete Summary") }
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                    Text("Delete Summary") }
             }
         }
     }
