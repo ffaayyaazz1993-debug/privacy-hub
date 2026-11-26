@@ -294,6 +294,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             vm.selectedId = null
                             vm.selectedConnectorId = null
                             vm.selectedSummaryId = summaryHitId
+                            vm.summaryPanelOpen = false
                         } else if (vm.multiSelectMode && !isDragging && !longPressFired) {
                             val nodeId = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             if (nodeId != null) vm.toggleMultiSelected(nodeId)
@@ -326,6 +327,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                                 vm.selectedId = null
                                 vm.selectedConnectorId = null
                                 vm.selectedSummaryId = sumAtNode.id
+                                vm.summaryPanelOpen = false
                                 lastTapNodeId = id; lastTapTime = now
                             } else if (id != null && vm.connectMode) {
                                 vm.onCanvasNodeTap(id)

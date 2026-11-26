@@ -54,6 +54,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     var summaryMode by mutableStateOf(false)
     var summarySelection by mutableStateOf<Set<Long>>(emptySet())
     var selectedSummaryId by mutableStateOf<Long?>(null)
+    var summaryPanelOpen by mutableStateOf(false)
 
     // Temporary relationship-mode highlighting. Never changes saved connector styles.
     var relationshipMode by mutableStateOf(false)
@@ -425,6 +426,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
             val summaryId = repo.summaries.insert(summary)
             _summaries.value = _summaries.value + summary.copy(id = summaryId)
             selectedSummaryId = summaryId
+            summaryPanelOpen = true // open once for entering the text right after creation
             created++
         }
         summaryMode = false
@@ -449,7 +451,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         updateSummary(s.copy(text = text))
         _nodes.value = _nodes.value.map { if (it.id == topicId) it.copy(title = text) else it }
         viewModelScope.launch { repo.nodes.update(node.copy(title = text)) }
-        selectedSummaryId = null // save completes: dismiss the summary panel
+        summaryPanelOpen = false // save completes: close panel, keep summary highlighted
     }
 
     fun adjustSummaryScope(summaryId: Long, edge: String, delta: Int) {

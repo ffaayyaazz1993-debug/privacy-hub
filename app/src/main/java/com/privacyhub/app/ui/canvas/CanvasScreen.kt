@@ -239,6 +239,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     if (sid != null) {
                         vm.selectedConnectorId = null
                         vm.selectedSummaryId = sid
+                        vm.summaryPanelOpen = true
                     } else Toast.makeText(context, "Select a summary topic first.",
                         Toast.LENGTH_SHORT).show()
                 }) { Text("Summary control panel") }
@@ -306,7 +307,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 ConnectorPanel(c, onUpdate = { vm.updateConnector(it) }, onEditLabel = { labelEditFor = c.id },
                     onDelete = { vm.deleteConnector(c.id) }, modifier = Modifier.fillMaxWidth())
             }
-                    val summary = summaries.firstOrNull { it.id == vm.selectedSummaryId }
+                    val summary = if (vm.summaryPanelOpen)
+                    summaries.firstOrNull { it.id == vm.selectedSummaryId } else null
             if (summary != null && vm.selectedConnectorId == null) {
                 val text = nodes.firstOrNull { it.id == summary.topicNodeId }?.title.orEmpty()
                 SummaryPanel(summary, initialText = text, onUpdate = { vm.updateSummary(it) },
