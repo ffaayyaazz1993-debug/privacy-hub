@@ -203,9 +203,18 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
     }
 
     fun deleteNode(nodeId: Long, keepChildren: Boolean = false) {
+        val summary = _summaries.value.firstOrNull { it.topicNodeId == nodeId }
+        if (summary != null) { deleteSummary(summary.id); return }
         pushUndo()
         viewModelScope.launch {
             if (keepChildren) repo.deleteNodeKeepChildren(nodeId) else repo.deleteNodeSubtree(nodeId)
+            val affected = _summaries.value.filter { nodeId in it.members }
+            affected.forEach { s ->
+                val remaining = s.members - nodeId
+                if (remaining.isEmpty()) repo.summaries.deleteById(s.id)
+                else repo.summaries.update(s.copy(memberIds = remaining.joinToString(",")))
+            }
+            _summaries.value = _summaries.value.filterNot { s -> nodeId in s.members && s.members - nodeId == emptyList<Long>() }
             if (selectedId == nodeId) selectedId = null
             reload()
         }
@@ -475,11 +484,23 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
 
     fun deleteSummary(summaryId: Long) {
         val s = _summaries.value.firstOrNull { it.id == summaryId } ?: return
+        // Summary topic plus its own subtopic tree; original member topics stay untouched.
+        val removed = mutableSetOf(s.topicNodeId)
+        var grew = true
+        while (grew) {
+            grew = false
+            _nodes.value.forEach { n ->
+                if (n.parentId in removed && n.id !in removed) { removed += n.id; grew = true }
+            }
+        }
+        _nodes.value = _nodes.value.filterNot { it.id in removed }
         _summaries.value = _summaries.value.filterNot { it.id == summaryId }
+        if (selectedId in removed) selectedId = null
         selectedSummaryId = null
+        summaryPanelOpen = false
         viewModelScope.launch {
             repo.summaries.deleteById(summaryId)
-            repo.nodes.deleteById(s.topicNodeId)
+            removed.forEach { repo.nodes.deleteById(it) }
         }
     }
 }
