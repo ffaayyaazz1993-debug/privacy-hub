@@ -63,6 +63,7 @@ fun statusColor(s: NodeStatus): Color = when (s) {
 fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStartFocus: () -> Unit,
                    onPlanner: () -> Unit = {},
                    onChild: () -> Unit = {}, onSibling: () -> Unit = {},
+                   onBoundary: () -> Unit = {},
               onHistory: () -> Unit, onRecall: () -> Unit, onReview: () -> Unit, onProgress: () -> Unit,
               onDetox: () -> Unit, renameSignal: Int = 0, showExtras: Boolean = false,
               modifier: Modifier = Modifier) {
@@ -114,6 +115,7 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = onStartFocus, label = { Text("Start focus") })
                     AssistChip(onClick = onPlanner, label = { Text("Planner") })
+                    AssistChip(onClick = onBoundary, label = { Text("Boundary") })
                     AssistChip(onClick = onDetox, label = { Text("Detox profile") })
                 }
             }

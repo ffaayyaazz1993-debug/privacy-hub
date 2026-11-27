@@ -473,6 +473,17 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
         for (n in nodes) {
             val r = screenRect(n)
             if (!visible(r)) continue
+            val boundaryLabel = n.boundaryNote.trim()
+            val boundaryPad = 14f * scale
+            if (boundaryLabel.isNotEmpty()) {
+                drawRoundRect(color = Color(0xFFCCCCCC),
+                    topLeft = Offset(r.left - boundaryPad, r.top - boundaryPad),
+                    size = Size(r.width + boundaryPad * 2, r.height + boundaryPad * 2),
+                    cornerRadius = CornerRadius(12f * scale, 12f * scale),
+                    style = Stroke(width = (1.5f * scale).coerceAtLeast(1f),
+                        pathEffect = PathEffect.dashPathEffect(
+                            floatArrayOf(8f * scale, 6f * scale), 0f)))
+            }
             val isRoot = n.parentId == null
             val isSel = n.id == selectedId
             val corner = 10f * scale
@@ -535,6 +546,20 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 constraints = Constraints(maxWidth = maxW), maxLines = lines, overflow = TextOverflow.Ellipsis,
             )
             drawText(layout, topLeft = Offset(r.center.x - layout.size.width / 2 + 4f * scale, r.center.y - layout.size.height / 2))
+            if (boundaryLabel.isNotEmpty()) {
+                val tagStyle = TextStyle(color = Color.White, fontSize = (11f * scale).sp,
+                    fontWeight = FontWeight.Bold)
+                val tagText = textMeasurer.measure(AnnotatedString(boundaryLabel), style = tagStyle)
+                val tagW = (tagText.size.width + 16f * scale).coerceAtLeast(40f * scale)
+                val tagH = 20f * scale
+                val tagLeft = r.center.x - tagW / 2
+                val tagTop = r.top - boundaryPad - tagH / 2
+                drawRoundRect(color = Color(0xFF2C3E50),
+                    topLeft = Offset(tagLeft, tagTop), size = Size(tagW, tagH),
+                    cornerRadius = CornerRadius(5f * scale, 5f * scale))
+                drawText(tagText, topLeft = Offset(tagLeft + 8f * scale,
+                    tagTop + (tagH - tagText.size.height) / 2f))
+            }
             if (n.collapsed && vm.childrenOf(n.id).isNotEmpty()) {
                 val bx = if (n.positionX >= 0) r.right else r.left
                 drawCircle(selection, radius = 8f * scale, center = Offset(bx, r.center.y))

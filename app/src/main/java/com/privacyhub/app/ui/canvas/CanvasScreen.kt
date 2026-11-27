@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Add
@@ -110,6 +111,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var showNodeExtras by remember { mutableStateOf(false) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
+    var boundaryTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var summaryTextFor by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     var labelEditFor by remember { mutableStateOf<Long?>(null) }
@@ -149,6 +151,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         colors = toggleIconColors(vm.summaryMode)) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = "Create summary")
                     }
+                    IconButton(onClick = {
+                        val targets = vm.multiSelectedIds.ifEmpty {
+                            actionNode?.let { setOf(it.id) } ?: emptySet()
+                        }
+                        if (targets.isNotEmpty()) boundaryTargets = targets
+                    }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
                     IconButton(onClick = {
                         actionNode?.let { editing = it }
                     }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
@@ -249,6 +257,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
+                onBoundary = { boundaryTargets = setOf(selected.id) },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
             showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
@@ -379,6 +388,17 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
             onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
     }
+    if (boundaryTargets.isNotEmpty()) {
+        BoundaryLabelDialog(count = boundaryTargets.size,
+            onDismiss = { boundaryTargets = emptySet() },
+            onSave = { label ->
+                boundaryTargets.forEach { id ->
+                    val node = vm.nodes.value.firstOrNull { it.id == id } ?: return@forEach
+                    vm.updateNode(node.copy(boundaryNote = label))
+                }
+                boundaryTargets = emptySet()
+            })
+    }
     if (showToolbarHelp) {
         ToolbarHelpDialog(onDismiss = { showToolbarHelp = false })
     }
@@ -389,6 +409,7 @@ private val toolbarLegend = listOf(
     "Add branch (+)" to "Add a branch (child of the root)",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
+    "Boundary" to "Wrap a node with a dashed boundary and top label",
     "Edit" to "Edit the central node's fields",
     "Rename" to "Rename the central node",
     "Branch" to "Add a branch (child of the root)",
@@ -416,6 +437,7 @@ private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Add branch (+)", "Branch" -> Icons.Rounded.Add
     "Select nodes" -> Icons.Rounded.DoneAll
     "Create summary" -> Icons.Rounded.SelectAll
+    "Boundary" -> Icons.Rounded.Flag
     "Edit", "Edit menu" -> Icons.Rounded.Edit
     "Rename" -> Icons.Rounded.DriveFileRenameOutline
     "Timer" -> Icons.Rounded.Timer
@@ -454,4 +476,19 @@ private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { Button(onClick = onDismiss) { Text("Close") } })
+}
+
+@Composable
+private fun BoundaryLabelDialog(count: Int, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var label by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(if (count == 1) "Boundary label" else "Boundary label ($count nodes)") },
+        text = {
+            OutlinedTextField(value = label, onValueChange = { label = it },
+                label = { Text("Label shown above the wrapper") },
+                supportingText = { Text("Leave empty to remove the boundary.") },
+                modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = { Button(onClick = { onSave(label.trim()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
