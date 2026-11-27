@@ -290,6 +290,10 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     }
                     if (!isDragging && !longPressFired) {
                         val now = System.currentTimeMillis()
+                        // Any fresh canvas tap clears the previous Summary selection;
+                        // the branches below re-select it when the tap is on a Summary.
+                        vm.selectedSummaryId = null
+                        vm.summaryPanelOpen = false
                         if (summaryHitId != null) {
                             vm.selectedId = null
                             vm.selectedConnectorId = null
