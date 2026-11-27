@@ -108,7 +108,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var renameSignal by remember { mutableStateOf(0) }
     var deleteTarget by remember { mutableStateOf<NodeEntity?>(null) }
     var showNodeExtras by remember { mutableStateOf(false) }
-    var boundaryFor by remember { mutableStateOf<NodeEntity?>(null) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
     var summaryTextFor by remember { mutableStateOf<Long?>(null) }
@@ -150,9 +149,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         colors = toggleIconColors(vm.summaryMode)) {
                         Icon(Icons.Rounded.SelectAll, contentDescription = "Create summary")
                     }
-                    IconButton(onClick = {
-                        actionNode?.let { boundaryFor = it }
-                    }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
                     IconButton(onClick = {
                         actionNode?.let { editing = it }
                     }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
@@ -251,7 +247,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
                 onPlanner = onOpenPlanner,
                 onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
-                onBoundary = { boundaryFor = selected },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
@@ -384,10 +379,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
             onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
     }
-    boundaryFor?.let { n ->
-        NodeBoundaryDialog(node = n, onDismiss = { boundaryFor = null },
-            onSave = { note -> vm.updateNode(n.copy(boundaryNote = note)); boundaryFor = null })
-    }
     if (showToolbarHelp) {
         ToolbarHelpDialog(onDismiss = { showToolbarHelp = false })
     }
@@ -398,7 +389,6 @@ private val toolbarLegend = listOf(
     "Add branch (+)" to "Add a branch (child of the root)",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
-    "Boundary" to "Scope/limit note on the central node",
     "Edit" to "Edit the central node's fields",
     "Rename" to "Rename the central node",
     "Branch" to "Add a branch (child of the root)",
@@ -426,7 +416,6 @@ private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Add branch (+)", "Branch" -> Icons.Rounded.Add
     "Select nodes" -> Icons.Rounded.DoneAll
     "Create summary" -> Icons.Rounded.SelectAll
-    "Boundary" -> Icons.Rounded.Flag
     "Edit", "Edit menu" -> Icons.Rounded.Edit
     "Rename" -> Icons.Rounded.DriveFileRenameOutline
     "Timer" -> Icons.Rounded.Timer
@@ -466,20 +455,3 @@ private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { Button(onClick = onDismiss) { Text("Close") } })
 }
-
-@Composable
-private fun NodeBoundaryDialog(node: NodeEntity, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var note by remember { mutableStateOf(node.boundaryNote) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Boundary / scope note") },
-        text = {
-            Column {
-                Text(node.title, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Scope or limit note") },
-                    modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { Button(onClick = { onSave(note) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-}
-
