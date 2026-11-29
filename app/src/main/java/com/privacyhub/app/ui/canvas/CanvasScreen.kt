@@ -142,12 +142,14 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     IconButton(onClick = {
-                        // This action always targets the true central node, never the selection.
+                        // Two-step: first activate the central node, then add its child.
                         val central = nodes.firstOrNull { it.parentId == null && !it.isSummaryTopic }
-                        if (central != null) {
+                        if (central == null) {
+                            Toast.makeText(context, "No central node found.", Toast.LENGTH_SHORT).show()
+                        } else if (selected?.id == central.id) {
                             vm.addChild(central.id)
                         } else {
-                            Toast.makeText(context, "No central node found.", Toast.LENGTH_SHORT).show()
+                            vm.selectedId = central.id
                         }
                     }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Central child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
@@ -429,7 +431,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 }
 
 private val toolbarLegend = listOf(
-    "Central hub" to "Add a child under the central node only",
+    "Central hub" to "First activates the central node; tap again to add its child",
     "Add branch (+)" to "Add a child under the selected topic, or under the central node when nothing is selected",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
