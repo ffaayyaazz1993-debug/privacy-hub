@@ -258,7 +258,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 TextButton(onClick = {
                     editMenuExpanded = false
                     val targets = vm.multiSelectedIds.ifEmpty {
-                        actionNode?.let { setOf(it.id) } ?: emptySet()
+                        selected?.let { setOf(it.id) } ?: emptySet()
                     }
                     if (targets.isNotEmpty()) {
                         boundaryTargets = targets
