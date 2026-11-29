@@ -142,7 +142,14 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     IconButton(onClick = {
-                        actionNode?.let { vm.addChild(it.id) }
+                        val root = actionNode
+                        if (root != null && root.parentId == null) {
+                            vm.addChild(root.id)
+                        } else {
+                            Toast.makeText(context,
+                                "Circle + is for the central node. Use + for the selected topic.",
+                                Toast.LENGTH_SHORT).show()
+                        }
                     }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = { vm.toggleMultiSelectMode() },
@@ -423,8 +430,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 }
 
 private val toolbarLegend = listOf(
-    "Child (+ in circle)" to "Add a child under the central node",
-    "Add branch (+)" to "Add a branch (child of the root)",
+    "Child (+ in circle)" to "Add a child under the central node only",
+    "Add branch (+)" to "Add a child under the selected topic, or under the central node when nothing is selected",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Open the boundary control panel with an Edit button",
