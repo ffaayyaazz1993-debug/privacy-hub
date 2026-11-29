@@ -118,6 +118,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var childButtonActive by remember { mutableStateOf(false) }
     var boundaryTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var boundaryPanelOpen by remember { mutableStateOf(false) }
+    var connectorPanelOpen by remember { mutableStateOf(false) }
     var boundaryEdit by remember { mutableStateOf(false) }
     var summaryTextFor by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
@@ -247,9 +248,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 }) { Text("Edit Node") }
                 TextButton(onClick = {
                     editMenuExpanded = false
-                    val source = selected
+                    val source = selected ?: connectors.firstOrNull { it.id == vm.selectedConnectorId }
+                        ?.sourceNodeId?.let { id -> nodes.firstOrNull { it.id == id } }
                     if (source == null) {
-                        Toast.makeText(context, "Select a node first.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Select a node or connector first.", Toast.LENGTH_SHORT).show()
                     } else {
                         vm.enterRelationshipMode(source.id)
                         val attached = vm.connectorsFor(source.id)
@@ -259,6 +261,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                             vm.startConnect(source.id)
                         } else {
                             vm.selectedConnectorId = attached.first().id
+                            connectorPanelOpen = true
                         }
                     }
                 }) { Text("Relationship Connector") }
@@ -268,6 +271,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         ?: summaries.firstOrNull { it.topicNodeId == selected?.id }?.id
                     if (sid != null) {
                         vm.selectedConnectorId = null
+                        connectorPanelOpen = false
                         vm.selectedSummaryId = sid
                         vm.summaryPanelOpen = true
                     } else Toast.makeText(context, "Select a summary topic first.",
@@ -281,6 +285,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     if (targets.isNotEmpty()) {
                         boundaryTargets = targets
                         boundaryPanelOpen = true
+                        connectorPanelOpen = false
                         boundaryEdit = false
                     } else Toast.makeText(context, "Select a node first.", Toast.LENGTH_SHORT).show()
                 }) { Text("Boundary control panel") }
@@ -349,18 +354,28 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                             .padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             attached.forEach { c ->
-                                AssistChip(onClick = { vm.selectedConnectorId = c.id },
+                                AssistChip(onClick = {
+                                    vm.selectedConnectorId = c.id
+                                    connectorPanelOpen = true
+                                },
                                     label = { Text(c.label.ifBlank { "Connector #${c.id}" }) })
                                 Spacer(Modifier.padding(4.dp))
                             }
-                            TextButton(onClick = { vm.exitRelationshipMode() }) { Text("Done") }
+                            TextButton(onClick = {
+                                vm.exitRelationshipMode()
+                                connectorPanelOpen = false
+                            }) { Text("Done") }
                         }
                     }
                 }
             }
-            connectors.firstOrNull { it.id == vm.selectedConnectorId }?.let { c ->
-                ConnectorPanel(c, onUpdate = { vm.updateConnector(it) }, onEditLabel = { labelEditFor = c.id },
-                    onDelete = { vm.deleteConnector(c.id) }, modifier = Modifier.fillMaxWidth())
+            if (connectorPanelOpen) {
+                connectors.firstOrNull { it.id == vm.selectedConnectorId }?.let { c ->
+                    ConnectorPanel(c, onUpdate = { vm.updateConnector(it) },
+                        onEditLabel = { labelEditFor = c.id },
+                        onDelete = { vm.deleteConnector(c.id) },
+                        modifier = Modifier.fillMaxWidth())
+                }
             }
                     val summary = if (vm.summaryPanelOpen)
                     summaries.firstOrNull { it.id == vm.selectedSummaryId } else null

@@ -377,18 +377,14 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             if (nodeId != null) vm.toggleSummarySelection(nodeId)
                         } else if (connHit != null) {
                             vm.selectedId = null
-                            if (connHit.kind == "line" && now - lastTapTime <= DOUBLE_TAP_MS &&
-                                lastTapNodeId == -connHit.id) {
-                                lastTapNodeId = -1L; lastTapTime = 0L
-                                onConnectorDoubleTap(connHit.id)
-                            } else {
-                                vm.selectedId = null
-                                vm.selectedConnectorId = connHit.id
-                                vm.summaryPanelOpen = false
-                                vm.selectedSummaryId = null
-                                lastTapNodeId = -connHit.id
-                                lastTapTime = now
-                            }
+                            // Tap only selects/highlights the connector. Label editing and the
+                            // relationship panel are reached through Edit, never directly here.
+                            vm.selectedId = null
+                            vm.selectedConnectorId = connHit.id
+                            vm.summaryPanelOpen = false
+                            vm.selectedSummaryId = null
+                            lastTapNodeId = -connHit.id
+                            lastTapTime = now
                         } else {
                             val id = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                             vm.selectedConnectorId = null
