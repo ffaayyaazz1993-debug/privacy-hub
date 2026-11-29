@@ -142,13 +142,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     IconButton(onClick = {
-                        val root = actionNode
-                        if (root != null && root.parentId == null) {
-                            vm.addChild(root.id)
+                        // This action always targets the true central node, never the selection.
+                        val central = nodes.firstOrNull { it.parentId == null && !it.isSummaryTopic }
+                        if (central != null) {
+                            vm.addChild(central.id)
                         } else {
-                            Toast.makeText(context,
-                                "Circle + is for the central node. Use + for the selected topic.",
-                                Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "No central node found.", Toast.LENGTH_SHORT).show()
                         }
                     }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Central child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
