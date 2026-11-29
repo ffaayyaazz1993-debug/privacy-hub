@@ -195,6 +195,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     var totalMove = 0f
                     var lastSingle = down.position
                     var longPressFired = false
+                    var multiTouchActive = false
                     val prev = HashMap<PointerId, Offset>()
                     prev[down.id] = down.position
                     while (true) {
@@ -210,6 +211,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) break
                         if (pressed.size >= 2) {
+                            multiTouchActive = true
                             val a = pressed[0]; val b = pressed[1]
                             val pa = prev[a.id]; val pb = prev[b.id]
                             if (pa != null && pb != null) {
@@ -230,6 +232,15 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             pressed.forEach { it.consume() }
                         } else {
                             val c = pressed.first()
+                            if (multiTouchActive) {
+                                // One finger lifted after a pinch: restart the pan baseline at
+                                // the remaining finger so the view does not jump on release.
+                                multiTouchActive = false
+                                lastSingle = c.position
+                                prev[c.id] = c.position
+                                c.consume()
+                                continue
+                            }
                             if (scopeDrag != null) {
                                 totalMove += (c.position - lastSingle).getDistance()
                                 isDragging = true
