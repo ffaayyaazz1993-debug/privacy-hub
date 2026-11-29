@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.rememberScrollState
@@ -132,6 +133,18 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }, onConnectorDoubleTap = { labelEditFor = it },
             onSummaryDoubleTap = { summaryTextFor = it }, modifier = Modifier.fillMaxSize())
         LaunchedEffect(vm.selectedId) { vm.clearHighlightIfUnrelated(vm.selectedId) }
+        LaunchedEffect(centralButtonActive) {
+            if (centralButtonActive) {
+                delay(500L)
+                centralButtonActive = false
+            }
+        }
+        LaunchedEffect(childButtonActive) {
+            if (childButtonActive) {
+                delay(500L)
+                childButtonActive = false
+            }
+        }
         if (editMenuExpanded) {
             Box(Modifier.fillMaxSize().clickable { editMenuExpanded = false })
         }
