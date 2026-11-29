@@ -113,6 +113,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var showNodeExtras by remember { mutableStateOf(false) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
+    var centralButtonActive by remember { mutableStateOf(false) }
+    var childButtonActive by remember { mutableStateOf(false) }
     var boundaryTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var boundaryPanelOpen by remember { mutableStateOf(false) }
     var boundaryEdit by remember { mutableStateOf(false) }
@@ -148,14 +150,20 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         val target = selected
                         if (selectedIsCentral && target != null) {
                             vm.addChild(target.id)
+                            centralButtonActive = true
+                            childButtonActive = false
                         } else {
+                            centralButtonActive = false
                             Toast.makeText(context, "Select the central node first.", Toast.LENGTH_SHORT).show()
                         }
-                    }, colors = toggleIconColors(selectedIsCentral)) {
+                    }, colors = toggleIconColors(centralButtonActive)) {
                         Icon(Icons.Rounded.AccountTree, contentDescription = "Central child")
                     }
-                    IconButton(onClick = { vm.addBranch() },
-                        colors = toggleIconColors(selected != null && !selectedIsCentral)) {
+                    IconButton(onClick = {
+                        vm.addBranch()
+                        childButtonActive = true
+                        centralButtonActive = false
+                    }, colors = toggleIconColors(childButtonActive)) {
                         Icon(Icons.Rounded.Add, contentDescription = "Add branch")
                     }
                     IconButton(onClick = { vm.toggleMultiSelectMode() },
