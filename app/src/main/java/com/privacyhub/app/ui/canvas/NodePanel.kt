@@ -1,5 +1,14 @@
 package com.privacyhub.app.ui.canvas
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.platform.LocalContext
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -124,6 +133,23 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+
+data class NodeAttachment(val name: String, val uri: String, val mime: String, val size: Long = 0L)
+
+private val attachmentType = object : TypeToken<List<NodeAttachment>>() {}.type
+
+private fun parseAttachments(json: String): List<NodeAttachment> = try {
+    if (json.isBlank()) emptyList()
+    else Gson().fromJson<List<NodeAttachment>>(json, attachmentType) ?: emptyList()
+} catch (_: Exception) { emptyList() }
+
+private fun fileSizeLabel(size: Long): String = when {
+    size <= 0 -> ""
+    size < 1024 -> "$size B"
+    size < 1024 * 1024 -> "${size / 1024} KB"
+    else -> "${size / (1024 * 1024)} MB"
+}
+
 @Composable
 fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -> Unit,
                    onSave: (NodeEntity) -> Unit, onDelete: () -> Unit = {}) {
@@ -132,6 +158,28 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
     var notes by remember(node.id) { mutableStateOf(node.notes) }
     var color by remember(node.id) { mutableStateOf(node.colorArgb) }
     var icon by remember(node.id) { mutableStateOf(node.icon) }
+    val context = LocalContext.current
+    val attachments = remember(node.id) { parseAttachments(node.attachments).toMutableStateList() }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: android.net.Uri? ->
+        if (uri != null) {
+            var name = "File"
+            var size = 0L
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (c.moveToFirst()) {
+                    if (ni >= 0) name = c.getString(ni) ?: name
+                    if (si >= 0) size = c.getLong(si)
+                }
+            }
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) { }
+            attachments.add(NodeAttachment(name, uri.toString(), mime, size))
+        }
+    }
     val titleOk = NodeEditing.validTitle(title)
     val colors = listOf(0, 0xFFE3F2FD.toInt(), 0xFFFFF3E0.toInt(), 0xFFE8F5E9.toInt(), 0xFFF3E5F5.toInt(), 0xFFFFEBEE.toInt())
     val colorNames = listOf("Default", "Blue", "Orange", "Green", "Purple", "Red")
@@ -179,6 +227,31 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
                 OutlinedTextField(value = icon, onValueChange = { icon = it.take(2) },
                     label = { Text("Icon (optional, 1 character)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+
+                section("Attachments")
+                TextButton(onClick = { filePicker.launch("*/*") }) { Text("Attach file") }
+                if (attachments.isEmpty()) {
+                    Text("No files attached", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    attachments.forEachIndexed { index, a ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${a.name}${fileSizeLabel(a.size).let { if (it.isEmpty()) "" else " · $it" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(Uri.parse(a.uri), a.mime)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(intent)
+                            }) { Text("Open") }
+                            TextButton(onClick = { attachments.removeAt(index) }) { Text("Remove") }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
             }
         },
@@ -186,7 +259,8 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
             TextButton(enabled = titleOk != null, onClick = {
                 onSave(node.copy(
                     title = titleOk!!, description = description, notes = notes,
-                    colorArgb = color, icon = icon.trim()
+                    colorArgb = color, icon = icon.trim(),
+                    attachments = Gson().toJson(attachments.toList())
                 ))
             }) { Text("Save") }
         },

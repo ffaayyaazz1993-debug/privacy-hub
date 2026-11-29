@@ -56,6 +56,7 @@ data class NodeEntity(
     @ColumnInfo(defaultValue = "14") val boundaryPadding: Float = 14f,
     @ColumnInfo(defaultValue = "0") val boundaryColor: Int = 0,
     @ColumnInfo(defaultValue = "11") val boundaryTextSize: Float = 11f,
+    @ColumnInfo(defaultValue = "") val attachments: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )
