@@ -20,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -150,7 +150,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                                 "Circle + is for the central node. Use + for the selected topic.",
                                 Toast.LENGTH_SHORT).show()
                         }
-                    }) { Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Child") }
+                    }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Central child") }
                     IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
                     IconButton(onClick = { vm.toggleMultiSelectMode() },
                         colors = toggleIconColors(vm.multiSelectMode)) {
@@ -430,7 +430,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 }
 
 private val toolbarLegend = listOf(
-    "Child (+ in circle)" to "Add a child under the central node only",
+    "Central hub" to "Add a child under the central node only",
     "Add branch (+)" to "Add a child under the selected topic, or under the central node when nothing is selected",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
@@ -448,7 +448,7 @@ private fun toggleIconColors(active: Boolean) = IconButtonDefaults.iconButtonCol
 
 @Composable
 private fun toolbarSymbol(name: String): ImageVector? = when (name) {
-    "Child (+ in circle)" -> Icons.Rounded.AddCircleOutline
+    "Central hub" -> Icons.Rounded.AccountTree
     "Add branch (+)" -> Icons.Rounded.Add
     "Select nodes" -> Icons.Rounded.DoneAll
     "Create summary" -> Icons.Rounded.SelectAll
