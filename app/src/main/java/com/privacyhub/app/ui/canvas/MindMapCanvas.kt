@@ -382,7 +382,10 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                                 lastTapNodeId = -1L; lastTapTime = 0L
                                 onConnectorDoubleTap(connHit.id)
                             } else {
+                                vm.selectedId = null
                                 vm.selectedConnectorId = connHit.id
+                                vm.summaryPanelOpen = false
+                                vm.selectedSummaryId = null
                                 lastTapNodeId = -connHit.id
                                 lastTapTime = now
                             }
