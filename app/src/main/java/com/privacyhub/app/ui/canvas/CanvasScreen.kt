@@ -131,7 +131,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             vm.selectedId = id
             editing = vm.nodes.value.find { it.id == id }
         }, onConnectorDoubleTap = { labelEditFor = it },
-            onSummaryDoubleTap = { summaryTextFor = it }, modifier = Modifier.fillMaxSize())
+            onSummaryDoubleTap = { summaryTextFor = it },
+            boundaryResizeTarget = if (boundaryPanelOpen && boundaryTargets.size == 1)
+                boundaryTargets.first() else null,
+            modifier = Modifier.fillMaxSize())
         LaunchedEffect(vm.selectedId) { vm.clearHighlightIfUnrelated(vm.selectedId) }
         LaunchedEffect(centralButtonActive) {
             if (centralButtonActive) {
@@ -374,10 +377,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         boundaryEdit = false
                     },
                     onClose = { boundaryPanelOpen = false; boundaryEdit = false; boundaryTargets = emptySet() },
-                    onStyle = { thickness, width, colour ->
+                    onStyle = { thickness, width, colour, fontSize ->
                         targets.forEach { n ->
                             vm.updateNode(n.copy(boundaryThickness = thickness,
-                                boundaryPadding = width, boundaryColor = colour))
+                                boundaryPadding = width, boundaryColor = colour,
+                                boundaryTextSize = fontSize))
                         }
                     },
                     modifier = Modifier.fillMaxWidth())

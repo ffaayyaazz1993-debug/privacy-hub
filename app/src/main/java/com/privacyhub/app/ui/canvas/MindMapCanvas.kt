@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -115,6 +116,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                   onNodeDoubleTap: (Long) -> Unit = {},
                   onConnectorDoubleTap: (Long) -> Unit = {},
                   onSummaryDoubleTap: (Long) -> Unit = {},
+                  boundaryResizeTarget: Long? = null,
                   modifier: Modifier = Modifier) {
     val nodes by vm.nodes.collectAsStateWithLifecycle()
     val connectors by vm.connectors.collectAsStateWithLifecycle()
@@ -143,6 +145,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(false) }
+    var boundaryResizePreview by remember { mutableFloatStateOf(0f) }
+    var boundaryHighlightId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(vm.loaded, viewport) {
         if (vm.loaded && !fitted && viewport != IntSize.Zero && nodes.isNotEmpty()) {
             vm.fitToScreen(viewport); fitted = true
@@ -182,11 +186,43 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     }
                     var handleDrag: ConnectorHit? = if (summaryHitId == null)
                         connHit?.takeIf { it.kind != "line" } else null
+                    var boundaryResizeCorner: Pair<Long, Int>? = null
+                    var boundaryStartPadding = 0f
+                    val resizeNode = (boundaryResizeTarget ?: boundaryHighlightId)?.let { byIdDown[it] }
+                    if (resizeNode != null && resizeNode.boundaryNote.isNotBlank() &&
+                        connHit == null && scopeDrag == null && summaryHitId == null) {
+                        boundaryStartPadding = resizeNode.boundaryPadding
+                        boundaryResizePreview = boundaryStartPadding
+                        val nr = screenRectLocal(resizeNode, vm.offset, vm.scale)
+                        val pad = boundaryResizePreview * vm.scale
+                        val br = Rect(nr.left - pad, nr.top - pad, nr.right + pad, nr.bottom + pad)
+                        val corners = listOf(br.topLeft, br.topRight, br.bottomLeft, br.bottomRight)
+                        val idx = corners.indexOfFirst { (it - down.position).getDistance() < 16f }
+                        if (idx >= 0) boundaryResizeCorner = resizeNode.id to idx
+                    }
+                    var boundaryClickId: Long? = null
+                    if (boundaryResizeCorner == null) {
+                        boundaryClickId = byIdDown.values.firstOrNull { n ->
+                            if (n.boundaryNote.isBlank()) false else {
+                                val nr = screenRectLocal(n, vm.offset, vm.scale)
+                                val pad = n.boundaryPadding * vm.scale
+                                val br = Rect(nr.left - pad, nr.top - pad,
+                                    nr.right + pad, nr.bottom + pad)
+                                br.contains(down.position) && !nr.contains(down.position)
+                            }
+                        }?.id
+                        if (boundaryClickId != null) {
+                            boundaryResizePreview = byIdDown[boundaryClickId]?.boundaryPadding ?: 14f
+                        }
+                        boundaryHighlightId = boundaryClickId
+                    }
                     var handleStart = down.position
                     var handleStartControl: Offset? = connHit?.let { hit ->
                         vm.connectors.value.firstOrNull { it.id == hit.id }?.let { Offset(it.controlDx, it.controlDy) }
                     }
-                    var draggingId: Long? = if (connHit == null && summaryHitId == null && scopeDrag == null) {
+                    var draggingId: Long? = if (connHit == null && summaryHitId == null &&
+                        scopeDrag == null && boundaryResizeCorner == null &&
+                        boundaryClickId == null) {
                         val hit = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                         if (vm.summaries.value.none { it.topicNodeId == hit }) hit else null
                     } else null
@@ -241,6 +277,22 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                                 c.consume()
                                 continue
                             }
+                            if (boundaryClickId != null) {
+                                c.consume()
+                                continue
+                            }
+                            if (boundaryResizeCorner != null) {
+                                val corner = boundaryResizeCorner!!.second
+                                val sx = if (corner == 0 || corner == 2) -1f else 1f
+                                val sy = if (corner == 0 || corner == 1) -1f else 1f
+                                val d = c.position - handleStart
+                                val amount = (sx * d.x + sy * d.y) / (2f * vm.scale)
+                                boundaryResizePreview = (boundaryStartPadding + amount).coerceIn(8f, 28f)
+                                totalMove += d.getDistance()
+                                isDragging = true
+                                c.consume()
+                                continue
+                            }
                             if (scopeDrag != null) {
                                 totalMove += (c.position - lastSingle).getDistance()
                                 isDragging = true
@@ -270,6 +322,12 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                             lastSingle = c.position
                             prev[c.id] = c.position
                         }
+                    }
+                    if (boundaryResizeCorner != null) {
+                        val id = boundaryResizeCorner!!.first
+                        val node = vm.nodes.value.firstOrNull { it.id == id }
+                        if (node != null) vm.updateNode(node.copy(boundaryPadding = boundaryResizePreview))
+                        boundaryResizeCorner = null
                     }
                     if (startedNodeMove) draggingId?.let { vm.endMove(it) }
                     val scope = scopeDrag
@@ -482,21 +540,35 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             drawPath(edgePath, edgeColor, style = Stroke(width = (2f * scale).coerceAtLeast(1f)))
         }
 
+        val activeBoundaryId = boundaryResizeTarget ?: boundaryHighlightId
         for (n in nodes) {
             val r = screenRect(n)
             if (!visible(r)) continue
             val boundaryLabel = n.boundaryNote.trim()
-            val boundaryPad = n.boundaryPadding * scale
+            val boundaryPad = (if (n.id == activeBoundaryId) boundaryResizePreview
+                               else n.boundaryPadding) * scale
             val boundaryStroke = (n.boundaryThickness * scale).coerceAtLeast(1f)
             val boundaryInk = if (n.boundaryColor != 0) Color(n.boundaryColor) else Color(0xFFCCCCCC)
             if (boundaryLabel.isNotEmpty()) {
-                drawRoundRect(color = boundaryInk,
-                    topLeft = Offset(r.left - boundaryPad, r.top - boundaryPad),
-                    size = Size(r.width + boundaryPad * 2, r.height + boundaryPad * 2),
+                val br = Rect(r.left - boundaryPad, r.top - boundaryPad,
+                    r.right + boundaryPad, r.bottom + boundaryPad)
+                val highlightedBoundary = n.id == boundaryHighlightId
+                val boundaryDrawInk = if (highlightedBoundary) selection else boundaryInk
+                drawRoundRect(color = boundaryDrawInk,
+                    topLeft = Offset(br.left, br.top), size = br.size,
                     cornerRadius = CornerRadius(12f * scale, 12f * scale),
-                    style = Stroke(width = boundaryStroke,
+                    style = Stroke(width = if (highlightedBoundary)
+                        (boundaryStroke + 2f).coerceAtLeast(3f) else boundaryStroke,
                         pathEffect = PathEffect.dashPathEffect(
                             floatArrayOf(8f * scale, 6f * scale), 0f)))
+                if (n.id == activeBoundaryId) {
+                    val handleR = (5f * scale).coerceAtLeast(4f)
+                    listOf(br.topLeft, br.topRight, br.bottomLeft, br.bottomRight).forEach { h ->
+                        drawCircle(selection, radius = handleR, center = h)
+                        drawCircle(boundaryInk, radius = handleR,
+                            center = h, style = Stroke(width = 1.5f))
+                    }
+                }
             }
             val isRoot = n.parentId == null
             val isSel = n.id == selectedId
@@ -561,11 +633,11 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             )
             drawText(layout, topLeft = Offset(r.center.x - layout.size.width / 2 + 4f * scale, r.center.y - layout.size.height / 2))
             if (boundaryLabel.isNotEmpty()) {
-                val tagStyle = TextStyle(color = Color.White, fontSize = (11f * scale).sp,
-                    fontWeight = FontWeight.Bold)
+                val tagStyle = TextStyle(color = Color.White,
+                    fontSize = (n.boundaryTextSize * scale).sp, fontWeight = FontWeight.Bold)
                 val tagText = textMeasurer.measure(AnnotatedString(boundaryLabel), style = tagStyle)
                 val tagW = (tagText.size.width + 16f * scale).coerceAtLeast(40f * scale)
-                val tagH = 20f * scale
+                val tagH = (n.boundaryTextSize + 9f) * scale
                 val tagLeft = r.center.x - tagW / 2
                 val tagTop = r.top - boundaryPad - tagH / 2
                 val tagInk = if (n.boundaryColor != 0) Color(n.boundaryColor) else Color(0xFF2C3E50)

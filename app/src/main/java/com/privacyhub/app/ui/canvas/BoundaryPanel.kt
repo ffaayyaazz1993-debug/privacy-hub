@@ -49,17 +49,18 @@ fun BoundaryPanel(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onClose: () -> Unit,
-    onStyle: (Float, Float, Int) -> Unit,
+    onStyle: (Float, Float, Int, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val labels = targets.map { it.boundaryNote.trim() }.filter { it.isNotEmpty() }.distinct()
     val first = targets.firstOrNull()
     val styleKey = first?.let {
-        "${it.id}|${it.boundaryThickness}|${it.boundaryPadding}|${it.boundaryColor}"
+        "${it.id}|${it.boundaryThickness}|${it.boundaryPadding}|${it.boundaryColor}|${it.boundaryTextSize}"
     } ?: ""
     var thickness by remember(styleKey) { mutableFloatStateOf(first?.boundaryThickness ?: 1.5f) }
     var padding by remember(styleKey) { mutableFloatStateOf(first?.boundaryPadding ?: 14f) }
     var color by remember(styleKey) { mutableIntStateOf(first?.boundaryColor ?: 0) }
+    var fontSize by remember(styleKey) { mutableFloatStateOf(first?.boundaryTextSize ?: 11f) }
     val palette = listOf(0 to "Theme", 0xFFEF5350.toInt() to "Red", 0xFF66BB6A.toInt() to "Green",
         0xFF42A5F5.toInt() to "Blue", 0xFFFFB74D.toInt() to "Orange", 0xFFAB47BC.toInt() to "Purple")
 
@@ -93,13 +94,18 @@ fun BoundaryPanel(
             Text("Thickness: ${thickness.toInt()} px", style = MaterialTheme.typography.bodySmall)
             Slider(value = thickness, valueRange = 1f..6f,
                 onValueChange = { thickness = it },
-                onValueChangeFinished = { onStyle(thickness, padding, color) },
+                onValueChangeFinished = { onStyle(thickness, padding, color, fontSize) },
                 modifier = Modifier.semantics { contentDescription = "Boundary thickness" })
             Text("Wrapper width: ${padding.toInt()} dp", style = MaterialTheme.typography.bodySmall)
             Slider(value = padding, valueRange = 8f..28f,
                 onValueChange = { padding = it },
-                onValueChangeFinished = { onStyle(thickness, padding, color) },
+                onValueChangeFinished = { onStyle(thickness, padding, color, fontSize) },
                 modifier = Modifier.semantics { contentDescription = "Boundary width" })
+            Text("Label text: ${fontSize.toInt()} sp", style = MaterialTheme.typography.bodySmall)
+            Slider(value = fontSize, valueRange = 9f..20f,
+                onValueChange = { fontSize = it },
+                onValueChangeFinished = { onStyle(thickness, padding, color, fontSize) },
+                modifier = Modifier.semantics { contentDescription = "Boundary label text size" })
             Text("Colour / theme", style = MaterialTheme.typography.labelMedium)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -113,7 +119,7 @@ fun BoundaryPanel(
                             else MaterialTheme.colorScheme.outline, CircleShape)
                         .clickable {
                             color = argb
-                            onStyle(thickness, padding, argb)
+                            onStyle(thickness, padding, argb, fontSize)
                         }
                         .semantics { contentDescription = "$name boundary colour" })
                 }
