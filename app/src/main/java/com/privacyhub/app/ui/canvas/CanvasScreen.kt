@@ -163,36 +163,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                             boundaryEdit = false
                         }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
-                    IconButton(onClick = {
-                        actionNode?.let { editing = it }
-                    }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit") }
-                    IconButton(onClick = {
-                        actionNode?.let {
-                            vm.selectedId = it.id; renameSignal++
-                        }
-                    }) { Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename") }
-                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.CallSplit, contentDescription = "Branch") }
-                    IconButton(onClick = {
-                        actionNode?.let { onAddTimer(it) }
-                    }) { Icon(Icons.Rounded.Timer, contentDescription = "Timer") }
-                    IconButton(onClick = {
-                    val target = selected
-                    if (target != null) deleteTarget = target
-                    else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
-                }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
-                IconButton(onClick = {
-                    vm.startConnect(actionNode?.id)
-                    Toast.makeText(context, "Tap another node to connect", Toast.LENGTH_SHORT).show()
-                }, colors = toggleIconColors(vm.connectMode)) {
-                Icon(Icons.Rounded.Link, contentDescription = "Connect") }
-                    IconButton(onClick = {
-                        vm.autoArrange()
-                        Toast.makeText(context, "Mind map auto-arranged", Toast.LENGTH_SHORT).show()
-                    }) { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Auto arrange") }
-                    IconButton(onClick = onOpenDashboard) { Icon(Icons.Rounded.Dashboard, contentDescription = "Workspace dashboard") }
-                    IconButton(onClick = { showStats = true }) { Icon(Icons.Rounded.Info, contentDescription = "Project statistics") }
-                    IconButton(onClick = { vm.undo() }, enabled = vm.undoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
-                IconButton(onClick = { vm.redo() }, enabled = vm.redoCount > 0) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
                 IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
             }
         }
@@ -453,17 +423,6 @@ private val toolbarLegend = listOf(
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Open the boundary control panel with an Edit button",
-    "Edit" to "Edit the central node's fields",
-    "Rename" to "Rename the central node",
-    "Branch" to "Add a branch (child of the root)",
-    "Timer" to "Add a timer on the central node",
-    "Delete" to "Delete only the selected node",
-    "Connect" to "Create a relationship connector between two nodes",
-    "Auto arrange" to "Re-layout the whole map",
-    "Workspace dashboard" to "Open the project dashboard",
-    "Project statistics" to "Open project stats",
-    "Undo" to "Undo the last change",
-    "Redo" to "Redo the undone change",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
     "Edit menu" to "Edit node, manage connectors, open Summary or Boundary control panel",
 )
@@ -477,20 +436,11 @@ private fun toggleIconColors(active: Boolean) = IconButtonDefaults.iconButtonCol
 @Composable
 private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Child (+ in circle)" -> Icons.Rounded.AddCircleOutline
-    "Add branch (+)", "Branch" -> Icons.Rounded.Add
+    "Add branch (+)" -> Icons.Rounded.Add
     "Select nodes" -> Icons.Rounded.DoneAll
     "Create summary" -> Icons.Rounded.SelectAll
     "Boundary" -> Icons.Rounded.Flag
-    "Edit", "Edit menu" -> Icons.Rounded.Edit
-    "Rename" -> Icons.Rounded.DriveFileRenameOutline
-    "Timer" -> Icons.Rounded.Timer
-    "Delete" -> Icons.Rounded.DeleteOutline
-    "Connect" -> Icons.Rounded.Link
-    "Auto arrange" -> Icons.Rounded.AutoFixHigh
-    "Workspace dashboard" -> Icons.Rounded.Dashboard
-    "Project statistics" -> Icons.Rounded.Info
-    "Undo" -> Icons.AutoMirrored.Rounded.Undo
-    "Redo" -> Icons.AutoMirrored.Rounded.Redo
+    "Edit menu" -> Icons.Rounded.Edit
     "Zoom in / Zoom out / Fit to screen" -> Icons.Rounded.ZoomIn
     else -> null
 }
