@@ -163,6 +163,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                             boundaryEdit = false
                         }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
+                    IconButton(onClick = {
+                        val target = selected
+                        if (target != null) deleteTarget = target
+                        else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
+                    }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
                 IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
             }
         }
@@ -423,6 +428,7 @@ private val toolbarLegend = listOf(
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Open the boundary control panel with an Edit button",
+    "Delete" to "Delete only the selected node",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
     "Edit menu" to "Edit node, manage connectors, open Summary or Boundary control panel",
 )
@@ -440,6 +446,7 @@ private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Select nodes" -> Icons.Rounded.DoneAll
     "Create summary" -> Icons.Rounded.SelectAll
     "Boundary" -> Icons.Rounded.Flag
+    "Delete" -> Icons.Rounded.DeleteOutline
     "Edit menu" -> Icons.Rounded.Edit
     "Zoom in / Zoom out / Fit to screen" -> Icons.Rounded.ZoomIn
     else -> null
