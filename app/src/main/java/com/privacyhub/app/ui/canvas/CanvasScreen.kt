@@ -99,6 +99,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     val summaries by vm.summaries.collectAsStateWithLifecycle()
     val connectorPanelVisible = connectors.any { it.id == vm.selectedConnectorId }
     val selected = nodes.find { it.id == vm.selectedId }
+    val selectedIsCentral = selected != null && !selected.isSummaryTopic &&
+        (selected.parentId == null || nodes.none { it.id == selected.parentId })
     // Toolbar actions act on the selected node; fall back to the central node.
     val actionNode = selected ?: nodes.firstOrNull { it.parentId == null }
     var editing by remember { mutableStateOf<NodeEntity?>(null) }
@@ -144,15 +146,18 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     IconButton(onClick = {
                         // The node the user selected IS the central node when it is a real root.
                         val target = selected
-                        val isCentral = target != null && !target.isSummaryTopic &&
-                            (target.parentId == null || nodes.none { it.id == target.parentId })
-                        if (isCentral && target != null) {
+                        if (selectedIsCentral && target != null) {
                             vm.addChild(target.id)
                         } else {
                             Toast.makeText(context, "Select the central node first.", Toast.LENGTH_SHORT).show()
                         }
-                    }) { Icon(Icons.Rounded.AccountTree, contentDescription = "Central child") }
-                    IconButton(onClick = { vm.addBranch() }) { Icon(Icons.Rounded.Add, contentDescription = "Add branch") }
+                    }, colors = toggleIconColors(selectedIsCentral)) {
+                        Icon(Icons.Rounded.AccountTree, contentDescription = "Central child")
+                    }
+                    IconButton(onClick = { vm.addBranch() },
+                        colors = toggleIconColors(selected != null && !selectedIsCentral)) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add branch")
+                    }
                     IconButton(onClick = { vm.toggleMultiSelectMode() },
                         colors = toggleIconColors(vm.multiSelectMode)) {
                         Icon(Icons.Rounded.DoneAll, contentDescription = "Select nodes")
