@@ -130,13 +130,8 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
     var title by remember(node.id) { mutableStateOf(node.title) }
     var description by remember(node.id) { mutableStateOf(node.description) }
     var notes by remember(node.id) { mutableStateOf(node.notes) }
-    var estimated by remember(node.id) { mutableStateOf(node.estimatedSessions.toString()) }
-    var status by remember(node.id) { mutableStateOf(node.status) }
-    var priority by remember(node.id) { mutableStateOf(node.priority) }
     var color by remember(node.id) { mutableStateOf(node.colorArgb) }
     var icon by remember(node.id) { mutableStateOf(node.icon) }
-    var parentId by remember(node.id) { mutableStateOf(node.parentId) }
-    val candidates = remember(allNodes, node.id) { NodeEditing.candidateParents(allNodes, node.id) }
     val titleOk = NodeEditing.validTitle(title)
     val colors = listOf(0, 0xFFE3F2FD.toInt(), 0xFFFFF3E0.toInt(), 0xFFE8F5E9.toInt(), 0xFFF3E5F5.toInt(), 0xFFFFEBEE.toInt())
     val colorNames = listOf("Default", "Blue", "Orange", "Green", "Purple", "Red")
@@ -164,11 +159,6 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
                     label = { Text("Personal notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
 
-                section("Planning")
-                OutlinedTextField(value = estimated,
-                    onValueChange = { estimated = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Estimated focus sessions") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
 
                 section("Appearance")
@@ -189,46 +179,14 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
                 OutlinedTextField(value = icon, onValueChange = { icon = it.take(2) },
                     label = { Text("Icon (optional, 1 character)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(10.dp))
-
-                section("Organisation")
-                Text("Parent node", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    candidates.forEach { pid ->
-                        FilterChip(selected = parentId == pid, onClick = { parentId = pid },
-                            label = { Text(pid?.let { id -> allNodes.firstOrNull { it.id == id }?.title ?: "Node $id" } ?: "Root") })
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-
-                section("Tracking")
-                Text("Status", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NodeStatus.entries.forEach { st ->
-                        FilterChip(selected = status == st, onClick = { status = st },
-                            label = { Text(statusLabel(st)) })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Priority", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0 to "None", 1 to "Low", 2 to "Med", 3 to "High").forEach { (v, lab) ->
-                        FilterChip(selected = priority == v, onClick = { priority = v }, label = { Text(lab) })
-                    }
-                }
             }
         },
         confirmButton = {
             TextButton(enabled = titleOk != null, onClick = {
                 onSave(node.copy(
                     title = titleOk!!, description = description, notes = notes,
-                    estimatedSessions = estimated.toIntOrNull() ?: 0, status = status, priority = priority,
-                    colorArgb = color, icon = icon.trim(), parentId = parentId,
+                    colorArgb = color, icon = icon.trim()
                 ))
             }) { Text("Save") }
         },
