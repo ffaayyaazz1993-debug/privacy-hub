@@ -139,49 +139,83 @@ fun NodeEditDialog(node: NodeEntity, allNodes: List<NodeEntity>, onDismiss: () -
     val candidates = remember(allNodes, node.id) { NodeEditing.candidateParents(allNodes, node.id) }
     val titleOk = NodeEditing.validTitle(title)
     val colors = listOf(0, 0xFFE3F2FD.toInt(), 0xFFFFF3E0.toInt(), 0xFFE8F5E9.toInt(), 0xFFF3E5F5.toInt(), 0xFFFFEBEE.toInt())
+    val colorNames = listOf("Default", "Blue", "Orange", "Green", "Purple", "Red")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit node") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).imePadding()) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") },
-                    singleLine = true, isError = titleOk == null)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, minLines = 3)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Personal notes") }, minLines = 3)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = estimated, onValueChange = { estimated = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Estimated focus sessions") }, singleLine = true)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()) {
+                @Composable fun section(title: String) {
+                    Text(title, style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                }
+                section("Topic")
+                OutlinedTextField(value = title, onValueChange = { title = it },
+                    label = { Text("Title *") }, singleLine = true,
+                    isError = titleOk == null, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
-                Text("Colour", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    colors.forEach { c ->
+
+                section("Details")
+                OutlinedTextField(value = description, onValueChange = { description = it },
+                    label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = notes, onValueChange = { notes = it },
+                    label = { Text("Personal notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+
+                section("Planning")
+                OutlinedTextField(value = estimated,
+                    onValueChange = { estimated = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Estimated focus sessions") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+
+                section("Appearance")
+                Text("Node colour", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colors.forEachIndexed { index, c ->
                         FilterChip(selected = color == c, onClick = { color = c },
-                            leadingIcon = { Box(Modifier.size(12.dp).background(if (c == 0) Color.LightGray else Color(c))) },
-                            label = { Text(if (c == 0) "Default" else "Colour") })
+                            leadingIcon = {
+                                Box(Modifier.size(12.dp)
+                                    .background(if (c == 0) Color.LightGray else Color(c)))
+                            },
+                            label = { Text(colorNames[index]) })
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = icon, onValueChange = { icon = it.take(2) },
-                    label = { Text("Icon (optional, 1 character)") }, singleLine = true)
+                    label = { Text("Icon (optional, 1 character)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
-                Text("Parent", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                section("Organisation")
+                Text("Parent node", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     candidates.forEach { pid ->
                         FilterChip(selected = parentId == pid, onClick = { parentId = pid },
                             label = { Text(pid?.let { id -> allNodes.firstOrNull { it.id == id }?.title ?: "Node $id" } ?: "Root") })
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+
+                section("Tracking")
                 Text("Status", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NodeStatus.entries.forEach { st ->
-                        FilterChip(selected = status == st, onClick = { status = st }, label = { Text(statusLabel(st)) })
+                        FilterChip(selected = status == st, onClick = { status = st },
+                            label = { Text(statusLabel(st)) })
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Priority", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0 to "None", 1 to "Low", 2 to "Med", 3 to "High").forEach { (v, lab) ->
                         FilterChip(selected = priority == v, onClick = { priority = v }, label = { Text(lab) })
