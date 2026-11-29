@@ -112,6 +112,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
     var boundaryTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var boundaryPanelOpen by remember { mutableStateOf(false) }
+    var boundaryEdit by remember { mutableStateOf(false) }
     var summaryTextFor by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     var labelEditFor by remember { mutableStateOf<Long?>(null) }
@@ -155,7 +157,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         val targets = vm.multiSelectedIds.ifEmpty {
                             actionNode?.let { setOf(it.id) } ?: emptySet()
                         }
-                        if (targets.isNotEmpty()) boundaryTargets = targets
+                        if (targets.isNotEmpty()) {
+                            boundaryTargets = targets
+                            boundaryPanelOpen = true
+                            boundaryEdit = false
+                        }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
                     IconButton(onClick = {
                         actionNode?.let { editing = it }
@@ -257,7 +263,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },
                 onReview = { onReviewNode(selected) }, onProgress = { progressFor = selected },
-                onBoundary = { boundaryTargets = setOf(selected.id) },
+                onBoundary = {
+                    boundaryTargets = setOf(selected.id)
+                    boundaryPanelOpen = true
+                    boundaryEdit = false
+                },
                 onDetox = { detoxFor = selected }, renameSignal = renameSignal,
             showExtras = showNodeExtras, modifier = Modifier.align(Alignment.BottomCenter))
         }
@@ -333,6 +343,17 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     onScope = { edge, delta -> vm.adjustSummaryScope(summary.id, edge, delta) },
                     onDelete = { vm.deleteSummary(summary.id) }, modifier = Modifier.fillMaxWidth())
             }
+            if (boundaryPanelOpen && boundaryTargets.isNotEmpty()) {
+                val targets = boundaryTargets.mapNotNull { id -> nodes.firstOrNull { it.id == id } }
+                BoundaryPanel(targets = targets,
+                    onEdit = { boundaryEdit = true },
+                    onRemove = {
+                        targets.forEach { n -> vm.updateNode(n.copy(boundaryNote = "")) }
+                        boundaryEdit = false
+                    },
+                    onClose = { boundaryPanelOpen = false; boundaryEdit = false; boundaryTargets = emptySet() },
+                    modifier = Modifier.fillMaxWidth())
+            }
         }
         if (vm.connectMode) {
             androidx.compose.material3.Snackbar(modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -388,15 +409,18 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onDeleteSubtree = { vm.deleteNode(n.id); deleteTarget = null },
             onReparentChildren = { vm.deleteNode(n.id, keepChildren = true); deleteTarget = null })
     }
-    if (boundaryTargets.isNotEmpty()) {
-        BoundaryLabelDialog(count = boundaryTargets.size,
-            onDismiss = { boundaryTargets = emptySet() },
+    if (boundaryTargets.isNotEmpty() && boundaryEdit) {
+        val initial = boundaryTargets.mapNotNull { id -> vm.nodes.value.firstOrNull { it.id == id } }
+            .firstOrNull { it.boundaryNote.isNotBlank() }?.boundaryNote.orEmpty()
+        BoundaryLabelDialog(count = boundaryTargets.size, initial = initial,
+            onDismiss = { boundaryEdit = false },
             onSave = { label ->
                 boundaryTargets.forEach { id ->
                     val node = vm.nodes.value.firstOrNull { it.id == id } ?: return@forEach
                     vm.updateNode(node.copy(boundaryNote = label))
                 }
-                boundaryTargets = emptySet()
+                boundaryEdit = false
+                boundaryPanelOpen = true
             })
     }
     if (showToolbarHelp) {
@@ -409,7 +433,7 @@ private val toolbarLegend = listOf(
     "Add branch (+)" to "Add a branch (child of the root)",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Create summary" to "Group selected sibling topics with a summary bracket",
-    "Boundary" to "Wrap a node with a dashed boundary and top label",
+    "Boundary" to "Open the boundary control panel with an Edit button",
     "Edit" to "Edit the central node's fields",
     "Rename" to "Rename the central node",
     "Branch" to "Add a branch (child of the root)",
@@ -479,8 +503,9 @@ private fun ToolbarHelpDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun BoundaryLabelDialog(count: Int, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var label by remember { mutableStateOf("") }
+private fun BoundaryLabelDialog(count: Int, initial: String = "",
+                                onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var label by remember(initial) { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(if (count == 1) "Boundary label" else "Boundary label ($count nodes)") },
         text = {
