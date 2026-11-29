@@ -363,6 +363,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         boundaryEdit = false
                     },
                     onClose = { boundaryPanelOpen = false; boundaryEdit = false; boundaryTargets = emptySet() },
+                    onStyle = { thickness, width, colour ->
+                        targets.forEach { n ->
+                            vm.updateNode(n.copy(boundaryThickness = thickness,
+                                boundaryPadding = width, boundaryColor = colour))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth())
             }
         }

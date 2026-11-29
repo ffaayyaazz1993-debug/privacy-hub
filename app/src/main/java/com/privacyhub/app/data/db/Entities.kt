@@ -1,5 +1,6 @@
 package com.privacyhub.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -51,6 +52,9 @@ data class NodeEntity(
     val collapsed: Boolean = false,
     val isSummaryTopic: Boolean = false,
     val boundaryNote: String = "",
+    @ColumnInfo(defaultValue = "1.5") val boundaryThickness: Float = 1.5f,
+    @ColumnInfo(defaultValue = "14") val boundaryPadding: Float = 14f,
+    @ColumnInfo(defaultValue = "0") val boundaryColor: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

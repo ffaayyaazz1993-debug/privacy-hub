@@ -474,13 +474,15 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             val r = screenRect(n)
             if (!visible(r)) continue
             val boundaryLabel = n.boundaryNote.trim()
-            val boundaryPad = 14f * scale
+            val boundaryPad = n.boundaryPadding * scale
+            val boundaryStroke = (n.boundaryThickness * scale).coerceAtLeast(1f)
+            val boundaryInk = if (n.boundaryColor != 0) Color(n.boundaryColor) else Color(0xFFCCCCCC)
             if (boundaryLabel.isNotEmpty()) {
-                drawRoundRect(color = Color(0xFFCCCCCC),
+                drawRoundRect(color = boundaryInk,
                     topLeft = Offset(r.left - boundaryPad, r.top - boundaryPad),
                     size = Size(r.width + boundaryPad * 2, r.height + boundaryPad * 2),
                     cornerRadius = CornerRadius(12f * scale, 12f * scale),
-                    style = Stroke(width = (1.5f * scale).coerceAtLeast(1f),
+                    style = Stroke(width = boundaryStroke,
                         pathEffect = PathEffect.dashPathEffect(
                             floatArrayOf(8f * scale, 6f * scale), 0f)))
             }
@@ -554,7 +556,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 val tagH = 20f * scale
                 val tagLeft = r.center.x - tagW / 2
                 val tagTop = r.top - boundaryPad - tagH / 2
-                drawRoundRect(color = Color(0xFF2C3E50),
+                val tagInk = if (n.boundaryColor != 0) Color(n.boundaryColor) else Color(0xFF2C3E50)
+                drawRoundRect(color = tagInk,
                     topLeft = Offset(tagLeft, tagTop), size = Size(tagW, tagH),
                     cornerRadius = CornerRadius(5f * scale, 5f * scale))
                 drawText(tagText, topLeft = Offset(tagLeft + 8f * scale,
