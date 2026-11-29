@@ -205,6 +205,12 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         if (target != null) deleteTarget = target
                         else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
+                IconButton(onClick = {
+                    vm.startConnect(actionNode?.id)
+                    Toast.makeText(context, "Tap another node to connect", Toast.LENGTH_SHORT).show()
+                }, colors = toggleIconColors(vm.connectMode)) {
+                    Icon(Icons.Rounded.Link, contentDescription = "Connect")
+                }
                 IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
             }
         }
@@ -467,6 +473,7 @@ private val toolbarLegend = listOf(
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Open the boundary control panel with an Edit button",
     "Delete" to "Delete only the selected node",
+    "Connect" to "Create a relationship connector between two nodes",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
     "Edit menu" to "Edit node, manage connectors, open Summary or Boundary control panel",
 )
@@ -485,6 +492,7 @@ private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Create summary" -> Icons.Rounded.SelectAll
     "Boundary" -> Icons.Rounded.Flag
     "Delete" -> Icons.Rounded.DeleteOutline
+    "Connect" -> Icons.Rounded.Link
     "Edit menu" -> Icons.Rounded.Edit
     "Zoom in / Zoom out / Fit to screen" -> Icons.Rounded.ZoomIn
     else -> null
