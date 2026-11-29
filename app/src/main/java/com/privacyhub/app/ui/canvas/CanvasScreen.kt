@@ -255,6 +255,17 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     } else Toast.makeText(context, "Select a summary topic first.",
                         Toast.LENGTH_SHORT).show()
                 }) { Text("Summary control panel") }
+                TextButton(onClick = {
+                    editMenuExpanded = false
+                    val targets = vm.multiSelectedIds.ifEmpty {
+                        actionNode?.let { setOf(it.id) } ?: emptySet()
+                    }
+                    if (targets.isNotEmpty()) {
+                        boundaryTargets = targets
+                        boundaryPanelOpen = true
+                        boundaryEdit = false
+                    } else Toast.makeText(context, "Select a node first.", Toast.LENGTH_SHORT).show()
+                }) { Text("Boundary control panel") }
             }
         }
         if (selected != null) {
@@ -446,7 +457,7 @@ private val toolbarLegend = listOf(
     "Undo" to "Undo the last change",
     "Redo" to "Redo the undone change",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
-    "Edit menu" to "Edit selected node or manage its relationship connectors",
+    "Edit menu" to "Edit node, manage connectors, open Summary or Boundary control panel",
 )
 
 @Composable
