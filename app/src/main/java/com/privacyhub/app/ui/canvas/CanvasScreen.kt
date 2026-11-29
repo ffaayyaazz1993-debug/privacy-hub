@@ -350,9 +350,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 val text = nodes.firstOrNull { it.id == summary.topicNodeId }?.title.orEmpty()
                 SummaryPanel(summary, initialText = text, onUpdate = { vm.updateSummary(it) },
                     onSetText = { vm.setSummaryText(summary.id, it) },
+                    onEditText = { summaryTextFor = summary.id },
                     onAddSubtopic = { vm.addSummarySubtopic(summary.id) },
-                    onScope = { edge, delta -> vm.adjustSummaryScope(summary.id, edge, delta) },
-                    onDelete = { vm.deleteSummary(summary.id) }, modifier = Modifier.fillMaxWidth())
+                    onDelete = { vm.deleteSummary(summary.id) },
+                    onClose = { vm.summaryPanelOpen = false },
+                    modifier = Modifier.fillMaxWidth())
             }
             if (boundaryPanelOpen && boundaryTargets.isNotEmpty()) {
                 val targets = boundaryTargets.mapNotNull { id -> nodes.firstOrNull { it.id == id } }

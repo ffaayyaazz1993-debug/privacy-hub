@@ -468,7 +468,7 @@ class CanvasViewModel(private val repo: FocusMapRepository, val projectId: Long)
         updateSummary(s.copy(text = text))
         _nodes.value = _nodes.value.map { if (it.id == topicId) it.copy(title = text) else it }
         viewModelScope.launch { repo.nodes.update(node.copy(title = text)) }
-        summaryPanelOpen = false // save completes: close panel, keep summary highlighted
+        // Keep the panel open after saving; only the text dialog closes.
     }
 
     fun adjustSummaryScope(summaryId: Long, edge: String, delta: Int) {

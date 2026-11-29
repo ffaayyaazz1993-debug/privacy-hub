@@ -67,7 +67,8 @@ private fun summaryBracket(s: MindMapSummary, byId: Map<Long, com.privacyhub.app
     val parent = byId[s.parentNodeId]
     val parentCx = parent?.let { MindMapLayout.nodeRect(it).center.x * scale + offset.x } ?: rect.center.x
     val right = rect.center.x >= parentCx
-    val x = if (right) rect.right + 14f * scale else rect.left - 14f * scale
+    val gap = s.bracketGap * scale
+    val x = if (right) rect.right + gap else rect.left - gap
     return SummaryBracket(rect, right, Offset(x, rect.top), Offset(x, rect.bottom))
 }
 

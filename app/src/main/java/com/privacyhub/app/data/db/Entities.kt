@@ -405,6 +405,7 @@ data class MindMapSummary(
     val bracketShape: String = "curved",
     val bracketColor: Int = 0,    // 0 = theme
     val bracketWidth: Float = 2.5f,
+    @ColumnInfo(defaultValue = "14") val bracketGap: Float = 14f,
     val topicFill: Int = 0,
     val topicBorder: Int = 0,
     val topicBorderWidth: Float = 2f,
