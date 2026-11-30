@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -306,9 +307,17 @@ fun FocusProfileScreen(onBack: () -> Unit, onGoTimers: () -> Unit,
             Text("New focus profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onGoTimers, modifier = Modifier.weight(1f)) { Text("All timers") }
-            Button(onClick = onChooseNode, modifier = Modifier.weight(1f)) { Text("Choose a Node") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onGoTimers,
+                modifier = Modifier.weight(1f).height(40.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                Text("All Timer", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            Button(onClick = onChooseNode,
+                modifier = Modifier.weight(1f).height(40.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                Text("Choose a Node", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
         }
         if (pickedNode != null) {
             Spacer(Modifier.height(6.dp))
