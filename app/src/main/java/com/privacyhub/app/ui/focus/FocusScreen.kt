@@ -195,10 +195,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
         FocusStartPage(
             title = (node ?: pickedNode)?.title ?: "Focus Dashboard",
             subtitle = project?.title,
-            entries = listOf(
-                FocusStartEntry("Choose a Node", Icons.Rounded.KeyboardArrowDown, onChooseNode),
-                FocusStartEntry("All timers", Icons.Rounded.Timer, onGoTimers)
-            ) + customTimers.map { p ->
+            entries = customTimers.map { p ->
                 FocusStartEntry(
                     title = p.name,
                     icon = when (p.timerType) {
@@ -278,12 +275,6 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                 }
             }
         }
-
-        Spacer(Modifier.height(18.dp))
-
-        DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
-            plannedSeconds = if (s != null) s.plannedDurationSeconds.toLong() else settings.focusDurationSeconds.toLong(),
-            hasSession = s != null, label = if (showElapsed) "ELAPSED" else kind)
 
         if (intervalInfo.isNotBlank()) {
             Text(intervalInfo, style = MaterialTheme.typography.bodyMedium)
