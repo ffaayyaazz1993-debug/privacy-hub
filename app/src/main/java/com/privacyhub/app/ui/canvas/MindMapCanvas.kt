@@ -42,9 +42,16 @@ import com.privacyhub.app.data.db.MindMapSummary
 import com.privacyhub.app.domain.layout.ConnectorGeometry
 import com.privacyhub.app.domain.layout.MindMapLayout
 import com.privacyhub.app.domain.layout.ZoomMath
+import com.google.gson.JsonParser
 
 private const val TOUCH_SLOP = 20f
 private const val DOUBLE_TAP_MS = 320L
+
+private fun attachmentCount(n: NodeEntity): Int {
+    val raw = n.attachments.trim()
+    if (raw.isEmpty() || raw == "[]") return 0
+    return try { JsonParser.parseString(raw).asJsonArray.size() } catch (_: Exception) { 0 }
+}
 
 private fun hitTest(screen: Offset, nodes: List<NodeEntity>, offset: Offset, scale: Float): Long? {
     val world = (screen - offset) / scale
@@ -587,6 +594,32 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 cornerRadius = CornerRadius(corner, corner),
                 style = Stroke(width = if (isSel || isActiveSummary) 3.5f else if (sumStyle != null)
                     (sumStyle.topicBorderWidth * scale).coerceAtLeast(1f) else 1.5f))
+
+            // Files attached to a node: teal ring around the topic + count badge.
+            // Purely visual: hit-testing and every other decoration stay untouched.
+            val attachCount = attachmentCount(n)
+            if (attachCount > 0) {
+                val attachmentInk = Color(0xFF00897B)
+                val ringPad = 4f * scale
+                drawRoundRect(color = attachmentInk,
+                    topLeft = tl - Offset(ringPad, ringPad),
+                    size = Size(r.width + ringPad * 2f, r.height + ringPad * 2f),
+                    cornerRadius = CornerRadius(corner + 3f * scale, corner + 3f * scale),
+                    style = Stroke(width = (2.5f * scale).coerceAtLeast(1.5f)))
+                val badgeRadius = (10f * scale).coerceAtLeast(7f)
+                val badgeCenter = Offset(r.right + ringPad, r.top - ringPad)
+                drawCircle(attachmentInk, radius = badgeRadius, center = badgeCenter)
+                drawCircle(Color.White, radius = badgeRadius, center = badgeCenter,
+                    style = Stroke(width = 1.5f))
+                val badgeText = if (attachCount > 9) "9+" else attachCount.toString()
+                val badgeStyle = TextStyle(color = Color.White,
+                    fontSize = (11f * scale).coerceAtLeast(8f).sp, fontWeight = FontWeight.Bold)
+                val badgeLayout = textMeasurer.measure(AnnotatedString(badgeText), style = badgeStyle)
+                drawText(badgeLayout, topLeft = Offset(
+                    badgeCenter.x - badgeLayout.size.width / 2f,
+                    badgeCenter.y - badgeLayout.size.height / 2f))
+            }
+
             if (sumStyle != null) {
                 drawRoundRect(color = connectorColor.copy(alpha = 0.5f),
                     topLeft = tl - Offset(3f, 3f), size = Size(r.width + 6f, r.height + 6f),
