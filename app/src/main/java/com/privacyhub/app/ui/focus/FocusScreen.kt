@@ -175,10 +175,11 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     var notes by remember(s?.id) { mutableStateOf(s?.notes ?: "") }
     LaunchedEffect(notes) { delay(400); if (s != null && notes != s.notes) vm.updateNotes(notes) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onGoMaps) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back to mind maps") }
             Spacer(Modifier.weight(1f))
@@ -209,8 +210,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                             org.json.JSONObject(p.configJson).optInt("workSeconds", 1500) / 60
                         }.getOrDefault(25).coerceIn(1, 240)
                     }
-            },
-            onNewMode = onGoTimers)
+            }
+        )
 
         val shownNode = node ?: pickedNode
         if (s != null || shownNode != null) {
@@ -255,6 +256,15 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             OutlinedTextField(value = notes, onValueChange = { notes = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text("Session notes (optional)") }, minLines = 2)
         }
+        }
+        FloatingActionButton(
+            onClick = onGoTimers,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = "New focus profile")
+        }
     }
 }
 
@@ -273,55 +283,45 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
 
 @Composable
 private fun FocusStartPage(title: String, subtitle: String?,
-                           entries: List<FocusStartEntry>,
-                           onNewMode: () -> Unit) {
+                           entries: List<FocusStartEntry>) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     var query by remember { mutableStateOf("") }
     val shown = entries.filter { it.title.contains(query.trim(), ignoreCase = true) }
-    Box(Modifier.fillMaxWidth()) {
-        Card(Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Column(Modifier.padding(14.dp)) {
-                Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
-                    color = ink.copy(alpha = 0.7f))
-                Spacer(Modifier.height(4.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    color = ink)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = ink.copy(alpha = 0.75f))
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(value = query, onValueChange = { query = it },
-                    label = { Text("Search focus profiles") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                if (shown.isEmpty()) {
-                    Text("No focus profile yet", style = MaterialTheme.typography.bodySmall, color = ink)
-                } else {
-                    Column(Modifier.fillMaxWidth()) {
-                        shown.forEach { e ->
-                            Row(Modifier.fillMaxWidth().clickable { e.onClick() }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(e.icon, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(e.title, style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f))
-                                Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+    Card(Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.padding(14.dp)) {
+            Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
+                color = ink.copy(alpha = 0.7f))
+            Spacer(Modifier.height(4.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = ink)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = ink.copy(alpha = 0.75f))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = query, onValueChange = { query = it },
+                label = { Text("Search focus profiles") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            if (shown.isEmpty()) {
+                Text("No focus profile yet", style = MaterialTheme.typography.bodySmall, color = ink)
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    shown.forEach { e ->
+                        Row(Modifier.fillMaxWidth().clickable { e.onClick() }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(e.icon, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(e.title, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                Spacer(Modifier.height(48.dp))
             }
-        }
-        FloatingActionButton(onClick = onNewMode,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary) {
-            Icon(Icons.Rounded.Add, contentDescription = "New focus profile")
         }
     }
 }
