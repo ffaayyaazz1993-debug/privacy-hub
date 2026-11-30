@@ -311,11 +311,10 @@ fun FocusProfileScreen(onBack: () -> Unit,
             Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
                 tint = MaterialTheme.colorScheme.primary)
         }
-        if (pickedNode != null) {
-            Spacer(Modifier.height(6.dp))
-            Text("Node: ${pickedNode.title}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Spacer(Modifier.height(6.dp))
+        Text("Selected node: ${pickedNode?.title ?: "—"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
@@ -339,7 +338,8 @@ fun FocusProfileScreen(onBack: () -> Unit,
         }
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(value = name, onValueChange = { name = it },
-            label = { Text("Profile name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            label = { Text("Profile name") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().height(48.dp))
         Spacer(Modifier.height(16.dp))
         DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
             plannedSeconds = settings.focusDurationSeconds.toLong(),

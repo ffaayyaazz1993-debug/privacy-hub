@@ -129,6 +129,7 @@ fun FocusMapApp() {
                 // map on this low-end device measurably increased janky frames.
                 composable(Routes.MAPS) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvas(it)) }) }
                 composable(Routes.MAPS_PICK) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvasPick(it)) }) }
+                composable(Routes.MAPS_MOVE) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvasPick(it)) }) }
                 composable(Routes.FOCUS) { IosScreenEnter {
                     FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) },
                         onGoTimers = { nav.navigate(Routes.timers()) },
@@ -144,7 +145,7 @@ fun FocusMapApp() {
                         onBack = { nav.popBackStack() },
                         onChooseNode = {
                             pickReturnRoute = Routes.FOCUS_PROFILE
-                            nav.navigate(Routes.MAPS_PICK)
+                            nav.navigate(Routes.MAPS_MOVE)
                         },
                         pickedNode = pickedNode)
                 } }

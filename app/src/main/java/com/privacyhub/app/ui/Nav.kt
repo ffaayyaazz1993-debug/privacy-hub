@@ -4,6 +4,7 @@ object Routes {
     const val HOME = "home"
     const val MAPS = "maps"
     const val MAPS_PICK = "maps_pick"
+    const val MAPS_MOVE = "maps_move"
     const val FOCUS = "focus"
     const val FOCUS_PROFILE = "focus_profile"
     const val ANALYTICS = "analytics"
