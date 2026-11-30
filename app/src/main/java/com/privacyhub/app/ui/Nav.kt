@@ -3,6 +3,7 @@ package com.privacyhub.app.ui
 object Routes {
     const val HOME = "home"
     const val MAPS = "maps"
+    const val MAPS_PICK = "maps_pick"
     const val FOCUS = "focus"
     const val ANALYTICS = "analytics"
     const val TIMERS = "timers?nodeId={nodeId}"
@@ -20,4 +21,6 @@ object Routes {
     fun projectDashboard(projectId: Long) = "dashboard/$projectId"
     const val CANVAS = "canvas/{projectId}"
     fun canvas(projectId: Long) = "canvas/$projectId"
+    const val CANVAS_PICK = "canvas_pick/{projectId}"
+    fun canvasPick(projectId: Long) = "canvas_pick/$projectId"
 }

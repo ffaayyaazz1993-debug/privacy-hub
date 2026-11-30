@@ -91,7 +91,8 @@ import com.privacyhub.app.ui.detox.NodeDetoxDialog
 fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity) -> Unit,
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
                   onDetoxNode: (NodeEntity) -> Unit = {}, onOpenDashboard: () -> Unit = {},
-                  onAddTimer: (NodeEntity) -> Unit = {}, onOpenPlanner: () -> Unit = {}) {
+                  onAddTimer: (NodeEntity) -> Unit = {}, onOpenPlanner: () -> Unit = {},
+                  zenPick: Boolean = false, onPickZenNode: (NodeEntity) -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
     val vm: CanvasViewModel = viewModel(factory = viewModelFactory { initializer { CanvasViewModel(repo, projectId) } })
@@ -117,6 +118,18 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var editMenuExpanded by remember { mutableStateOf(false) }
     var zenWindowOpen by remember { mutableStateOf(false) }
     var zenRootId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(zenPick, nodes) {
+        if (zenPick && zenRootId == null) {
+            val isRoot = { n: NodeEntity ->
+                !n.isSummaryTopic && (n.parentId == null || nodes.none { it.id == n.parentId })
+            }
+            val root = nodes.filter(isRoot).maxByOrNull { r ->
+                nodes.count { !it.isSummaryTopic && it.parentId == r.id }
+            }
+            zenRootId = root?.id
+            zenWindowOpen = root != null
+        }
+    }
     var centralButtonActive by remember { mutableStateOf(false) }
     var childButtonActive by remember { mutableStateOf(false) }
     var boundaryTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -515,6 +528,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 result
             }
             ZenWindow(root = root, items = items,
+                onPickNode = if (zenPick) onPickZenNode else null,
                 onDismiss = { zenWindowOpen = false })
         } else zenWindowOpen = false
     }

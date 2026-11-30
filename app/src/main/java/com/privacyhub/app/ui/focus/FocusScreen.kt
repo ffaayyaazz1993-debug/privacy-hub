@@ -107,7 +107,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
+fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
+                onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val active by vm.active.collectAsStateWithLifecycle()
@@ -234,10 +235,10 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
         }
 
         Spacer(Modifier.height(16.dp))
-        TaskCard(node = if (isFocus) node else null, projectTitle = project?.title, session = s,
+        TaskCard(node = if (s == null || isFocus) (node ?: pickedNode) else null, projectTitle = project?.title, session = s,
             onToggleDone = { n -> vm.toggleNodeDone(n) },
             onDismiss = { if (s != null) vm.stop() else onGoMaps() },
-            onPick = onGoMaps)
+            onPick = onChooseNode)
 
         if (detoxSummary.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -266,12 +267,12 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
 
         when {
             s == null -> IosActionButton("Start ${mode.name}", Icons.Rounded.PlayArrow) {
-                suggested?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onGoMaps()
+                (pickedNode ?: suggested)?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onChooseNode()
             }
             s.status == SessionStatus.RUNNING -> IosActionButton("Pause", Icons.Rounded.Pause) { vm.pause() }
             s.status == SessionStatus.PAUSED -> IosActionButton("Resume", Icons.Rounded.PlayArrow) { vm.resume() }
             else -> IosActionButton("Start ${mode.name}", Icons.Rounded.PlayArrow) {
-                suggested?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onGoMaps()
+                (pickedNode ?: suggested)?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onChooseNode()
             }
         }
 

@@ -1,6 +1,7 @@
 package com.privacyhub.app.ui.canvas
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -706,7 +707,8 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
 
 /** Separate Zen pop-up: central topic as a heading, all descendants as an indented bullet list. */
 @Composable
-fun ZenWindow(root: NodeEntity, items: List<Pair<NodeEntity, Int>>, onDismiss: () -> Unit) {
+fun ZenWindow(root: NodeEntity, items: List<Pair<NodeEntity, Int>>,
+              onDismiss: () -> Unit, onPickNode: ((NodeEntity) -> Unit)? = null) {
     val rootFill = MaterialTheme.colorScheme.primaryContainer
     val rootInk = MaterialTheme.colorScheme.onPrimaryContainer
     val nodeInk = MaterialTheme.colorScheme.onSurface
@@ -745,7 +747,8 @@ fun ZenWindow(root: NodeEntity, items: List<Pair<NodeEntity, Int>>, onDismiss: (
                         items.forEach { (child, depth) ->
                             Row(Modifier.fillMaxWidth()
                                     .padding(start = (depth * 16).dp)
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 6.dp)
+                                    .then(if (onPickNode != null) Modifier.clickable { onPickNode(child) } else Modifier),
                                 verticalAlignment = Alignment.Top) {
                                 Text("•", style = MaterialTheme.typography.bodyLarge,
                                     color = rootInk, modifier = Modifier.padding(end = 8.dp))

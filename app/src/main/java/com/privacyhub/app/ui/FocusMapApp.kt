@@ -6,7 +6,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
@@ -70,6 +74,7 @@ fun FocusMapApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val nav = rememberNavController()
+    var pickedNode by remember { mutableStateOf<NodeEntity?>(null) }
     LaunchedEffect(Unit) { if (repo.sessions.getActive() != null) FocusSessionService.start(context) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // "Start focus" never starts a timer directly: it opens the node-first picker.
@@ -121,7 +126,13 @@ fun FocusMapApp() {
                 // Canvas screen excluded from enter animation: animating a fully rendered
                 // map on this low-end device measurably increased janky frames.
                 composable(Routes.MAPS) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvas(it)) }) }
-                composable(Routes.FOCUS) { IosScreenEnter { FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) }, onGoTimers = { nav.navigate(Routes.timers()) }) } }
+                composable(Routes.MAPS_PICK) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvasPick(it)) }) }
+                composable(Routes.FOCUS) { IosScreenEnter {
+                    FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) },
+                        onGoTimers = { nav.navigate(Routes.timers()) },
+                        onChooseNode = { nav.navigate(Routes.MAPS_PICK) },
+                        pickedNode = pickedNode)
+                } }
                 composable(Routes.PLANNER) { IosScreenEnter { PlannerScreen() } }
                 composable(Routes.DETOX) { IosScreenEnter { DetoxScreen() } }
                 composable(Routes.SEARCH) { SearchScreen(
@@ -181,6 +192,24 @@ fun FocusMapApp() {
                         onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) },
                         onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) },
                         onOpenPlanner = { nav.navigate(Routes.PLANNER) })
+                }
+                composable(
+                    Routes.CANVAS_PICK,
+                    arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+                ) { entry ->
+                    val pid = entry.arguments?.getLong("projectId") ?: 0L
+                    CanvasScreen(projectId = pid, onBack = { nav.popBackStack(Routes.FOCUS, false) },
+                        onStartFocus = { node -> startFocus(node) },
+                        onRecall = { node -> nav.navigate(Routes.reviewNode(node.id)) },
+                        onReviewNode = { node -> nav.navigate(Routes.reviewNode(node.id)) },
+                        onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) },
+                        onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) },
+                        onOpenPlanner = { nav.navigate(Routes.PLANNER) },
+                        zenPick = true,
+                        onPickZenNode = { node ->
+                            pickedNode = node
+                            nav.popBackStack(Routes.FOCUS, false)
+                        })
                 }
             }
         }
