@@ -339,7 +339,8 @@ fun FocusProfileScreen(onBack: () -> Unit,
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(value = name, onValueChange = { name = it },
             label = { Text("Profile name") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().height(48.dp))
+            textStyle = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth().height(64.dp))
         Spacer(Modifier.height(16.dp))
         DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
             plannedSeconds = settings.focusDurationSeconds.toLong(),
@@ -366,7 +367,7 @@ fun FocusProfileScreen(onBack: () -> Unit,
         Spacer(Modifier.height(16.dp))
         Button(onClick = {
             vm.saveCustomTimer(
-                name.ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
+                name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
                 mode,
                 TimerConfig(workSeconds = settings.focusDurationSeconds,
                     restSeconds = settings.shortBreakSeconds, rounds = 1, label = name.trim()))
