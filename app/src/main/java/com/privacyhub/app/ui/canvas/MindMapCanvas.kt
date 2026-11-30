@@ -124,10 +124,15 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                   onConnectorDoubleTap: (Long) -> Unit = {},
                   onSummaryDoubleTap: (Long) -> Unit = {},
                   boundaryResizeTarget: Long? = null,
+                  zenMode: Boolean = false, zenRootId: Long? = null,
                   modifier: Modifier = Modifier) {
-    val nodes by vm.nodes.collectAsStateWithLifecycle()
-    val connectors by vm.connectors.collectAsStateWithLifecycle()
-    val summaries by vm.summaries.collectAsStateWithLifecycle()
+    val allNodes by vm.nodes.collectAsStateWithLifecycle()
+    val nodes = if (zenMode && zenRootId != null)
+        allNodes.filter { it.id == zenRootId || it.parentId == zenRootId } else allNodes
+    val allConnectors by vm.connectors.collectAsStateWithLifecycle()
+    val connectors = if (zenMode) emptyList() else allConnectors
+    val allSummaries by vm.summaries.collectAsStateWithLifecycle()
+    val summaries = if (zenMode) emptyList() else allSummaries
     val textMeasurer = rememberTextMeasurer()
     val nodeFill = MaterialTheme.colorScheme.surfaceVariant
     val summarySurface = MaterialTheme.colorScheme.surface
@@ -159,6 +164,17 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             vm.fitToScreen(viewport); fitted = true
         }
     }
+    LaunchedEffect(zenMode, zenRootId, viewport, nodes.size) {
+        if (zenMode && zenRootId != null && viewport != IntSize.Zero && nodes.isNotEmpty()) {
+            val b = MindMapLayout.bounds(nodes) ?: return@LaunchedEffect
+            val pad = 80f
+            val sx = viewport.width / (b.width + pad)
+            val sy = viewport.height / (b.height + pad)
+            vm.scale = minOf(sx, sy).coerceIn(0.2f, 1.6f)
+            val c = Offset(b.left + b.width / 2f, b.top + b.height / 2f)
+            vm.offset = Offset(viewport.width / 2f, viewport.height / 2f) - c * vm.scale
+        }
+    }
 
     Canvas(
         modifier = modifier
@@ -169,7 +185,10 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     selectedOnlyId = vm.selectedConnectorId ?: -1L
-                    val byIdDown = vm.nodes.value.associateBy { it.id }
+                    val downNodes = if (zenMode && zenRootId != null)
+                        vm.nodes.value.filter { it.id == zenRootId || it.parentId == zenRootId }
+                        else vm.nodes.value
+                    val byIdDown = downNodes.associateBy { it.id }
                     val connHit = hitConnector(down.position, vm.connectors.value, byIdDown,
                         vm.offset, vm.scale, vm.selectedConnectorId != null)
                     val activeSummary = vm.summaries.value.firstOrNull { it.id == vm.selectedSummaryId }
@@ -230,7 +249,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     var draggingId: Long? = if (connHit == null && summaryHitId == null &&
                         scopeDrag == null && boundaryResizeCorner == null &&
                         boundaryClickId == null) {
-                        val hit = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
+                        val hit = hitTest(down.position, downNodes, vm.offset, vm.scale)
                         if (vm.summaries.value.none { it.topicNodeId == hit }) hit else null
                     } else null
                     var startedNodeMove = false

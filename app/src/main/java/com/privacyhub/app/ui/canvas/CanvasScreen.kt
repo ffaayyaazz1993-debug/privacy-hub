@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Add
@@ -114,6 +115,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var showNodeExtras by remember { mutableStateOf(false) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
+    var zenMode by remember { mutableStateOf(false) }
+    var zenRootId by remember { mutableStateOf<Long?>(null) }
     var centralButtonActive by remember { mutableStateOf(false) }
     var childButtonActive by remember { mutableStateOf(false) }
     var boundaryTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -135,6 +138,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onSummaryDoubleTap = { summaryTextFor = it },
             boundaryResizeTarget = if (boundaryPanelOpen && boundaryTargets.size == 1)
                 boundaryTargets.first() else null,
+            zenMode = zenMode, zenRootId = zenRootId,
             modifier = Modifier.fillMaxSize())
         LaunchedEffect(vm.selectedId) { vm.clearHighlightIfUnrelated(vm.selectedId) }
         LaunchedEffect(centralButtonActive) {
@@ -212,6 +216,25 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         if (target != null) deleteTarget = target
                         else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
+                    IconButton(onClick = {
+                        if (zenMode) {
+                            zenMode = false
+                            zenRootId = null
+                            vm.requestFit()
+                        } else {
+                            val root = if (selectedIsCentral) selected else nodes.firstOrNull {
+                                !it.isSummaryTopic &&
+                                    (it.parentId == null || nodes.none { n -> n.id == it.parentId })
+                            }
+                            if (root != null) {
+                                zenRootId = root.id
+                                zenMode = true
+                                vm.selectedId = root.id
+                            } else Toast.makeText(context, "No central node found", Toast.LENGTH_SHORT).show()
+                        }
+                    }, colors = toggleIconColors(zenMode)) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = "Zen mode")
+                    }
                 IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
             }
         }
@@ -489,6 +512,7 @@ private val toolbarLegend = listOf(
     "Boundary" to "Open the boundary control panel with an Edit button",
     "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Delete" to "Delete only the selected node",
+    "Zen mode" to "Show only the central node and its children",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
     "Edit menu" to "Edit node, manage connectors, open Summary or Boundary control panel",
 )
@@ -507,6 +531,7 @@ private fun toolbarSymbol(name: String): ImageVector? = when (name) {
     "Create summary" -> Icons.Rounded.SelectAll
     "Boundary" -> Icons.Rounded.Flag
     "Delete" -> Icons.Rounded.DeleteOutline
+    "Zen mode" -> Icons.Rounded.Fullscreen
     "Connect" -> Icons.Rounded.Link
     "Edit menu" -> Icons.Rounded.Edit
     "Zoom in / Zoom out / Fit to screen" -> Icons.Rounded.ZoomIn
