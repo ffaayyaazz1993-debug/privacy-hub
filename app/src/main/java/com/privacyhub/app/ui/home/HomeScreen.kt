@@ -88,10 +88,7 @@ fun HomeScreen(onOpenProject: (Long) -> Unit, onGoMaps: () -> Unit, onGoFocus: (
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Recent mind maps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Row {
-                    TextButton(onClick = onGoTimers) { Text("Active timers") }
-                    TextButton(onClick = onGoMaps) { Text("See all") }
-                }
+                TextButton(onClick = onGoMaps) { Text("See all") }
             }
         }
         if (recent.isEmpty()) {

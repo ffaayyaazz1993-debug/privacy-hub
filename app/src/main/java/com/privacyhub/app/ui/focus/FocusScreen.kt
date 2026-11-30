@@ -207,7 +207,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                         TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
                         else -> Icons.Rounded.SkipNext
                     }) { onOpenProfile(p.id) }
-            }
+            },
+            onGoTimers = onGoTimers
         )
 
         val shownNode = node ?: pickedNode
@@ -278,6 +279,7 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 
 @Composable
 fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
+                       onStarted: () -> Unit = onBack,
                        onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
     val context = LocalContext.current
     val repo = repository()
@@ -379,7 +381,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 restSeconds = settings.shortBreakSeconds, rounds = 1))
                 .copy(label = name.trim())
             vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, cfg.workSeconds, cfg)
-            onBack()
+            onStarted()
         }, modifier = Modifier.fillMaxWidth()) { Text("Start ${mode.name}") }
         Spacer(Modifier.height(10.dp))
         Button(onClick = {
@@ -401,15 +403,18 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
 
 @Composable
 private fun FocusStartPage(title: String, subtitle: String?,
-                           entries: List<FocusStartEntry>) {
+                           entries: List<FocusStartEntry>, onGoTimers: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     var query by remember { mutableStateOf("") }
     val shown = entries.filter { it.title.contains(query.trim(), ignoreCase = true) }
     Card(Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(14.dp)) {
-            Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
-                color = ink.copy(alpha = 0.7f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
+                    color = ink.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
+                TextButton(onClick = onGoTimers) { Text("Active timers") }
+            }
             Spacer(Modifier.height(4.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 color = ink)
