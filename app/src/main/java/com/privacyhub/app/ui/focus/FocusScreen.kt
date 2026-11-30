@@ -112,7 +112,8 @@ import kotlin.math.sin
 
 @Composable
 fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
-                onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null) {
+                onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null,
+                onNewProfile: () -> Unit = onGoTimers) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val active by vm.active.collectAsStateWithLifecycle()
@@ -258,7 +259,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
         }
         }
         FloatingActionButton(
-            onClick = onGoTimers,
+            onClick = onNewProfile,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
@@ -276,6 +277,100 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
     Button(onClick = onClick, interactionSource = source,
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }) {
         Icon(icon, contentDescription = null); Spacer(Modifier.size(8.dp)); Text(label)
+    }
+}
+
+@Composable
+fun FocusProfileScreen(onBack: () -> Unit, onGoTimers: () -> Unit,
+                       onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
+    val context = LocalContext.current
+    val repo = repository()
+    val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var name by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf(TimerType.POMODORO) }
+    var showElapsed by remember { mutableStateOf(false) }
+    var maskOn by remember { mutableStateOf(MaskStore.isEnabled(context)) }
+    var whiteNoiseOn by remember { mutableStateOf(false) }
+    val hasOverlay = remember { Settings.canDrawOverlays(context) }
+    val noise = remember { WhiteNoisePlayer() }
+    DisposableEffect(Unit) { onDispose { noise.stop() } }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back") }
+            Spacer(Modifier.weight(1f))
+            Text("New focus profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onGoTimers, modifier = Modifier.weight(1f)) { Text("All timers") }
+            Button(onClick = onChooseNode, modifier = Modifier.weight(1f)) { Text("Choose a Node") }
+        }
+        if (pickedNode != null) {
+            Spacer(Modifier.height(6.dp))
+            Text("Node: ${pickedNode.title}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TimerType.entries.forEach { t ->
+                val active = mode == t
+                val shape = RoundedCornerShape(14.dp)
+                Box(Modifier.clip(shape)
+                        .background(if (active) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                      else MaterialTheme.colorScheme.outline, shape)
+                        .clickable { mode = t }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.labelSmall,
+                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(value = name, onValueChange = { name = it },
+            label = { Text("Profile name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(16.dp))
+        DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
+            plannedSeconds = settings.focusDurationSeconds.toLong(),
+            hasSession = false, label = if (showElapsed) "ELAPSED" else "25:00")
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            ModeControl(Icons.Rounded.Lock, "Strict Mode", maskOn, Modifier.weight(1f)) {
+                if (!maskOn && !hasOverlay) {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")))
+                } else {
+                    val next = !maskOn
+                    if (next) MaskService.start(context) else MaskService.stop(context)
+                    MaskStore.setEnabled(context, next); maskOn = next
+                }
+            }
+            ModeControl(Icons.Rounded.Timer, "Timer Mode", showElapsed, Modifier.weight(1f)) { showElapsed = !showElapsed }
+            ModeControl(Icons.Rounded.Fullscreen, "Full Screen", false, Modifier.weight(1f)) {}
+            ModeControl(Icons.Rounded.VolumeUp, "White Noise", whiteNoiseOn, Modifier.weight(1f)) {
+                whiteNoiseOn = !whiteNoiseOn
+                if (whiteNoiseOn) noise.start() else noise.stop()
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = {
+            vm.saveCustomTimer(
+                name.ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
+                mode,
+                TimerConfig(workSeconds = settings.focusDurationSeconds,
+                    restSeconds = settings.shortBreakSeconds, rounds = 1, label = name.trim()))
+            onBack()
+        }, modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
     }
 }
 

@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 import com.privacyhub.app.ui.analytics.AnalyticsScreen
 import com.privacyhub.app.ui.canvas.CanvasScreen
 import com.privacyhub.app.ui.focus.FocusScreen
+import com.privacyhub.app.ui.focus.FocusProfileScreen
 import com.privacyhub.app.ui.home.HomeScreen
 import com.privacyhub.app.ui.maps.MapsScreen
 import com.privacyhub.app.ui.planner.PlannerScreen
@@ -75,6 +76,7 @@ fun FocusMapApp() {
     val scope = rememberCoroutineScope()
     val nav = rememberNavController()
     var pickedNode by remember { mutableStateOf<NodeEntity?>(null) }
+    var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
     LaunchedEffect(Unit) { if (repo.sessions.getActive() != null) FocusSessionService.start(context) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // "Start focus" never starts a timer directly: it opens the node-first picker.
@@ -130,7 +132,21 @@ fun FocusMapApp() {
                 composable(Routes.FOCUS) { IosScreenEnter {
                     FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) },
                         onGoTimers = { nav.navigate(Routes.timers()) },
-                        onChooseNode = { nav.navigate(Routes.MAPS_PICK) },
+                        onChooseNode = {
+                            pickReturnRoute = Routes.FOCUS
+                            nav.navigate(Routes.MAPS_PICK)
+                        },
+                        pickedNode = pickedNode,
+                        onNewProfile = { nav.navigate(Routes.FOCUS_PROFILE) })
+                } }
+                composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
+                    FocusProfileScreen(
+                        onBack = { nav.popBackStack() },
+                        onGoTimers = { nav.navigate(Routes.timers()) },
+                        onChooseNode = {
+                            pickReturnRoute = Routes.FOCUS_PROFILE
+                            nav.navigate(Routes.MAPS_PICK)
+                        },
                         pickedNode = pickedNode)
                 } }
                 composable(Routes.PLANNER) { IosScreenEnter { PlannerScreen() } }
@@ -198,7 +214,7 @@ fun FocusMapApp() {
                     arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
                 ) { entry ->
                     val pid = entry.arguments?.getLong("projectId") ?: 0L
-                    CanvasScreen(projectId = pid, onBack = { nav.popBackStack(Routes.FOCUS, false) },
+                    CanvasScreen(projectId = pid,                        onBack = { nav.popBackStack(pickReturnRoute, false) },
                         onStartFocus = { node -> startFocus(node) },
                         onRecall = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onReviewNode = { node -> nav.navigate(Routes.reviewNode(node.id)) },
@@ -208,7 +224,7 @@ fun FocusMapApp() {
                         zenPick = true,
                         onPickZenNode = { node ->
                             pickedNode = node
-                            nav.popBackStack(Routes.FOCUS, false)
+                            nav.popBackStack(pickReturnRoute, false)
                         })
                 }
             }
