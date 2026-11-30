@@ -193,9 +193,12 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
         }
 
         FocusStartPage(
-            title = (node ?: pickedNode)?.title ?: "Choose a node",
+            title = (node ?: pickedNode)?.title ?: "Focus Dashboard",
             subtitle = project?.title,
-            entries = customTimers.map { p ->
+            entries = listOf(
+                FocusStartEntry("Choose a Node", Icons.Rounded.KeyboardArrowDown, onChooseNode),
+                FocusStartEntry("All timers", Icons.Rounded.Timer, onGoTimers)
+            ) + customTimers.map { p ->
                 FocusStartEntry(
                     title = p.name,
                     icon = when (p.timerType) {
@@ -210,12 +213,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                         }.getOrDefault(25).coerceIn(1, 240)
                     }
             },
-            onChoose = onChooseNode,
             onNewMode = onGoTimers)
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onGoTimers) { Text("All timers") }
-        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TimerType.entries.forEach { t ->
@@ -259,11 +258,14 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        TaskCard(node = if (s == null || isFocus) (node ?: pickedNode) else null, projectTitle = project?.title, session = s,
-            onToggleDone = { n -> vm.toggleNodeDone(n) },
-            onDismiss = { if (s != null) vm.stop() else onGoMaps() },
-            onPick = onChooseNode)
+        val shownNode = node ?: pickedNode
+        if (s != null || shownNode != null) {
+            Spacer(Modifier.height(16.dp))
+            TaskCard(node = if (s == null || isFocus) shownNode else null, projectTitle = project?.title, session = s,
+                onToggleDone = { n -> vm.toggleNodeDone(n) },
+                onDismiss = { if (s != null) vm.stop() else onGoMaps() },
+                onPick = onChooseNode)
+        }
 
         if (detoxSummary.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -375,7 +377,7 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
 
 @Composable
 private fun FocusStartPage(title: String, subtitle: String?,
-                           entries: List<FocusStartEntry>, onChoose: () -> Unit,
+                           entries: List<FocusStartEntry>,
                            onNewMode: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     var query by remember { mutableStateOf("") }
@@ -388,8 +390,7 @@ private fun FocusStartPage(title: String, subtitle: String?,
                     color = ink.copy(alpha = 0.7f))
                 Spacer(Modifier.height(4.dp))
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    color = ink,
-                    modifier = Modifier.clickable { if (title == "Choose a node") onChoose() })
+                    color = ink)
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                     color = ink.copy(alpha = 0.75f))
                 Spacer(Modifier.height(10.dp))
