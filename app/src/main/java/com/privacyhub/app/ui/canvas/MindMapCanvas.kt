@@ -704,16 +704,12 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     }
 }
 
-/** Separate Zen pop-up: only the central topic and its direct children, drawn as a mini map. */
+/** Separate Zen pop-up: central topic as a heading, direct children as bullet points. */
 @Composable
 fun ZenWindow(root: NodeEntity, children: List<NodeEntity>, onDismiss: () -> Unit) {
-    val measurer = rememberTextMeasurer()
     val rootFill = MaterialTheme.colorScheme.primaryContainer
     val rootInk = MaterialTheme.colorScheme.onPrimaryContainer
-    val nodeFill = MaterialTheme.colorScheme.surfaceVariant
     val nodeInk = MaterialTheme.colorScheme.onSurface
-    val borderInk = MaterialTheme.colorScheme.outline
-    val edgeInk = MaterialTheme.colorScheme.outlineVariant
     Dialog(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -733,51 +729,29 @@ fun ZenWindow(root: NodeEntity, children: List<NodeEntity>, onDismiss: () -> Uni
                 Text("${children.size} child node(s)", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
-                Canvas(Modifier.fillMaxWidth().height(300.dp)) {
-                    val all = listOf(root) + children
-                    val b = MindMapLayout.bounds(all) ?: return@Canvas
-                    val pad = 40f
-                    val sx = (size.width - 32f) / (b.width + pad)
-                    val sy = (size.height - 32f) / (b.height + pad)
-                    val zoom = minOf(sx, sy).coerceIn(0.2f, 1.2f)
-                    val center = Offset(b.left + b.width / 2f, b.top + b.height / 2f)
-                    val origin = Offset(size.width / 2f, size.height / 2f) - center * zoom
-                    fun rect(n: NodeEntity): Rect {
-                        val r = MindMapLayout.nodeRect(n)
-                        return Rect(r.left * zoom + origin.x, r.top * zoom + origin.y,
-                            r.right * zoom + origin.x, r.bottom * zoom + origin.y)
-                    }
-                    val rr = rect(root)
-                    children.forEach { c ->
-                        val cr = rect(c)
-                        val rightward = cr.center.x >= rr.center.x
-                        val start = if (rightward) rr.right else rr.left
-                        val end = if (rightward) cr.left else cr.right
-                        val mid = (start + end) / 2f
-                        val path = Path().apply {
-                            moveTo(start, rr.center.y)
-                            cubicTo(mid, rr.center.y, mid, cr.center.y, end, cr.center.y)
+                Surface(color = rootFill, shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(MindMapLayout.nodeLabel(root),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = rootInk, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(14.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                if (children.isEmpty()) {
+                    Text("No child nodes", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Column(Modifier.fillMaxWidth()) {
+                        children.forEach { child ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.Top) {
+                                Text("•", style = MaterialTheme.typography.bodyLarge,
+                                    color = rootInk, modifier = Modifier.padding(end = 8.dp))
+                                Text(MindMapLayout.nodeLabel(child),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = nodeInk, modifier = Modifier.weight(1f))
+                            }
                         }
-                        drawPath(path, edgeInk, style = Stroke(width = 2f))
-                    }
-                    all.forEach { n ->
-                        val r = rect(n)
-                        val isRoot = n.id == root.id
-                        val corner = CornerRadius(10f)
-                        drawRoundRect(color = if (isRoot) rootFill else nodeFill,
-                            topLeft = r.topLeft, size = r.size, cornerRadius = corner)
-                        drawRoundRect(color = if (isRoot) rootInk else borderInk,
-                            topLeft = r.topLeft, size = r.size, cornerRadius = corner,
-                            style = Stroke(width = if (isRoot) 2.5f else 1.5f))
-                        val style = TextStyle(color = if (isRoot) rootInk else nodeInk,
-                            fontSize = 12.sp,
-                            fontWeight = if (isRoot) FontWeight.Bold else FontWeight.Normal)
-                        val text = measurer.measure(AnnotatedString(MindMapLayout.nodeLabel(n)),
-                            style = style,
-                            constraints = Constraints(maxWidth = (r.width - 12f).toInt().coerceAtLeast(1)),
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        drawText(text, topLeft = Offset(r.center.x - text.size.width / 2f,
-                            r.center.y - text.size.height / 2f))
                     }
                 }
             }
