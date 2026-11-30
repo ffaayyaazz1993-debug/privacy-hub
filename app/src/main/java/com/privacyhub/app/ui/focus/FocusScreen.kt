@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -200,7 +202,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                         else -> Icons.Rounded.SkipNext
                     }) { mode = t }
             },
-            onChoose = onChooseNode)
+            onChoose = onChooseNode,
+            onNewMode = onGoTimers)
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onGoTimers) { Text("All timers") }
@@ -364,12 +367,15 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
 
 @Composable
 private fun FocusStartPage(title: String, subtitle: String?,
-                           entries: List<FocusStartEntry>, onChoose: () -> Unit) {
+                           entries: List<FocusStartEntry>, onChoose: () -> Unit,
+                           onNewMode: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    var query by remember { mutableStateOf("") }
+    val shown = entries.filter { it.title.contains(query.trim(), ignoreCase = true) }
     Card(Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(14.dp)) {
-            Text("FOCUS START", style = MaterialTheme.typography.labelSmall,
+            Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
                 color = ink.copy(alpha = 0.7f))
             Spacer(Modifier.height(4.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
@@ -378,24 +384,33 @@ private fun FocusStartPage(title: String, subtitle: String?,
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = ink.copy(alpha = 0.75f))
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                entries.forEach { e ->
-                    Box(Modifier.clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { e.onClick() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            OutlinedTextField(value = query, onValueChange = { query = it },
+                label = { Text("Search focus modes") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            if (shown.isEmpty()) {
+                Text("No mode found", style = MaterialTheme.typography.bodySmall, color = ink)
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    shown.forEach { e ->
+                        Row(Modifier.fillMaxWidth().clickable { e.onClick() }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             Icon(e.icon, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.height(4.dp))
-                            Text(e.title, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface)
+                            Spacer(Modifier.width(8.dp))
+                            Text(e.title, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onNewMode, modifier = Modifier.fillMaxWidth()) {
+                Text("New focus mode")
             }
         }
     }
