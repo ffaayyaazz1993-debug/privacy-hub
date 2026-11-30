@@ -320,18 +320,18 @@ fun FocusProfileScreen(onBack: () -> Unit,
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TimerType.entries.forEach { t ->
                 val active = mode == t
-                val shape = RoundedCornerShape(14.dp)
+                val shape = RoundedCornerShape(10.dp)
                 Box(Modifier.clip(shape)
                         .background(if (active) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, if (active) MaterialTheme.colorScheme.primary
                                       else MaterialTheme.colorScheme.outline, shape)
                         .clickable { mode = t }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(t.name, style = MaterialTheme.typography.labelSmall,
+                        .padding(horizontal = 6.dp, vertical = 4.dp)) {
+                    Text(t.name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
