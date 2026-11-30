@@ -9,12 +9,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -185,10 +189,23 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onGoTimers) { Text("All timers") }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TimerType.entries.forEach { t ->
-                FilterChip(selected = mode == t, onClick = { if (s == null) mode = t },
-                    label = { Text(t.name) })
+                val active = mode == t
+                val shape = RoundedCornerShape(14.dp)
+                val bg = if (active) MaterialTheme.colorScheme.primaryContainer
+                         else MaterialTheme.colorScheme.surfaceVariant
+                val ink = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                          else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(Modifier.clip(shape).background(bg)
+                    .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                  else MaterialTheme.colorScheme.outline, shape)
+                    .clickable(enabled = s == null) { mode = t }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(t.name, style = MaterialTheme.typography.labelSmall, color = ink)
+                }
             }
         }
 
