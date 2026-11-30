@@ -232,6 +232,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
             }
         }
 
+        Spacer(Modifier.height(16.dp))
         TaskCard(node = if (isFocus) node else null, projectTitle = project?.title, session = s,
             onToggleDone = { n -> vm.toggleNodeDone(n) },
             onDismiss = { if (s != null) vm.stop() else onGoMaps() },
