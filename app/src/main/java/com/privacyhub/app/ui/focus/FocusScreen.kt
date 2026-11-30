@@ -188,6 +188,20 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         }
 
+        FocusStartPage(
+            title = (node ?: pickedNode)?.title ?: "Choose a node",
+            subtitle = project?.title,
+            entries = TimerType.entries.map { t ->
+                FocusStartEntry(
+                    title = t.name.lowercase().replaceFirstChar { it.uppercase() },
+                    icon = when (t) {
+                        TimerType.POMODORO -> Icons.Rounded.Timer
+                        TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
+                        else -> Icons.Rounded.SkipNext
+                    }) { mode = t }
+            },
+            onChoose = onChooseNode)
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onGoTimers) { Text("All timers") }
         }
@@ -343,6 +357,47 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
     Button(onClick = onClick, interactionSource = source,
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }) {
         Icon(icon, contentDescription = null); Spacer(Modifier.size(8.dp)); Text(label)
+    }
+}
+
+private data class FocusStartEntry(val title: String, val icon: ImageVector, val onClick: () -> Unit)
+
+@Composable
+private fun FocusStartPage(title: String, subtitle: String?,
+                           entries: List<FocusStartEntry>, onChoose: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    Card(Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.padding(14.dp)) {
+            Text("FOCUS START", style = MaterialTheme.typography.labelSmall,
+                color = ink.copy(alpha = 0.7f))
+            Spacer(Modifier.height(4.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = ink,
+                modifier = Modifier.clickable { if (title == "Choose a node") onChoose() })
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = ink.copy(alpha = 0.75f))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                entries.forEach { e ->
+                    Box(Modifier.clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable { e.onClick() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(e.icon, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.height(4.dp))
+                            Text(e.title, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
