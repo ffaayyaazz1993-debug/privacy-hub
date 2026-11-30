@@ -183,9 +183,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                     }, colors = toggleIconColors(childButtonActive)) {
                         Icon(Icons.Rounded.Add, contentDescription = "Add branch")
                     }
-                    IconButton(onClick = { vm.toggleMultiSelectMode() },
-                        colors = toggleIconColors(vm.multiSelectMode)) {
-                        Icon(Icons.Rounded.DoneAll, contentDescription = "Select nodes")
+                    IconButton(onClick = {
+                        vm.startConnect(actionNode?.id)
+                        Toast.makeText(context, "Tap another node to connect", Toast.LENGTH_SHORT).show()
+                    }, colors = toggleIconColors(vm.connectMode)) {
+                        Icon(Icons.Rounded.Link, contentDescription = "Connect")
                     }
                     IconButton(onClick = { vm.toggleSummaryMode() },
                         colors = toggleIconColors(vm.summaryMode)) {
@@ -201,17 +203,15 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                             boundaryEdit = false
                         }
                     }) { Icon(Icons.Rounded.Flag, contentDescription = "Boundary") }
+                    IconButton(onClick = { vm.toggleMultiSelectMode() },
+                        colors = toggleIconColors(vm.multiSelectMode)) {
+                        Icon(Icons.Rounded.DoneAll, contentDescription = "Select nodes")
+                    }
                     IconButton(onClick = {
                         val target = selected
                         if (target != null) deleteTarget = target
                         else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
-                IconButton(onClick = {
-                    vm.startConnect(actionNode?.id)
-                    Toast.makeText(context, "Tap another node to connect", Toast.LENGTH_SHORT).show()
-                }, colors = toggleIconColors(vm.connectMode)) {
-                    Icon(Icons.Rounded.Link, contentDescription = "Connect")
-                }
                 IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
             }
         }
@@ -484,11 +484,11 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
 private val toolbarLegend = listOf(
     "Central hub" to "With the central node selected, add a child under it",
     "Add branch (+)" to "Add a child under the selected topic, or under the central node when nothing is selected",
-    "Select nodes" to "Tap topics to select many; Clear or Done to finish",
+    "Connect" to "Create a relationship connector between two nodes",
     "Create summary" to "Group selected sibling topics with a summary bracket",
     "Boundary" to "Open the boundary control panel with an Edit button",
+    "Select nodes" to "Tap topics to select many; Clear or Done to finish",
     "Delete" to "Delete only the selected node",
-    "Connect" to "Create a relationship connector between two nodes",
     "Zoom in / Zoom out / Fit to screen" to "Map zoom controls (bottom-right dock)",
     "Edit menu" to "Edit node, manage connectors, open Summary or Boundary control panel",
 )
