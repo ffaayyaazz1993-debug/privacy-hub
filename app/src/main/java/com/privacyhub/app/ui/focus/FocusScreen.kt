@@ -212,49 +212,6 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             },
             onNewMode = onGoTimers)
 
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TimerType.entries.forEach { t ->
-                val active = mode == t
-                val shape = RoundedCornerShape(14.dp)
-                val bg = if (active) MaterialTheme.colorScheme.primaryContainer
-                         else MaterialTheme.colorScheme.surfaceVariant
-                val ink = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                          else MaterialTheme.colorScheme.onSurfaceVariant
-                Box(Modifier.clip(shape).background(bg)
-                    .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                                  else MaterialTheme.colorScheme.outline, shape)
-                    .clickable(enabled = s == null) { mode = t }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center) {
-                    Text(t.name, style = MaterialTheme.typography.labelSmall, color = ink)
-                }
-            }
-        }
-
-        if (s == null && mode != TimerType.POMODORO && mode != TimerType.STOPWATCH) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = customMinutes.toString(),
-                onValueChange = { customMinutes = it.toIntOrNull()?.coerceIn(1, 240) ?: 1 },
-                label = { Text("Minutes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            if (mode == TimerType.COUNTDOWN) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    listOf(1, 5, 10, 15, 25, 30, 45, 60, 90).forEach { m ->
-                        FilterChip(selected = customMinutes == m, onClick = { customMinutes = m },
-                            label = { Text("${m}m") })
-                    }
-                }
-            }
-        }
-        if (s == null && (mode == TimerType.CUSTOM || mode == TimerType.INTERVAL)) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = customName, onValueChange = { customName = it },
-                label = { Text("Configuration name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = { vm.saveCustomTimer(customName.ifBlank { mode.name }, mode, selectedConfig) }) {
-                Text("Save configuration")
-            }
-        }
-
         val shownNode = node ?: pickedNode
         if (s != null || shownNode != null) {
             Spacer(Modifier.height(16.dp))
@@ -276,40 +233,6 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         }
 
-        if (intervalInfo.isNotBlank()) {
-            Text(intervalInfo, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(8.dp))
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        when {
-            s == null -> IosActionButton("Start ${mode.name}", Icons.Rounded.PlayArrow) {
-                (pickedNode ?: suggested)?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onChooseNode()
-            }
-            s.status == SessionStatus.RUNNING -> IosActionButton("Pause", Icons.Rounded.Pause) { vm.pause() }
-            s.status == SessionStatus.PAUSED -> IosActionButton("Resume", Icons.Rounded.PlayArrow) { vm.resume() }
-            else -> IosActionButton("Start ${mode.name}", Icons.Rounded.PlayArrow) {
-                (pickedNode ?: suggested)?.let { n -> vm.startTimer(mode, n.projectId, n.id, plannedForMode, selectedConfig) } ?: onChooseNode()
-            }
-        }
-
-        if (s == null && customTimers.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Saved configurations", style = MaterialTheme.typography.titleSmall)
-                    customTimers.forEach { t ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(t.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { vm.duplicateCustomTimer(t.id) }) { Text("Copy") }
-                            TextButton(onClick = { vm.deleteCustomTimer(t.id) }) { Text("Delete") }
-                        }
-                    }
-                }
-            }
-        }
-
         if (s != null) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -321,24 +244,6 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ModeControl(Icons.Rounded.Lock, "Strict Mode", maskOn, Modifier.weight(1f)) {
-                if (!maskOn && !hasOverlay) {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-                } else {
-                    val next = !maskOn
-                    if (next) MaskService.start(context) else MaskService.stop(context)
-                    MaskStore.setEnabled(context, next); maskOn = next
-                }
-            }
-            ModeControl(Icons.Rounded.Timer, "Timer Mode", showElapsed, Modifier.weight(1f)) { showElapsed = !showElapsed }
-            ModeControl(Icons.Rounded.Fullscreen, "Full Screen", fullScreen, Modifier.weight(1f)) { fullScreen = !fullScreen }
-            ModeControl(Icons.Rounded.VolumeUp, "White Noise", whiteNoiseOn, Modifier.weight(1f)) {
-                whiteNoiseOn = !whiteNoiseOn
-                if (whiteNoiseOn) noise.start() else noise.stop()
-            }
-        }
 
         val l = latest
         if (l != null && l.id != vm.reviewDismissedId && System.currentTimeMillis() - (l.endTimestamp ?: 0L) < 600_000L) {
