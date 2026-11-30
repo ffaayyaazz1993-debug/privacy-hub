@@ -130,12 +130,18 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     fun duplicateCustomTimer(id: Long) { viewModelScope.launch { repo.duplicateCustomTimer(id) } }
     fun deleteCustomTimer(id: Long) { viewModelScope.launch { repo.deleteCustomTimer(id) } }
 
-    fun saveCustomTimer(name: String, type: TimerType, config: TimerConfig) {
+    fun saveCustomTimer(name: String, type: TimerType, config: TimerConfig, id: Long = 0L) {
         if (name.isBlank()) return
         viewModelScope.launch {
             repo.saveCustomTimer(com.privacyhub.app.data.db.CustomTimerEntity(
-                name = name.trim(), timerType = type, configJson = gson.toJson(config)))
+                id = id, name = name.trim(), timerType = type, configJson = gson.toJson(config)))
         }
+    }
+
+    suspend fun loadCustomTimer(id: Long): Pair<com.privacyhub.app.data.db.CustomTimerEntity, TimerConfig>? {
+        val t = repo.customTimer(id) ?: return null
+        val cfg = runCatching { gson.fromJson(t.configJson, TimerConfig::class.java) }.getOrDefault(TimerConfig())
+        return t to cfg
     }
 
     fun addLap() {

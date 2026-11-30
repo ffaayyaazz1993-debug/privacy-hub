@@ -7,6 +7,8 @@ object Routes {
     const val MAPS_MOVE = "maps_move"
     const val FOCUS = "focus"
     const val FOCUS_PROFILE = "focus_profile"
+    const val FOCUS_PROFILE_EDIT = "focus_profile_edit/{profileId}"
+    fun focusProfileEdit(id: Long) = "focus_profile_edit/$id"
     const val ANALYTICS = "analytics"
     const val TIMERS = "timers?nodeId={nodeId}"
     const val TIMER_SELECT = "timerselect/{nodeId}"

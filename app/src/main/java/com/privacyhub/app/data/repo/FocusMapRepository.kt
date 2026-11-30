@@ -276,6 +276,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     fun observeProjectTemplate(projectId: Long) = projectTemplates.observe(projectId)
 
     fun observeCustomTimers() = customTimers.observeAll()
+    suspend fun customTimer(id: Long) = customTimers.get(id)
     suspend fun saveCustomTimer(t: com.privacyhub.app.data.db.CustomTimerEntity): Long =
         if (t.id == 0L) customTimers.insert(t.copy(updatedAt = System.currentTimeMillis()))
         else { customTimers.update(t.copy(updatedAt = System.currentTimeMillis())); t.id }

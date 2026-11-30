@@ -114,7 +114,8 @@ import kotlin.math.sin
 @Composable
 fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                 onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null,
-                onNewProfile: () -> Unit = onGoTimers) {
+                onNewProfile: () -> Unit = onGoTimers,
+                onOpenProfile: (Long) -> Unit = {}) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val active by vm.active.collectAsStateWithLifecycle()
@@ -205,13 +206,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                         TimerType.POMODORO -> Icons.Rounded.Timer
                         TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
                         else -> Icons.Rounded.SkipNext
-                    }) {
-                        mode = p.timerType
-                        customName = p.name
-                        customMinutes = runCatching {
-                            org.json.JSONObject(p.configJson).optInt("workSeconds", 1500) / 60
-                        }.getOrDefault(25).coerceIn(1, 240)
-                    }
+                    }) { onOpenProfile(p.id) }
             }
         )
 
@@ -282,7 +277,7 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 }
 
 @Composable
-fun FocusProfileScreen(onBack: () -> Unit,
+fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                        onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
     val context = LocalContext.current
     val repo = repository()
@@ -296,6 +291,16 @@ fun FocusProfileScreen(onBack: () -> Unit,
     val hasOverlay = remember { Settings.canDrawOverlays(context) }
     val noise = remember { WhiteNoisePlayer() }
     DisposableEffect(Unit) { onDispose { noise.stop() } }
+    var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
+    LaunchedEffect(profileId) {
+        if (profileId != 0L) {
+            vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
+                name = t.name
+                mode = t.timerType
+                loadedConfig = cfg
+            }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -304,7 +309,8 @@ fun FocusProfileScreen(onBack: () -> Unit,
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back") }
             Spacer(Modifier.weight(1f))
-            Text("New focus profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
         IconButton(onClick = onChooseNode) {
@@ -343,7 +349,7 @@ fun FocusProfileScreen(onBack: () -> Unit,
             modifier = Modifier.fillMaxWidth().height(64.dp))
         Spacer(Modifier.height(16.dp))
         DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
-            plannedSeconds = settings.focusDurationSeconds.toLong(),
+            plannedSeconds = (loadedConfig?.workSeconds ?: settings.focusDurationSeconds).toLong(),
             hasSession = false, label = if (showElapsed) "ELAPSED" else "25:00")
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -366,11 +372,15 @@ fun FocusProfileScreen(onBack: () -> Unit,
         }
         Spacer(Modifier.height(16.dp))
         Button(onClick = {
+            val cfg = (loadedConfig ?: TimerConfig(
+                workSeconds = settings.focusDurationSeconds,
+                restSeconds = settings.shortBreakSeconds, rounds = 1))
+                .copy(label = name.trim())
             vm.saveCustomTimer(
                 name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
                 mode,
-                TimerConfig(workSeconds = settings.focusDurationSeconds,
-                    restSeconds = settings.shortBreakSeconds, rounds = 1, label = name.trim()))
+                cfg,
+                id = profileId)
             onBack()
         }, modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
     }

@@ -138,7 +138,8 @@ fun FocusMapApp() {
                             nav.navigate(Routes.MAPS_PICK)
                         },
                         pickedNode = pickedNode,
-                        onNewProfile = { nav.navigate(Routes.FOCUS_PROFILE) })
+                        onNewProfile = { nav.navigate(Routes.FOCUS_PROFILE) },
+                        onOpenProfile = { id -> nav.navigate(Routes.focusProfileEdit(id)) })
                 } }
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
                     FocusProfileScreen(
@@ -149,6 +150,22 @@ fun FocusMapApp() {
                         },
                         pickedNode = pickedNode)
                 } }
+                composable(
+                    route = Routes.FOCUS_PROFILE_EDIT,
+                    arguments = listOf(navArgument("profileId") { type = NavType.LongType })
+                ) { entry ->
+                    val id = entry.arguments?.getLong("profileId") ?: 0L
+                    IosScreenEnter {
+                        FocusProfileScreen(
+                            profileId = id,
+                            onBack = { nav.popBackStack() },
+                            onChooseNode = {
+                                pickReturnRoute = Routes.focusProfileEdit(id)
+                                nav.navigate(Routes.MAPS_MOVE)
+                            },
+                            pickedNode = pickedNode)
+                    }
+                }
                 composable(Routes.PLANNER) { IosScreenEnter { PlannerScreen() } }
                 composable(Routes.DETOX) { IosScreenEnter { DetoxScreen() } }
                 composable(Routes.SEARCH) { SearchScreen(
