@@ -219,10 +219,14 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         if (zenWindowOpen) {
                             zenWindowOpen = false
                         } else {
-                            val root = if (selectedIsCentral) selected else nodes.firstOrNull {
-                                !it.isSummaryTopic &&
-                                    (it.parentId == null || nodes.none { n -> n.id == it.parentId })
+                            val isRoot = { n: NodeEntity ->
+                                !n.isSummaryTopic &&
+                                    (n.parentId == null || nodes.none { it.id == n.parentId })
                             }
+                            val root = if (selectedIsCentral) selected else
+                                nodes.filter(isRoot).maxByOrNull { r ->
+                                    nodes.count { !it.isSummaryTopic && it.parentId == r.id }
+                                }
                             if (root != null) {
                                 zenRootId = root.id
                                 zenWindowOpen = true
@@ -498,7 +502,19 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     if (zenWindowOpen) {
         val root = zenRootId?.let { id -> nodes.find { it.id == id } }
         if (root != null) {
-            ZenWindow(root = root, children = nodes.filter { it.parentId == root.id },
+            val items = remember(zenRootId, nodes) {
+                val result = mutableListOf<Pair<NodeEntity, Int>>()
+                fun walk(parentId: Long?, depth: Int) {
+                    nodes.filter { !it.isSummaryTopic && it.parentId == parentId && it.id != root.id }
+                        .forEach { child ->
+                            result += child to depth
+                            walk(child.id, depth + 1)
+                        }
+                }
+                walk(root.id, 0)
+                result
+            }
+            ZenWindow(root = root, items = items,
                 onDismiss = { zenWindowOpen = false })
         } else zenWindowOpen = false
     }

@@ -704,9 +704,9 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
     }
 }
 
-/** Separate Zen pop-up: central topic as a heading, direct children as bullet points. */
+/** Separate Zen pop-up: central topic as a heading, all descendants as an indented bullet list. */
 @Composable
-fun ZenWindow(root: NodeEntity, children: List<NodeEntity>, onDismiss: () -> Unit) {
+fun ZenWindow(root: NodeEntity, items: List<Pair<NodeEntity, Int>>, onDismiss: () -> Unit) {
     val rootFill = MaterialTheme.colorScheme.primaryContainer
     val rootInk = MaterialTheme.colorScheme.onPrimaryContainer
     val nodeInk = MaterialTheme.colorScheme.onSurface
@@ -726,7 +726,7 @@ fun ZenWindow(root: NodeEntity, children: List<NodeEntity>, onDismiss: () -> Uni
                         Icon(Icons.Rounded.Close, contentDescription = "Close Zen mode")
                     }
                 }
-                Text("${children.size} child node(s)", style = MaterialTheme.typography.bodySmall,
+                Text("${items.size} child node(s)", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 Surface(color = rootFill, shape = RoundedCornerShape(12.dp),
@@ -737,13 +737,15 @@ fun ZenWindow(root: NodeEntity, children: List<NodeEntity>, onDismiss: () -> Uni
                         modifier = Modifier.padding(14.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                if (children.isEmpty()) {
+                if (items.isEmpty()) {
                     Text("No child nodes", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Column(Modifier.fillMaxWidth()) {
-                        children.forEach { child ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        items.forEach { (child, depth) ->
+                            Row(Modifier.fillMaxWidth()
+                                    .padding(start = (depth * 16).dp)
+                                    .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.Top) {
                                 Text("•", style = MaterialTheme.typography.bodyLarge,
                                     color = rootInk, modifier = Modifier.padding(end = 8.dp))
