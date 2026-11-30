@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -303,7 +304,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
 
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ModeControl(Icons.Rounded.Lock, "Strict Mode", maskOn) {
+            ModeControl(Icons.Rounded.Lock, "Strict Mode", maskOn, Modifier.weight(1f)) {
                 if (!maskOn && !hasOverlay) {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                 } else {
@@ -312,9 +313,9 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {}) {
                     MaskStore.setEnabled(context, next); maskOn = next
                 }
             }
-            ModeControl(Icons.Rounded.Timer, "Timer Mode", showElapsed) { showElapsed = !showElapsed }
-            ModeControl(Icons.Rounded.Fullscreen, "Full Screen", fullScreen) { fullScreen = !fullScreen }
-            ModeControl(Icons.Rounded.VolumeUp, "White Noise", whiteNoiseOn) {
+            ModeControl(Icons.Rounded.Timer, "Timer Mode", showElapsed, Modifier.weight(1f)) { showElapsed = !showElapsed }
+            ModeControl(Icons.Rounded.Fullscreen, "Full Screen", fullScreen, Modifier.weight(1f)) { fullScreen = !fullScreen }
+            ModeControl(Icons.Rounded.VolumeUp, "White Noise", whiteNoiseOn, Modifier.weight(1f)) {
                 whiteNoiseOn = !whiteNoiseOn
                 if (whiteNoiseOn) noise.start() else noise.stop()
             }
@@ -345,16 +346,19 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 }
 
 @Composable
-private fun ModeControl(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+private fun ModeControl(icon: ImageVector, label: String, active: Boolean,
+                        modifier: Modifier = Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, IosMotion.pressSpring, label = "modePress")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(4.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.padding(horizontal = 2.dp)) {
         IconButton(onClick = onClick, interactionSource = source,
             modifier = Modifier.size(44.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
             Icon(icon, contentDescription = label, tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(label, style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center, maxLines = 1,
             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
