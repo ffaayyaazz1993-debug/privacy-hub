@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +50,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Lock
@@ -307,10 +307,9 @@ fun FocusProfileScreen(onBack: () -> Unit,
             Text("New focus profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Button(onClick = onChooseNode,
-            modifier = Modifier.fillMaxWidth().height(40.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            Text("Choose a Node", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        IconButton(onClick = onChooseNode) {
+            Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
+                tint = MaterialTheme.colorScheme.primary)
         }
         if (pickedNode != null) {
             Spacer(Modifier.height(6.dp))
