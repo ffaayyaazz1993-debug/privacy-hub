@@ -282,7 +282,7 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 }
 
 @Composable
-fun FocusProfileScreen(onBack: () -> Unit, onGoTimers: () -> Unit,
+fun FocusProfileScreen(onBack: () -> Unit,
                        onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
     val context = LocalContext.current
     val repo = repository()
@@ -307,17 +307,10 @@ fun FocusProfileScreen(onBack: () -> Unit, onGoTimers: () -> Unit,
             Text("New focus profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onGoTimers,
-                modifier = Modifier.weight(1f).height(40.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                Text("All Timer", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-            Button(onClick = onChooseNode,
-                modifier = Modifier.weight(1f).height(40.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                Text("Choose a Node", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
+        Button(onClick = onChooseNode,
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+            Text("Choose a Node", style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
         if (pickedNode != null) {
             Spacer(Modifier.height(6.dp))

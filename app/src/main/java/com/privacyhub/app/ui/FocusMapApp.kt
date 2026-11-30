@@ -142,7 +142,6 @@ fun FocusMapApp() {
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
                     FocusProfileScreen(
                         onBack = { nav.popBackStack() },
-                        onGoTimers = { nav.navigate(Routes.timers()) },
                         onChooseNode = {
                             pickReturnRoute = Routes.FOCUS_PROFILE
                             nav.navigate(Routes.MAPS_PICK)
