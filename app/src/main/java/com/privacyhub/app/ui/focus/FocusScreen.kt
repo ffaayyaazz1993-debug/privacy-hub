@@ -283,6 +283,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(TimerType.POMODORO) }
     var showElapsed by remember { mutableStateOf(false) }
@@ -371,6 +372,16 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             }
         }
         Spacer(Modifier.height(16.dp))
+        Button(onClick = {
+            val node = pickedNode ?: suggested
+            val cfg = (loadedConfig ?: TimerConfig(
+                workSeconds = settings.focusDurationSeconds,
+                restSeconds = settings.shortBreakSeconds, rounds = 1))
+                .copy(label = name.trim())
+            vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, cfg.workSeconds, cfg)
+            onBack()
+        }, modifier = Modifier.fillMaxWidth()) { Text("Start ${mode.name}") }
+        Spacer(Modifier.height(10.dp))
         Button(onClick = {
             val cfg = (loadedConfig ?: TimerConfig(
                 workSeconds = settings.focusDurationSeconds,
