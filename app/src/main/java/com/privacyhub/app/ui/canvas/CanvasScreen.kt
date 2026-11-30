@@ -115,7 +115,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     var showNodeExtras by remember { mutableStateOf(false) }
     var showToolbarHelp by remember { mutableStateOf(false) }
     var editMenuExpanded by remember { mutableStateOf(false) }
-    var zenMode by remember { mutableStateOf(false) }
+    var zenWindowOpen by remember { mutableStateOf(false) }
     var zenRootId by remember { mutableStateOf<Long?>(null) }
     var centralButtonActive by remember { mutableStateOf(false) }
     var childButtonActive by remember { mutableStateOf(false) }
@@ -138,7 +138,6 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
             onSummaryDoubleTap = { summaryTextFor = it },
             boundaryResizeTarget = if (boundaryPanelOpen && boundaryTargets.size == 1)
                 boundaryTargets.first() else null,
-            zenMode = zenMode, zenRootId = zenRootId,
             modifier = Modifier.fillMaxSize())
         LaunchedEffect(vm.selectedId) { vm.clearHighlightIfUnrelated(vm.selectedId) }
         LaunchedEffect(centralButtonActive) {
@@ -217,10 +216,8 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                         else Toast.makeText(context, "Select a node first", Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete") }
                     IconButton(onClick = {
-                        if (zenMode) {
-                            zenMode = false
-                            zenRootId = null
-                            vm.requestFit()
+                        if (zenWindowOpen) {
+                            zenWindowOpen = false
                         } else {
                             val root = if (selectedIsCentral) selected else nodes.firstOrNull {
                                 !it.isSummaryTopic &&
@@ -228,11 +225,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                             }
                             if (root != null) {
                                 zenRootId = root.id
-                                zenMode = true
-                                vm.selectedId = root.id
+                                zenWindowOpen = true
                             } else Toast.makeText(context, "No central node found", Toast.LENGTH_SHORT).show()
                         }
-                    }, colors = toggleIconColors(zenMode)) {
+                    }, colors = toggleIconColors(zenWindowOpen)) {
                         Icon(Icons.Rounded.Fullscreen, contentDescription = "Zen mode")
                     }
                 IconButton(onClick = { showToolbarHelp = true }) { Icon(Icons.Rounded.Info, contentDescription = "Icon guide") }
@@ -498,6 +494,13 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                 boundaryEdit = false
                 boundaryPanelOpen = true
             })
+    }
+    if (zenWindowOpen) {
+        val root = zenRootId?.let { id -> nodes.find { it.id == id } }
+        if (root != null) {
+            ZenWindow(root = root, children = nodes.filter { it.parentId == root.id },
+                onDismiss = { zenWindowOpen = false })
+        } else zenWindowOpen = false
     }
     if (showToolbarHelp) {
         ToolbarHelpDialog(onDismiss = { showToolbarHelp = false })

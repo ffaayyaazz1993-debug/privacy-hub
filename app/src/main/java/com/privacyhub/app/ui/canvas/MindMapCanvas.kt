@@ -2,7 +2,22 @@ package com.privacyhub.app.ui.canvas
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +26,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -124,15 +141,10 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                   onConnectorDoubleTap: (Long) -> Unit = {},
                   onSummaryDoubleTap: (Long) -> Unit = {},
                   boundaryResizeTarget: Long? = null,
-                  zenMode: Boolean = false, zenRootId: Long? = null,
                   modifier: Modifier = Modifier) {
-    val allNodes by vm.nodes.collectAsStateWithLifecycle()
-    val nodes = if (zenMode && zenRootId != null)
-        allNodes.filter { it.id == zenRootId || it.parentId == zenRootId } else allNodes
-    val allConnectors by vm.connectors.collectAsStateWithLifecycle()
-    val connectors = if (zenMode) emptyList() else allConnectors
-    val allSummaries by vm.summaries.collectAsStateWithLifecycle()
-    val summaries = if (zenMode) emptyList() else allSummaries
+    val nodes by vm.nodes.collectAsStateWithLifecycle()
+    val connectors by vm.connectors.collectAsStateWithLifecycle()
+    val summaries by vm.summaries.collectAsStateWithLifecycle()
     val textMeasurer = rememberTextMeasurer()
     val nodeFill = MaterialTheme.colorScheme.surfaceVariant
     val summarySurface = MaterialTheme.colorScheme.surface
@@ -164,17 +176,6 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             vm.fitToScreen(viewport); fitted = true
         }
     }
-    LaunchedEffect(zenMode, zenRootId, viewport, nodes.size) {
-        if (zenMode && zenRootId != null && viewport != IntSize.Zero && nodes.isNotEmpty()) {
-            val b = MindMapLayout.bounds(nodes) ?: return@LaunchedEffect
-            val pad = 80f
-            val sx = viewport.width / (b.width + pad)
-            val sy = viewport.height / (b.height + pad)
-            vm.scale = minOf(sx, sy).coerceIn(0.2f, 1.6f)
-            val c = Offset(b.left + b.width / 2f, b.top + b.height / 2f)
-            vm.offset = Offset(viewport.width / 2f, viewport.height / 2f) - c * vm.scale
-        }
-    }
 
     Canvas(
         modifier = modifier
@@ -185,10 +186,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     selectedOnlyId = vm.selectedConnectorId ?: -1L
-                    val downNodes = if (zenMode && zenRootId != null)
-                        vm.nodes.value.filter { it.id == zenRootId || it.parentId == zenRootId }
-                        else vm.nodes.value
-                    val byIdDown = downNodes.associateBy { it.id }
+                    val byIdDown = vm.nodes.value.associateBy { it.id }
                     val connHit = hitConnector(down.position, vm.connectors.value, byIdDown,
                         vm.offset, vm.scale, vm.selectedConnectorId != null)
                     val activeSummary = vm.summaries.value.firstOrNull { it.id == vm.selectedSummaryId }
@@ -249,7 +247,7 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
                     var draggingId: Long? = if (connHit == null && summaryHitId == null &&
                         scopeDrag == null && boundaryResizeCorner == null &&
                         boundaryClickId == null) {
-                        val hit = hitTest(down.position, downNodes, vm.offset, vm.scale)
+                        val hit = hitTest(down.position, vm.nodes.value, vm.offset, vm.scale)
                         if (vm.summaries.value.none { it.topicNodeId == hit }) hit else null
                     } else null
                     var startedNodeMove = false
@@ -701,6 +699,87 @@ fun MindMapCanvas(vm: CanvasViewModel, onNodeLongPress: (Long) -> Unit = {},
             if (n.collapsed && vm.childrenOf(n.id).isNotEmpty()) {
                 val bx = if (n.positionX >= 0) r.right else r.left
                 drawCircle(selection, radius = 8f * scale, center = Offset(bx, r.center.y))
+            }
+        }
+    }
+}
+
+/** Separate Zen pop-up: only the central topic and its direct children, drawn as a mini map. */
+@Composable
+fun ZenWindow(root: NodeEntity, children: List<NodeEntity>, onDismiss: () -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val rootFill = MaterialTheme.colorScheme.primaryContainer
+    val rootInk = MaterialTheme.colorScheme.onPrimaryContainer
+    val nodeFill = MaterialTheme.colorScheme.surfaceVariant
+    val nodeInk = MaterialTheme.colorScheme.onSurface
+    val borderInk = MaterialTheme.colorScheme.outline
+    val edgeInk = MaterialTheme.colorScheme.outlineVariant
+    Dialog(onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Zen mode", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close Zen mode")
+                    }
+                }
+                Text("${children.size} child node(s)", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Canvas(Modifier.fillMaxWidth().height(300.dp)) {
+                    val all = listOf(root) + children
+                    val b = MindMapLayout.bounds(all) ?: return@Canvas
+                    val pad = 40f
+                    val sx = (size.width - 32f) / (b.width + pad)
+                    val sy = (size.height - 32f) / (b.height + pad)
+                    val zoom = minOf(sx, sy).coerceIn(0.2f, 1.2f)
+                    val center = Offset(b.left + b.width / 2f, b.top + b.height / 2f)
+                    val origin = Offset(size.width / 2f, size.height / 2f) - center * zoom
+                    fun rect(n: NodeEntity): Rect {
+                        val r = MindMapLayout.nodeRect(n)
+                        return Rect(r.left * zoom + origin.x, r.top * zoom + origin.y,
+                            r.right * zoom + origin.x, r.bottom * zoom + origin.y)
+                    }
+                    val rr = rect(root)
+                    children.forEach { c ->
+                        val cr = rect(c)
+                        val rightward = cr.center.x >= rr.center.x
+                        val start = if (rightward) rr.right else rr.left
+                        val end = if (rightward) cr.left else cr.right
+                        val mid = (start + end) / 2f
+                        val path = Path().apply {
+                            moveTo(start, rr.center.y)
+                            cubicTo(mid, rr.center.y, mid, cr.center.y, end, cr.center.y)
+                        }
+                        drawPath(path, edgeInk, style = Stroke(width = 2f))
+                    }
+                    all.forEach { n ->
+                        val r = rect(n)
+                        val isRoot = n.id == root.id
+                        val corner = CornerRadius(10f)
+                        drawRoundRect(color = if (isRoot) rootFill else nodeFill,
+                            topLeft = r.topLeft, size = r.size, cornerRadius = corner)
+                        drawRoundRect(color = if (isRoot) rootInk else borderInk,
+                            topLeft = r.topLeft, size = r.size, cornerRadius = corner,
+                            style = Stroke(width = if (isRoot) 2.5f else 1.5f))
+                        val style = TextStyle(color = if (isRoot) rootInk else nodeInk,
+                            fontSize = 12.sp,
+                            fontWeight = if (isRoot) FontWeight.Bold else FontWeight.Normal)
+                        val text = measurer.measure(AnnotatedString(MindMapLayout.nodeLabel(n)),
+                            style = style,
+                            constraints = Constraints(maxWidth = (r.width - 12f).toInt().coerceAtLeast(1)),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        drawText(text, topLeft = Offset(r.center.x - text.size.width / 2f,
+                            r.center.y - text.size.height / 2f))
+                    }
+                }
             }
         }
     }
