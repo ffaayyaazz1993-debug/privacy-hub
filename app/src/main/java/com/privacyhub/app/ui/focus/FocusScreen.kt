@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -361,12 +362,12 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         OutlinedTextField(value = name, onValueChange = { name = it },
             label = { Text("Profile name") }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.fillMaxWidth().height(56.dp))
-        Spacer(Modifier.height(12.dp))
+            modifier = Modifier.fillMaxWidth().height(64.dp))
+        Spacer(Modifier.height(16.dp))
         // The ring must reflect THIS profile's live timer (profileId match), not a
         // hardcoded idle state — otherwise the dashboard shows a running timer
         // while the screen inside the profile stays frozen at 25:00.
@@ -395,10 +396,13 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 if (whiteNoiseOn) noise.start() else noise.stop()
             }
         }
-        Spacer(Modifier.height(12.dp))
-        // Start and Save live on one row so both are reachable in a single screen
-        // without scrolling.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(10.dp))
+        // Timer controls on one row — Start, Stop, Pause, Restart — then a small
+        // Save underneath. Everything stays visible in one screen, no scrolling.
+        Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically) {
+            val pad = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             Button(onClick = {
                 val node = pickedNode ?: suggested
                 val cfg = (loadedConfig ?: TimerConfig(
@@ -409,20 +413,27 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
                     sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
                 onStarted()
-            }, modifier = Modifier.weight(1f)) { Text("Start ${mode.name}", maxLines = 1) }
-            Button(onClick = {
-                val cfg = (loadedConfig ?: TimerConfig(
-                    workSeconds = settings.focusDurationSeconds,
-                    restSeconds = settings.shortBreakSeconds, rounds = 1))
-                    .copy(label = name.trim())
-                vm.saveCustomTimer(
-                    name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
-                    mode,
-                    cfg,
-                    id = profileId
-                )
-                onBack()
-            }, modifier = Modifier.weight(1f)) { Text("Save profile", maxLines = 1) }
+            }, contentPadding = pad) { Text("Start", maxLines = 1) }
+            Button(onClick = { vm.stop() }, contentPadding = pad) { Text("Stop", maxLines = 1) }
+            Button(onClick = { vm.pause() }, contentPadding = pad) { Text("Pause", maxLines = 1) }
+            Button(onClick = { vm.restart() }, contentPadding = pad) { Text("Restart", maxLines = 1) }
+        }
+        Spacer(Modifier.height(8.dp))
+        // Small Save action, centred and clearly secondary to the timer controls.
+        Button(onClick = {
+            val cfg = (loadedConfig ?: TimerConfig(
+                workSeconds = settings.focusDurationSeconds,
+                restSeconds = settings.shortBreakSeconds, rounds = 1))
+                .copy(label = name.trim())
+            vm.saveCustomTimer(
+                name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
+                mode,
+                cfg,
+                id = profileId
+            )
+            onBack()
+        }, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
+            Text("Save", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
