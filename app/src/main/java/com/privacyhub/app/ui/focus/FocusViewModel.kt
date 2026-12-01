@@ -133,11 +133,55 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
                    config: TimerConfig = TimerConfig(), sessionName: String = type.name,
                    profileId: Long = 0L) {
         viewModelScope.launch {
-            val json = if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) gson.toJson(config) else ""
-            manager.startTimer(sessionName.ifBlank { type.name }, projectId, nodeId, SessionType.FOCUS,
-                plannedSeconds, type, json, profileId = profileId)
-            FocusSessionService.start(app)
+            startTimerInternal(type, projectId, nodeId, plannedSeconds, config, sessionName,
+                profileId, SessionType.FOCUS)
         }
+    }
+
+    /**
+     * Pomodoro-style short break for one profile. Counts down from the user's
+     * short-break setting on the profile's own node and keeps the profileId, so
+     * the profile screen and its dashboard row still resolve this session.
+     */
+    fun startBreak(projectId: Long, nodeId: Long, profileId: Long,
+                   long: Boolean = false, overrideSeconds: Int = 0) {
+        viewModelScope.launch {
+            val settings = repo.settings.get() ?: com.privacyhub.app.data.db.UserSettingsEntity()
+            // A profile may carry its own break length; it wins over the setting.
+            val seconds = if (overrideSeconds > 0) overrideSeconds
+                          else if (long) settings.longBreakSeconds else settings.shortBreakSeconds
+            val type = if (long) SessionType.LONG_BREAK else SessionType.SHORT_BREAK
+            startTimerInternal(TimerType.COUNTDOWN, projectId, nodeId, seconds,
+                config = TimerConfig(), sessionName = "", profileId = profileId,
+                sessionType = type)
+        }
+    }
+
+    /**
+     * End the running break early and resume the profile's focus work in one
+     * tap: the break is recorded as skipped (not a completed rest), then a fresh
+     * focus timer starts on the same node with the profile's own mode and
+     * duration. Both writes run in one coroutine so the skip always lands first.
+     */
+    fun skipBreakAndResume(projectId: Long, nodeId: Long, profileId: Long,
+                           resumeType: TimerType, plannedSeconds: Int,
+                           config: TimerConfig = TimerConfig(), sessionName: String = "") {
+        viewModelScope.launch {
+            val running = active.value
+            if (running != null && running.type != SessionType.FOCUS) manager.skip(running)
+            startTimerInternal(resumeType, projectId, nodeId, plannedSeconds, config,
+                sessionName, profileId, SessionType.FOCUS)
+        }
+    }
+
+    private suspend fun startTimerInternal(type: TimerType, projectId: Long, nodeId: Long,
+                                           plannedSeconds: Int, config: TimerConfig,
+                                           sessionName: String, profileId: Long,
+                                           sessionType: SessionType) {
+        val json = if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) gson.toJson(config) else ""
+        manager.startTimer(sessionName.ifBlank { type.name }, projectId, nodeId, sessionType,
+            plannedSeconds, type, json, profileId = profileId)
+        FocusSessionService.start(app)
     }
 
     val customTimers = repo.observeCustomTimers()

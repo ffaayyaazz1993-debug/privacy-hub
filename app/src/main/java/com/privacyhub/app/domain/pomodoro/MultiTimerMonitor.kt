@@ -4,6 +4,7 @@ import com.privacyhub.app.FocusMapApplication
 import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
+import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.domain.model.TimerType
 import com.google.gson.Gson
@@ -32,6 +33,7 @@ object MultiTimerMonitor {
         val nodeTitle: String,
         val projectName: String,
         val mode: TimerType,
+        val sessionType: SessionType,
         val status: String,
         val display: String,
         val progress: Float,
@@ -96,7 +98,7 @@ object MultiTimerMonitor {
             projectId = s.projectId, nodeId = s.nodeId,
             nodeTitle = node?.title ?: "Node ${s.nodeId}",
             projectName = project?.title ?: "Project ${s.projectId}",
-            mode = s.timerType, status = s.status.name,
+            mode = s.timerType, sessionType = s.type, status = s.status.name,
             display = display, progress = progress.coerceIn(0f, 1f), laps = laps,
             profileId = s.profileId,
             profileName = profile?.name,

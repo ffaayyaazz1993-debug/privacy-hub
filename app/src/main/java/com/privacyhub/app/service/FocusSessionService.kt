@@ -109,7 +109,12 @@ class FocusSessionService : Service() {
         notifyCompletion(s)
         cancelCompletion(s.id)
         getSystemService(NotificationManager::class.java).cancel(notifId(s.id))
-        if (s.timerType == TimerType.POMODORO && s.type == SessionType.FOCUS) {
+        // A Pomodoro timer and any profile-owned focus timer (the Focus profile
+        // screen) both roll into their break, so the focus → short break →
+        // focus cycle works from a profile without touching the mode selector.
+        val rollsIntoBreak = s.type == SessionType.FOCUS &&
+            (s.timerType == TimerType.POMODORO || s.profileId != 0L)
+        if (rollsIntoBreak) {
             manager.startFollowingBreak(s); sync()
         } else if (manager.activeTimers().isEmpty()) shutdown() else sync()
     }

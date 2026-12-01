@@ -39,6 +39,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +64,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -202,7 +205,16 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                     // the card title; the stale saved name is only a fallback
                     // when no node is linked.
                     title = rowNode?.title?.ifBlank { null } ?: p.name,
-                    badge = linked?.let { "${modeLabel(it.mode)} · ${it.status} · ${it.display}" },
+                    badge = linked?.let {
+                        // A running break must be labelled as a break, not by its
+                        // countdown mode, or the dashboard reads "Descent".
+                        val kind = when (it.sessionType) {
+                            SessionType.SHORT_BREAK -> "Short break"
+                            SessionType.LONG_BREAK -> "Long break"
+                            else -> modeLabel(it.mode)
+                        }
+                        "$kind · ${it.status} · ${it.display}"
+                    },
                     nodeTitle = rowNode?.title,
                     nodeProject = e.projectTitle ?: project?.title,
                     nodeDone = rowNode?.status == NodeStatus.COMPLETED,
@@ -314,13 +326,25 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     var savedName by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
+    // Per-profile durations: the user picks the focus and break lengths here and
+    // they are saved into this profile's own config, independent of the global
+    // Settings sliders (which remain the fallback for a never-saved profile).
+    var focusMinutes by remember { mutableIntStateOf(25) }
+    var breakMinutes by remember { mutableIntStateOf(5) }
     LaunchedEffect(profileId) {
         if (profileId != 0L) {
             vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
                 savedName = t.name
                 mode = t.timerType
                 loadedConfig = cfg
+                if (cfg.workSeconds > 0) focusMinutes = cfg.workSeconds / 60
+                if (cfg.restSeconds > 0) breakMinutes = cfg.restSeconds / 60
             }
+        } else {
+            loadedConfig = TimerConfig(workSeconds = settings.focusDurationSeconds,
+                restSeconds = settings.shortBreakSeconds, rounds = 1)
+            focusMinutes = settings.focusDurationSeconds / 60
+            breakMinutes = settings.shortBreakSeconds / 60
         }
     }
 
@@ -388,6 +412,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(12.dp))
+        // Timer numbers: the user picks any duration for this profile here.
+        Text("Durations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        DurationStepper("Focus", focusMinutes, max = 180) { focusMinutes = it }
+        Spacer(Modifier.height(6.dp))
+        DurationStepper("Short break", breakMinutes, max = 60) { breakMinutes = it }
+        Spacer(Modifier.height(4.dp))
+        Text("Save keeps these numbers on this profile.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(),
@@ -413,32 +448,62 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // hardcoded idle state — otherwise the dashboard shows a running timer
         // while the screen inside the profile stays frozen at 25:00.
         val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
+        // A break session must read as a break, not as its underlying countdown
+        // mode, otherwise the ring label says "Descent" during a 5-minute rest.
+        val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
+        val ringLabel = linked?.let { s ->
+            when (s.type) {
+                SessionType.SHORT_BREAK -> "Short break"
+                SessionType.LONG_BREAK -> "Long break"
+                else -> modeLabel(s.timerType)
+            }
+        } ?: modeLabel(mode)
+        // While a break runs, the ring must count that break's own duration
+        // down, otherwise it freezes on the profile's 25:00 planned value.
+        val ringPlanned = if (isBreak) (linked?.plannedDurationSeconds
+                                ?: (breakMinutes * 60).toLong()).toLong()
+                          else (focusMinutes * 60).toLong()
         DottedTimerRing(clock = vm.timer, showElapsed = false,
-            plannedSeconds = (loadedConfig?.workSeconds ?: settings.focusDurationSeconds).toLong(),
+            plannedSeconds = ringPlanned,
             hasSession = linked != null,
-            label = linked?.let { modeLabel(it.timerType) } ?: modeLabel(mode),
+            label = ringLabel,
             ringSize = 190.dp)
         Spacer(Modifier.height(16.dp))
-        // One row of superimposed action pairs. Start/Restart share a slot
-        // (Start while idle, Restart once this profile's timer exists) and
-        // Pause/Resume share a slot (Pause while running, Resume while paused).
-        // There is no Stop button. A small Save sits below.
+        // One row of superimposed action pairs. Start/Restart/Skip share a slot (Start
+        // while idle, Restart on a running focus timer, Skip to leave a break and
+        // resume focus) and Pause/Resume share a slot (Pause while running,
+        // Resume while paused). There is no Stop button. A short-break button
+        // sits beside them and a small Save sits below.
         Row(Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
             val pad = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             if (linked == null) {
                 Button(onClick = {
-                    val cfg = (loadedConfig ?: TimerConfig(
-                        workSeconds = settings.focusDurationSeconds,
-                        restSeconds = settings.shortBreakSeconds, rounds = 1))
-                        .copy(label = name)
-                    val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
+                    val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                        .copy(workSeconds = focusMinutes * 60,
+                              restSeconds = breakMinutes * 60,
+                              label = name)
+                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60
                     vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
                         sessionName = name.ifBlank { mode.name }, profileId = profileId)
                     // Stay on this screen: the very same slot must now render as
                     // Restart so the user sees the button flip in place.
                 }, contentPadding = pad) { Text("Start", maxLines = 1) }
+            } else if (isBreak) {
+                // During a break this slot must let the user get back to work, not
+                // restart the rest: Skip ends the break and immediately resumes
+                // the profile's own focus timer on the same node.
+                OutlinedButton(onClick = {
+                    val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                        .copy(workSeconds = focusMinutes * 60,
+                              restSeconds = breakMinutes * 60,
+                              label = name)
+                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60
+                    vm.skipBreakAndResume(node?.projectId ?: 0L, node?.id ?: 0L, profileId,
+                        resumeType = mode, plannedSeconds = planned, config = cfg,
+                        sessionName = name)
+                }, contentPadding = pad) { Text("Skip", maxLines = 1) }
             } else {
                 Button(onClick = { vm.restart() }, contentPadding = pad) { Text("Restart", maxLines = 1) }
             }
@@ -449,16 +514,25 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     Button(onClick = { vm.resume() }, contentPadding = pad) { Text("Resume", maxLines = 1) }
                 }
             }
+            // Pomodoro-style short break: starts the settings-configured rest
+            // duration on this profile's own node, so the cycle focus → short
+            // break → focus works without leaving the profile.
+            if (node != null && !isBreak) {
+                OutlinedButton(onClick = {
+                    vm.startBreak(node.projectId, node.id, profileId,
+                        overrideSeconds = breakMinutes * 60)
+                }, contentPadding = pad) { Text("Break", maxLines = 1) }
+            }
         }
         Spacer(Modifier.height(8.dp))
         // Small Save action, centred and clearly secondary to the timer controls.
         Button(onClick = {
             // The profile name is the selected node's title, so an unlinked
             // profile has nothing meaningful to save yet.
-            val cfg = (loadedConfig ?: TimerConfig(
-                workSeconds = settings.focusDurationSeconds,
-                restSeconds = settings.shortBreakSeconds, rounds = 1))
-                .copy(label = name)
+            val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                .copy(workSeconds = focusMinutes * 60,
+                      restSeconds = breakMinutes * 60,
+                      label = name)
             vm.saveCustomTimer(
                 name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
                 mode,
@@ -595,6 +669,44 @@ private fun ProfileRowMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
                 onClick = { expanded = false; onEdit() })
             DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                 onClick = { expanded = false; onDelete() })
+        }
+    }
+}
+
+/**
+ * Duration row for a profile: type any minute count (1..max) or step by 1.
+ * Per-profile durations live in the profile's own TimerConfig, so each profile
+ * can carry its own focus and break lengths independent of the global setting.
+ */
+@Composable
+private fun DurationStepper(label: String, minutes: Int, max: Int, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f))
+        TextButton(onClick = { if (minutes > 1) onChange(minutes - 1) },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+            Text("−", style = MaterialTheme.typography.titleMedium)
+        }
+        // Free-form entry: any minute value the user wants, clamped on commit.
+        var text by remember(minutes) { mutableStateOf(minutes.toString()) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(3)
+                text = digits
+                digits.toIntOrNull()?.let { n ->
+                    onChange(n.coerceIn(1, max).takeIf { it > 0 } ?: 1)
+                }
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.width(72.dp),
+            textStyle = MaterialTheme.typography.bodyMedium)
+        Text(" min", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { if (minutes < max) onChange(minutes + 1) },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+            Text("+", style = MaterialTheme.typography.titleMedium)
         }
     }
 }
