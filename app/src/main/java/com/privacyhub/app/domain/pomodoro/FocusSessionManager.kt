@@ -35,7 +35,7 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
     /** Multi-timer start: never touches any other timer instance. */
     suspend fun startTimer(name: String, projectId: Long, nodeId: Long, type: SessionType,
                            plannedSeconds: Int, timerType: TimerType = TimerType.POMODORO,
-                           configJson: String = ""): Long {
+                           configJson: String = "", profileId: Long = 0L): Long {
         val now = System.currentTimeMillis()
         val id = repo.sessions.insert(
             FocusSessionEntity(
@@ -43,13 +43,24 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
                 startTimestamp = now, plannedDurationSeconds = plannedSeconds,
                 status = SessionStatus.RUNNING, accumulatedSeconds = 0, resumeTimestamp = now,
                 timerType = timerType, configJson = configJson, activeSeconds = 0, pausedSeconds = 0,
-                name = name.ifBlank { TimerMath.label(timerType) }, createdAt = now, updatedAt = now,
+                name = name.ifBlank { TimerMath.label(timerType) }, profileId = profileId,
+                createdAt = now, updatedAt = now,
             )
         )
         if (type == SessionType.FOCUS && timerType != TimerType.STOPWATCH) runCatching {
             repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L)
         }
         return id
+    }
+
+    /** Link or unlink a timer instance with a saved focus profile. */
+    suspend fun linkProfile(sessionId: Long, profile: com.privacyhub.app.data.db.CustomTimerEntity?) {
+        val s = timer(sessionId) ?: return
+        repo.sessions.update(s.copy(
+            profileId = profile?.id ?: 0L,
+            name = profile?.name ?: TimerMath.label(s.timerType),
+            updatedAt = System.currentTimeMillis(),
+        ))
     }
 
     suspend fun activeTimers(): List<FocusSessionEntity> = repo.sessions.getActiveTimers()

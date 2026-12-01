@@ -144,6 +144,7 @@ fun FocusMapApp() {
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
                     FocusProfileScreen(
                         onBack = { nav.popBackStack() },
+                        onStarted = { nav.popBackStack(Routes.FOCUS, false) },
                         onChooseNode = {
                             pickReturnRoute = Routes.FOCUS_PROFILE
                             nav.navigate(Routes.MAPS_MOVE)
@@ -159,6 +160,7 @@ fun FocusMapApp() {
                         FocusProfileScreen(
                             profileId = id,
                             onBack = { nav.popBackStack() },
+                            onStarted = { nav.popBackStack(Routes.FOCUS, false) },
                             onChooseNode = {
                                 pickReturnRoute = Routes.focusProfileEdit(id)
                                 nav.navigate(Routes.MAPS_MOVE)

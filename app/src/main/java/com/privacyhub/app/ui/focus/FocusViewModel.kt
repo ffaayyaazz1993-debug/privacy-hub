@@ -106,10 +106,12 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun startTimer(type: TimerType, projectId: Long, nodeId: Long, plannedSeconds: Int,
-                   config: TimerConfig = TimerConfig()) {
+                   config: TimerConfig = TimerConfig(), sessionName: String = type.name,
+                   profileId: Long = 0L) {
         viewModelScope.launch {
             val json = if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) gson.toJson(config) else ""
-            manager.startTimer(type.name, projectId, nodeId, SessionType.FOCUS, plannedSeconds, type, json)
+            manager.startTimer(sessionName.ifBlank { type.name }, projectId, nodeId, SessionType.FOCUS,
+                plannedSeconds, type, json, profileId = profileId)
             FocusSessionService.start(app)
         }
     }

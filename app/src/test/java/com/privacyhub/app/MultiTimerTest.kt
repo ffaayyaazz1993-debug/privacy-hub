@@ -66,4 +66,15 @@ class MultiTimerTest {
         assertEquals(6, backup!!.version)
         assertTrue(backup.customTimers.isEmpty())
     }
+
+    @Test fun sessionProfileIdDefaultsToZeroAndRoundTripsInBackup() {
+        val unlinked = session()
+        assertEquals(0L, unlinked.profileId)
+        val linked = unlinked.copy(profileId = 42L, name = "Focus One")
+        val json = BackupManager.serialize(BackupManager.Backup(sessions = listOf(linked)))
+        val restored = BackupManager.deserialize(json)
+        assertNotNull(restored)
+        assertEquals(42L, restored!!.sessions.single().profileId)
+        assertEquals("Focus One", restored.sessions.single().name)
+    }
 }

@@ -1,6 +1,7 @@
 package com.privacyhub.app.domain.pomodoro
 
 import com.privacyhub.app.FocusMapApplication
+import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.model.TimerConfig
@@ -35,6 +36,8 @@ object MultiTimerMonitor {
         val display: String,
         val progress: Float,
         val laps: List<Long>,
+        val profileId: Long = 0L,
+        val profileName: String? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -54,13 +57,16 @@ object MultiTimerMonitor {
     }
 
     val rows: StateFlow<List<TimerRow>> =
-        combine(repo.sessions.observeActiveTimers(), tick) { list, now ->
-            list.map { rowFor(it, now) }
+        combine(repo.sessions.observeActiveTimers(), repo.observeCustomTimers(), tick) { list, profiles, now ->
+            val profilesById = profiles.associateBy { it.id }
+            list.map { rowFor(it, now, profilesById) }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private suspend fun rowFor(s: FocusSessionEntity, now: Long): TimerRow {
+    private suspend fun rowFor(s: FocusSessionEntity, now: Long,
+                               profilesById: Map<Long, CustomTimerEntity>): TimerRow {
         val node = runCatching { repo.nodes.get(s.nodeId) }.getOrNull()
         val project = runCatching { repo.projects.get(s.projectId) }.getOrNull()
+        val profile = if (s.profileId != 0L) profilesById[s.profileId] else null
         val cfg = runCatching {
             if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
         }.getOrNull() ?: TimerConfig()
@@ -86,12 +92,14 @@ object MultiTimerMonitor {
         }.getOrDefault(emptyList())
         return TimerRow(
             id = s.id,
-            name = s.name.ifBlank { TimerMath.label(s.timerType) },
+            name = s.name.ifBlank { profile?.name ?: TimerMath.label(s.timerType) },
             projectId = s.projectId, nodeId = s.nodeId,
             nodeTitle = node?.title ?: "Node ${s.nodeId}",
             projectName = project?.title ?: "Project ${s.projectId}",
             mode = s.timerType, status = s.status.name,
             display = display, progress = progress.coerceIn(0f, 1f), laps = laps,
+            profileId = s.profileId,
+            profileName = profile?.name,
         )
     }
 }
