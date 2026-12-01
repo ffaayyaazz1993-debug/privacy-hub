@@ -186,18 +186,8 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     fun complete() { FocusSessionService.send(app, FocusSessionService.ACTION_COMPLETE) }
     fun stop() { FocusSessionService.send(app, FocusSessionService.ACTION_STOP) }
 
-    val latestCompletedFocus: StateFlow<FocusSessionEntity?> = repo.sessions.latestCompletedFocus()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    var reviewDismissedId by mutableStateOf<Long?>(null)
-    fun dismissReview(id: Long) { reviewDismissedId = id }
-    fun saveReview(sessionId: Long, text: String, understood: Boolean?, revision: Boolean) {
-        viewModelScope.launch {
-            val s = repo.sessions.get(sessionId) ?: return@launch
-            repo.sessions.update(s.copy(review = text, understood = understood))
-            if (revision) repo.nodes.get(s.nodeId)?.let { repo.nodes.update(it.copy(status = NodeStatus.NEEDS_REVISION)) }
-            reviewDismissedId = sessionId
-        }
-    }
+    // The learning-review card was removed from the dashboard, so its flow and
+    // plumbing (latestCompletedFocus / dismissReview / saveReview) are gone too.
 
     fun startSuggested() {
         val n = suggestedNode.value ?: return

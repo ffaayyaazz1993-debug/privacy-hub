@@ -39,7 +39,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -128,7 +127,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val detoxSummary by vm.detoxSummary.collectAsStateWithLifecycle("")
-    val latest by vm.latestCompletedFocus.collectAsStateWithLifecycle()
+    // latestCompletedFocus is no longer observed: its learning-review card was removed.
     val intervalInfo by vm.intervalInfo.collectAsStateWithLifecycle("")
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
     val profileEntries by vm.profiles.collectAsStateWithLifecycle(emptyList())
@@ -168,8 +167,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             selectedConfig.restSeconds * (selectedConfig.rounds - 1)
         else -> customMinutes * 60
     }
-    // No dashboard-level notes state: the field it fed was removed. Session notes
-    // are captured by LearningReviewCard's own summary field instead.
+    // No dashboard-level notes state: the field it fed was removed, and the
+    // learning-review card that also carried a summary field is gone too.
 
     Box(Modifier.fillMaxSize()) {
         // Bottom padding leaves room so the last profile card can scroll clear of the
@@ -260,13 +259,9 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
         // ProfileTimerControls, so the dashboard no longer shows them twice.
 
 
-        val l = latest
-        if (l != null && l.id != vm.reviewDismissedId && System.currentTimeMillis() - (l.endTimestamp ?: 0L) < 600_000L) {
-            Spacer(Modifier.height(16.dp))
-            LearningReviewCard(l, vm)
-        }
-        // The "Session notes" text field was removed from the dashboard; the
-        // learning-review card still carries its own summary field.
+        // The learning-review card ("What did you accomplish in this session?")
+        // was removed from the dashboard: no post-session card, no tabs at the
+        // bottom of this screen.
         }
         FloatingActionButton(
             onClick = onNewProfile,
@@ -770,25 +765,6 @@ private fun TaskCard(node: NodeEntity?, projectTitle: String?, session: FocusSes
                 }
             }
             if (node == null) TextButton(onClick = onPick) { Text("Choose a node") }
-        }
-    }
-}
-
-@Composable
-private fun LearningReviewCard(session: FocusSessionEntity, vm: FocusViewModel) {
-    var text by remember(session.id) { mutableStateOf(session.review ?: "") }
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(Modifier.padding(14.dp)) {
-            Text("What did you accomplish in this session?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Quick summary (optional)") }, minLines = 2)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.saveReview(session.id, text, understood = true, revision = false) }) { Text("Understood") }
-                OutlinedButton(onClick = { vm.saveReview(session.id, text, understood = false, revision = true) }) { Text("Needs study") }
-                TextButton(onClick = { vm.dismissReview(session.id) }) { Text("Skip") }
-            }
         }
     }
 }
