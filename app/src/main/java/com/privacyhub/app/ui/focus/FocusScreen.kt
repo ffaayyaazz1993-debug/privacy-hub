@@ -192,7 +192,10 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             entries = customTimers.map { p ->
                 val linked = timerRows.lastOrNull { it.profileId == p.id }
                 FocusStartEntry(
-                                    title = p.name,
+                                    // The profile name IS the node title, so the row
+                                    // shows it as the card title; the stale saved
+                                    // name is only a fallback when no node is linked.
+                                    title = (node ?: pickedNode)?.title?.ifBlank { null } ?: p.name,
                                     badge = linked?.let { "${modeLabel(it.mode)} · ${it.status} · ${it.display}" },
                                     nodeTitle = (node ?: pickedNode)?.title,
                                     nodeProject = project?.title,
@@ -562,9 +565,13 @@ private fun ProfileNodeTag(e: FocusStartEntry) {
             modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.nodeTitle ?: "", style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium, maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurface)
+            // The row title is already the node title, so only print it again
+            // when it differs from the profile name (no duplicate line).
+            if (e.nodeTitle != null && e.nodeTitle != e.title) {
+                Text(e.nodeTitle, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurface)
+            }
             if (e.nodeProject != null) {
                 Text(e.nodeProject, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
