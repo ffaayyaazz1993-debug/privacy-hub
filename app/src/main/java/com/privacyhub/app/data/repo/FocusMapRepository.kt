@@ -276,6 +276,8 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     fun observeProjectTemplate(projectId: Long) = projectTemplates.observe(projectId)
 
     fun observeCustomTimers() = customTimers.observeAll()
+    /** Latest session per profile, used to resolve which node a profile belongs to. */
+    fun observeLatestSessionPerProfile() = sessions.observeLatestPerProfile()
     suspend fun customTimer(id: Long) = customTimers.get(id)
     suspend fun saveCustomTimer(t: com.privacyhub.app.data.db.CustomTimerEntity): Long =
         if (t.id == 0L) customTimers.insert(t.copy(updatedAt = System.currentTimeMillis()))

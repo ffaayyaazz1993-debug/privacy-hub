@@ -87,6 +87,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.domain.model.NodePriority
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
@@ -130,6 +131,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     val latest by vm.latestCompletedFocus.collectAsStateWithLifecycle()
     val intervalInfo by vm.intervalInfo.collectAsStateWithLifecycle("")
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
+    val profileEntries by vm.profiles.collectAsStateWithLifecycle(emptyList())
     val timerRows by MultiTimerMonitor.rows.collectAsStateWithLifecycle()
         val view = LocalView.current
 
@@ -192,20 +194,23 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
 
         // No header title/subtitle: the topic context moved into each profile row.
         FocusStartPage(
-            entries = customTimers.map { p ->
+            entries = profileEntries.map { e ->
+                val p = e.timer
+                val rowNode = e.node ?: (node ?: pickedNode)
                 val linked = timerRows.lastOrNull { it.profileId == p.id }
                 FocusStartEntry(
-                                    // The profile name IS the node title, so the row
-                                    // shows it as the card title; the stale saved
-                                    // name is only a fallback when no node is linked.
-                                    title = (node ?: pickedNode)?.title?.ifBlank { null } ?: p.name,
-                                    badge = linked?.let { "${modeLabel(it.mode)} · ${it.status} · ${it.display}" },
-                                    nodeTitle = (node ?: pickedNode)?.title,
-                                    nodeProject = project?.title,
-                                    nodeDone = (node ?: pickedNode)?.status == NodeStatus.COMPLETED,
-                                    nodeDoneSessions = (node ?: pickedNode)?.completedSessions ?: 0,
-                                    nodePlanned = (node ?: pickedNode)?.estimatedSessions ?: 0,
-                                    onToggleDone = { (node ?: pickedNode)?.let { vm.toggleNodeDone(it) } },
+                    // The profile name IS the node title, so the row shows it as
+                    // the card title; the stale saved name is only a fallback
+                    // when no node is linked.
+                    title = rowNode?.title?.ifBlank { null } ?: p.name,
+                    badge = linked?.let { "${modeLabel(it.mode)} · ${it.status} · ${it.display}" },
+                    nodeTitle = rowNode?.title,
+                    nodeProject = e.projectTitle ?: project?.title,
+                    nodeDone = rowNode?.status == NodeStatus.COMPLETED,
+                    nodeDoneSessions = rowNode?.completedSessions ?: 0,
+                    nodePlanned = rowNode?.estimatedSessions ?: 0,
+                    priority = NodePriority.from(rowNode?.priority ?: 0),
+                    onToggleDone = { rowNode?.let { vm.toggleNodeDone(it) } },
                     onDismissNode = { if (s != null) vm.stop() else onGoMaps() },
                     onDelete = { pendingDelete = p.id },
                                     controls = if (linked != null) {
@@ -310,6 +315,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val settings by vm.settings.collectAsStateWithLifecycle()
     val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val activeProfile by vm.active.collectAsStateWithLifecycle()
+    val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     var savedName by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
@@ -325,8 +331,13 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
 
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.
-    val node = pickedNode ?: suggested
+    // The node is resolved through this profile's own latest session so editing
+    // a profile never silently acts on some unrelated recently-used node.
+    val node = pickedNode
+        ?: profileEntries.firstOrNull { it.timer.id == profileId }?.node
+        ?: suggested
     val name = node?.title?.trim().orEmpty().ifBlank { savedName }
+    val priority = NodePriority.from(node?.priority ?: 0)
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -349,6 +360,38 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary)
+        if (priority != NodePriority.NONE) {
+            Spacer(Modifier.height(4.dp))
+            PriorityPill(priority)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        // Priority is node data: a tap writes straight to the node, so the
+        // profile's Save button has nothing to do with it.
+        if (node != null) {
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                NodePriority.entries.forEach { p ->
+                    val active = p == priority
+                    val shape = RoundedCornerShape(10.dp)
+                    Box(Modifier.clip(shape)
+                            .background(if (active) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                          else MaterialTheme.colorScheme.outline, shape)
+                            .clickable { vm.setNodePriority(node, p) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text(p.label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        } else {
+            Text("Link a node first", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(12.dp))
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
@@ -445,6 +488,7 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
                                    val nodeTitle: String? = null, val nodeProject: String? = null,
                                    val nodeDone: Boolean = false,
                                    val nodeDoneSessions: Int = 0, val nodePlanned: Int = 0,
+                                   val priority: NodePriority = NodePriority.NONE,
                                    val onToggleDone: (() -> Unit)? = null,
                                    val onDismissNode: (() -> Unit)? = null,
                                    val onDelete: () -> Unit = {},
@@ -560,6 +604,23 @@ private fun ProfileRowMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
     }
 }
 
+/** Small coloured label for a node priority, reused on card and profile screen. */
+@Composable
+fun PriorityPill(priority: NodePriority) {
+    if (priority == NodePriority.NONE) return
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = when (priority) {
+        NodePriority.HIGH -> cs.errorContainer to cs.onErrorContainer
+        NodePriority.MEDIUM -> cs.tertiaryContainer to cs.onTertiaryContainer
+        NodePriority.LOW -> cs.secondaryContainer to cs.onSecondaryContainer
+        else -> cs.surfaceVariant to cs.onSurfaceVariant
+    }
+    Box(Modifier.clip(RoundedCornerShape(7.dp)).background(bg).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        Text(priority.label, style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium, maxLines = 1, color = fg)
+    }
+}
+
 /**
  * Topic context rendered INSIDE a dashboard profile row: the linked mind-map
  * topic, its completion checkbox, session-progress dots and a dismiss action.
@@ -598,6 +659,10 @@ private fun ProfileNodeTag(e: FocusStartEntry) {
                         CircleShape))
                 }
             }
+        }
+        if (e.priority != NodePriority.NONE) {
+            Spacer(Modifier.width(6.dp))
+            PriorityPill(e.priority)
         }
         if (e.onDismissNode != null) {
             Spacer(Modifier.width(4.dp))

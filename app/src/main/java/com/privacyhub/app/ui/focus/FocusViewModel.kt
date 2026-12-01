@@ -12,6 +12,7 @@ import com.privacyhub.app.data.db.UserSettingsEntity
 import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.detox.DetoxCoordinator
+import com.privacyhub.app.domain.model.NodePriority
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
@@ -50,6 +51,29 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     data class TimerUiState(val remainingSeconds: Long = 0L, val progress: Float = 0f)
+
+    /**
+     * A dashboard profile together with the mind-map node it is linked to.
+     * The link is resolved from the profile's most recent session row, so an
+     * edited profile never silently points at some unrelated recently-used node.
+     */
+    data class ProfileEntry(val timer: com.privacyhub.app.data.db.CustomTimerEntity,
+                            val node: NodeEntity?, val projectTitle: String?)
+
+    /** Profiles with their resolved node, live from Room. */
+    val profiles: StateFlow<List<ProfileEntry>> =
+        combine(repo.observeCustomTimers(), repo.observeLatestSessionPerProfile(),
+                repo.nodes.observeAll(), repo.projects.observeAll()) { timers, latest, nodes, projects ->
+            val nodesById = nodes.associateBy { it.id }
+            val projectsById = projects.associateBy { it.id }
+            val latestByProfile = latest.associateBy { it.profileId }
+            timers.map { t ->
+                val session = latestByProfile[t.id]
+                val node = session?.let { nodesById[it.nodeId] }
+                ProfileEntry(timer = t, node = node,
+                    projectTitle = node?.let { projectsById[it.projectId]?.title })
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // One ticker, one StateFlow, one recomposition per second — previously two
     // 500 ms flows recomposed the entire Focus screen twice a second.
@@ -183,6 +207,12 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         viewModelScope.launch {
             val next = if (node.status == NodeStatus.COMPLETED) NodeStatus.IN_PROGRESS else NodeStatus.COMPLETED
             repo.nodes.update(node.copy(status = next, updatedAt = System.currentTimeMillis()))
+        }
+    }
+    /** Priority is node data, so it persists on tap and needs no profile Save. */
+    fun setNodePriority(node: NodeEntity, priority: NodePriority) {
+        viewModelScope.launch {
+            repo.nodes.update(node.copy(priority = priority.value, updatedAt = System.currentTimeMillis()))
         }
     }
     fun hasActiveSession(): Boolean = active.value?.status.let { it == SessionStatus.RUNNING || it == SessionStatus.PAUSED }

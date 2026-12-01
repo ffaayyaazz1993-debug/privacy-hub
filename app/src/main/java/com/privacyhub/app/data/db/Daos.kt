@@ -62,6 +62,9 @@ interface SessionDao {
     suspend fun getActiveTimers(): List<FocusSessionEntity>
     @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') AND profileId = :profileId ORDER BY startTimestamp ASC")
     suspend fun getActiveTimersForProfile(profileId: Long): List<FocusSessionEntity>
+    /** Most recent session row per linked profile, so a profile's node survives a restart. */
+    @Query("SELECT * FROM sessions WHERE id IN (SELECT MAX(id) FROM sessions WHERE profileId != 0 GROUP BY profileId)")
+    fun observeLatestPerProfile(): Flow<List<FocusSessionEntity>>
     @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') ORDER BY startTimestamp ASC")
     fun observeActiveTimers(): Flow<List<FocusSessionEntity>>
     @Query("SELECT * FROM sessions WHERE nodeId = :nodeId ORDER BY startTimestamp DESC") fun observeByNode(nodeId: Long): Flow<List<FocusSessionEntity>>
