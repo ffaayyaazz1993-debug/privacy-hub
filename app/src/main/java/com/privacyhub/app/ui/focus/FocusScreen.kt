@@ -1,9 +1,6 @@
 package com.privacyhub.app.ui.focus
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,11 +47,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -62,7 +57,6 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,10 +73,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,8 +96,6 @@ import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerType
 import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.domain.pomodoro.MultiTimerMonitor
-import com.privacyhub.app.privacy.MaskStore
-import com.privacyhub.app.service.MaskService
 import com.privacyhub.app.ui.animation.IosMotion
 import com.privacyhub.app.ui.repository
 import com.privacyhub.app.util.formatClock
@@ -113,6 +103,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * The only two timer modes the app offers: Ascent counts up from zero like a
+ * stopwatch, Descent counts down from the planned duration like a countdown.
+ * Every other TimerType is hidden from the user-facing mode selector.
+ */
+private val TIMER_MODES = listOf("Ascent" to TimerType.STOPWATCH, "Descent" to TimerType.COUNTDOWN)
+
+/** User-facing label for a stored timer type. */
+private fun modeLabel(t: TimerType): String = when (t) {
+    TimerType.STOPWATCH -> "Ascent"
+    TimerType.COUNTDOWN -> "Descent"
+    else -> t.name
+}
 
 @Composable
 fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
@@ -131,28 +135,14 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     val intervalInfo by vm.intervalInfo.collectAsStateWithLifecycle("")
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
     val timerRows by MultiTimerMonitor.rows.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val view = LocalView.current
+        val view = LocalView.current
 
     var mode by remember { mutableStateOf(TimerType.POMODORO) }
     var customMinutes by remember { mutableIntStateOf(25) }
     var customName by remember { mutableStateOf("") }
     var showElapsed by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
-    var whiteNoiseOn by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    val noise = remember { WhiteNoisePlayer() }
-    DisposableEffect(Unit) { onDispose { noise.stop() } }
-
-    var refresh by remember { mutableStateOf(0) }
-    var maskOn by remember(refresh) { mutableStateOf(MaskStore.isEnabled(context)) }
-    val hasOverlay = remember(refresh) { Settings.canDrawOverlays(context) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) refresh++ }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
-    }
+        var menuOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(fullScreen) {
         val controller = WindowCompat.getInsetsController((view.context as Activity).window, view)
@@ -297,20 +287,13 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                        onStarted: () -> Unit = onBack,
                        onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
-    val context = LocalContext.current
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
     val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val activeProfile by vm.active.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf(TimerType.POMODORO) }
-    var showElapsed by remember { mutableStateOf(false) }
-    var maskOn by remember { mutableStateOf(MaskStore.isEnabled(context)) }
-    var whiteNoiseOn by remember { mutableStateOf(false) }
-    val hasOverlay = remember { Settings.canDrawOverlays(context) }
-    val noise = remember { WhiteNoisePlayer() }
-    DisposableEffect(Unit) { onDispose { noise.stop() } }
+    var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     LaunchedEffect(profileId) {
         if (profileId != 0L) {
@@ -344,9 +327,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         Spacer(Modifier.height(12.dp))
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TimerType.entries.forEach { t ->
+        Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            TIMER_MODES.forEach { (label, t) ->
                 val active = mode == t
                 val shape = RoundedCornerShape(10.dp)
                 Box(Modifier.clip(shape)
@@ -356,7 +339,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                                       else MaterialTheme.colorScheme.outline, shape)
                         .clickable { mode = t }
                         .padding(horizontal = 6.dp, vertical = 4.dp)) {
-                    Text(t.name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -372,51 +355,43 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // hardcoded idle state — otherwise the dashboard shows a running timer
         // while the screen inside the profile stays frozen at 25:00.
         val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
-        DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
+        DottedTimerRing(clock = vm.timer, showElapsed = false,
             plannedSeconds = (loadedConfig?.workSeconds ?: settings.focusDurationSeconds).toLong(),
             hasSession = linked != null,
-            label = linked?.timerType?.name ?: "25:00",
+            label = linked?.let { modeLabel(it.timerType) } ?: modeLabel(mode),
             ringSize = 190.dp)
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ModeControl(Icons.Rounded.Lock, "Strict Mode", maskOn, Modifier.weight(1f)) {
-                if (!maskOn && !hasOverlay) {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}")))
-                } else {
-                    val next = !maskOn
-                    if (next) MaskService.start(context) else MaskService.stop(context)
-                    MaskStore.setEnabled(context, next); maskOn = next
-                }
-            }
-            ModeControl(Icons.Rounded.Timer, "Timer Mode", showElapsed, Modifier.weight(1f)) { showElapsed = !showElapsed }
-            ModeControl(Icons.Rounded.Fullscreen, "Full Screen", false, Modifier.weight(1f)) {}
-            ModeControl(Icons.Rounded.VolumeUp, "White Noise", whiteNoiseOn, Modifier.weight(1f)) {
-                whiteNoiseOn = !whiteNoiseOn
-                if (whiteNoiseOn) noise.start() else noise.stop()
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        // Timer controls on one row — Start, Stop, Pause, Restart — then a small
-        // Save underneath. Everything stays visible in one screen, no scrolling.
+        Spacer(Modifier.height(16.dp))
+        // One row of superimposed action pairs. Start/Restart share a slot
+        // (Start while idle, Restart once this profile's timer exists) and
+        // Pause/Resume share a slot (Pause while running, Resume while paused).
+        // There is no Stop button. A small Save sits below.
         Row(Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
             val pad = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            Button(onClick = {
-                val node = pickedNode ?: suggested
-                val cfg = (loadedConfig ?: TimerConfig(
-                    workSeconds = settings.focusDurationSeconds,
-                    restSeconds = settings.shortBreakSeconds, rounds = 1))
-                    .copy(label = name.trim())
-                val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
-                vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
-                    sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
-                onStarted()
-            }, contentPadding = pad) { Text("Start", maxLines = 1) }
-            Button(onClick = { vm.stop() }, contentPadding = pad) { Text("Stop", maxLines = 1) }
-            Button(onClick = { vm.pause() }, contentPadding = pad) { Text("Pause", maxLines = 1) }
-            Button(onClick = { vm.restart() }, contentPadding = pad) { Text("Restart", maxLines = 1) }
+            if (linked == null) {
+                Button(onClick = {
+                    val node = pickedNode ?: suggested
+                    val cfg = (loadedConfig ?: TimerConfig(
+                        workSeconds = settings.focusDurationSeconds,
+                        restSeconds = settings.shortBreakSeconds, rounds = 1))
+                        .copy(label = name.trim())
+                    val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
+                    vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
+                        sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
+                    // Stay on this screen: the very same slot must now render as
+                    // Restart so the user sees the button flip in place.
+                }, contentPadding = pad) { Text("Start", maxLines = 1) }
+            } else {
+                Button(onClick = { vm.restart() }, contentPadding = pad) { Text("Restart", maxLines = 1) }
+            }
+            if (linked != null) {
+                if (linked.status == SessionStatus.RUNNING) {
+                    Button(onClick = { vm.pause() }, contentPadding = pad) { Text("Pause", maxLines = 1) }
+                } else {
+                    Button(onClick = { vm.resume() }, contentPadding = pad) { Text("Resume", maxLines = 1) }
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         // Small Save action, centred and clearly secondary to the timer controls.
@@ -512,23 +487,7 @@ private fun ProfileTimerControls(running: Boolean, isStopwatch: Boolean,
     }
 }
 
-@Composable
-private fun ModeControl(icon: ImageVector, label: String, active: Boolean,
-                        modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, IosMotion.pressSpring, label = "modePress")
-    Column(horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.padding(horizontal = 2.dp)) {
-        IconButton(onClick = onClick, interactionSource = source,
-            modifier = Modifier.size(44.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
-            Icon(icon, contentDescription = label, tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(label, style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center, maxLines = 1,
-            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+
 
 @Composable
 private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showElapsed: Boolean,
