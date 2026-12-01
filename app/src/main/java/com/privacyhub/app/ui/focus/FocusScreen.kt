@@ -304,18 +304,23 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val settings by vm.settings.collectAsStateWithLifecycle()
     val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val activeProfile by vm.active.collectAsStateWithLifecycle()
-    var name by remember { mutableStateOf("") }
+    var savedName by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     LaunchedEffect(profileId) {
         if (profileId != 0L) {
             vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
-                name = t.name
+                savedName = t.name
                 mode = t.timerType
                 loadedConfig = cfg
             }
         }
     }
+
+    // The profile name IS the linked node's title — there is no name field.
+    // A freshly picked node renames the profile; otherwise the saved name stays.
+    val node = pickedNode ?: suggested
+    val name = node?.title?.trim().orEmpty().ifBlank { savedName }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -333,8 +338,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(4.dp))
-        Text("Selected node: ${pickedNode?.title ?: "—"}",
-            style = MaterialTheme.typography.bodySmall,
+        // No "Profile name" field: the selected node's title IS the profile name,
+        // so it is displayed as the screen title instead of an editable field.
+        Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(12.dp))
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -358,11 +365,6 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             }
         }
         Spacer(Modifier.height(16.dp))
-        OutlinedTextField(value = name, onValueChange = { name = it },
-            label = { Text("Profile name") }, singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.fillMaxWidth().height(64.dp))
-        Spacer(Modifier.height(16.dp))
         // The ring must reflect THIS profile's live timer (profileId match), not a
         // hardcoded idle state — otherwise the dashboard shows a running timer
         // while the screen inside the profile stays frozen at 25:00.
@@ -383,14 +385,13 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             val pad = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             if (linked == null) {
                 Button(onClick = {
-                    val node = pickedNode ?: suggested
                     val cfg = (loadedConfig ?: TimerConfig(
                         workSeconds = settings.focusDurationSeconds,
                         restSeconds = settings.shortBreakSeconds, rounds = 1))
-                        .copy(label = name.trim())
+                        .copy(label = name)
                     val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
                     vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
-                        sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
+                        sessionName = name.ifBlank { mode.name }, profileId = profileId)
                     // Stay on this screen: the very same slot must now render as
                     // Restart so the user sees the button flip in place.
                 }, contentPadding = pad) { Text("Start", maxLines = 1) }
@@ -408,12 +409,14 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         Spacer(Modifier.height(8.dp))
         // Small Save action, centred and clearly secondary to the timer controls.
         Button(onClick = {
+            // The profile name is the selected node's title, so an unlinked
+            // profile has nothing meaningful to save yet.
             val cfg = (loadedConfig ?: TimerConfig(
                 workSeconds = settings.focusDurationSeconds,
                 restSeconds = settings.shortBreakSeconds, rounds = 1))
-                .copy(label = name.trim())
+                .copy(label = name)
             vm.saveCustomTimer(
-                name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
+                name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
                 mode,
                 cfg,
                 id = profileId
