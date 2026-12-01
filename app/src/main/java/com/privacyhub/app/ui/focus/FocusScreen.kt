@@ -170,8 +170,11 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     // are captured by LearningReviewCard's own summary field instead.
 
     Box(Modifier.fillMaxSize()) {
+        // Bottom padding leaves room so the last profile card can scroll clear of the
+        // bottom-right FAB instead of being covered by it.
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 88.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -475,32 +478,38 @@ private fun FocusStartPage(title: String? = null, subtitle: String? = null,
             if (shown.isEmpty()) {
                 Text("No focus profile yet", style = MaterialTheme.typography.bodySmall, color = ink)
             } else {
-                Column(Modifier.fillMaxWidth()) {
+                // Every profile is its own card with a gap between cards, so the
+                // list reads as separate items instead of one continuous block.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     shown.forEach { e ->
-                        Row(Modifier.fillMaxWidth().clickable { e.onClick() }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(e.icon, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(e.title, style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface)
-                                if (e.badge != null) {
-                                    Text(e.badge, style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary)
+                        Card(Modifier.fillMaxWidth().clickable { e.onClick() },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface)) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(e.icon, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.title, style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface)
+                                    if (e.badge != null) {
+                                        Text(e.badge, style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    if (e.controls != null) {
+                                        Spacer(Modifier.height(6.dp))
+                                        e.controls.invoke()
+                                    }
+                                    if (e.nodeTitle != null) {
+                                        Spacer(Modifier.height(6.dp))
+                                        ProfileNodeTag(e)
+                                    }
                                 }
-                                if (e.controls != null) {
-                                    Spacer(Modifier.height(6.dp))
-                                    e.controls.invoke()
-                                }
-                                if (e.nodeTitle != null) {
-                                    Spacer(Modifier.height(6.dp))
-                                    ProfileNodeTag(e)
-                                }
+                                Spacer(Modifier.width(4.dp))
+                                ProfileRowMenu(onEdit = e.onClick, onDelete = e.onDelete)
                             }
-                            Spacer(Modifier.width(4.dp))
-                            ProfileRowMenu(onEdit = e.onClick, onDelete = e.onDelete)
                         }
                     }
                 }
