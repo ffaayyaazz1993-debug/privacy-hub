@@ -46,17 +46,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,7 +96,6 @@ import com.privacyhub.app.domain.pomodoro.MultiTimerMonitor
 import com.privacyhub.app.ui.animation.IosMotion
 import com.privacyhub.app.ui.repository
 import com.privacyhub.app.util.formatClock
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.cos
 import kotlin.math.sin
@@ -171,8 +166,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             selectedConfig.restSeconds * (selectedConfig.rounds - 1)
         else -> customMinutes * 60
     }
-    var notes by remember(s?.id) { mutableStateOf(s?.notes ?: "") }
-    LaunchedEffect(notes) { delay(400); if (s != null && notes != s.notes) vm.updateNotes(notes) }
+    // No dashboard-level notes state: the field it fed was removed. Session notes
+    // are captured by LearningReviewCard's own summary field instead.
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -249,16 +244,9 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         }
 
-        if (s != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { vm.complete() }) { Icon(Icons.Rounded.Check, contentDescription = "Complete session") }
-                IconButton(onClick = { vm.restart() }) { Icon(Icons.Rounded.Replay, contentDescription = "Restart session") }
-                IconButton(onClick = { vm.skip() }) { Icon(Icons.Rounded.SkipNext, contentDescription = "Skip session") }
-                if (s.timerType == TimerType.STOPWATCH) TextButton(onClick = { vm.addLap() }) { Text("Lap") }
-                IconButton(onClick = { vm.stop() }) { Icon(Icons.Rounded.Stop, contentDescription = "End session") }
-            }
-        }
+        // The symbol-only session row (Complete / Restart / Skip / Lap / End) was
+        // removed: those actions now live inside each profile row as
+        // ProfileTimerControls, so the dashboard no longer shows them twice.
 
 
         val l = latest
@@ -266,11 +254,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             Spacer(Modifier.height(16.dp))
             LearningReviewCard(l, vm)
         }
-        if (s != null) {
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(value = notes, onValueChange = { notes = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Session notes (optional)") }, minLines = 2)
-        }
+        // The "Session notes" text field was removed from the dashboard; the
+        // learning-review card still carries its own summary field.
         }
         FloatingActionButton(
             onClick = onNewProfile,
