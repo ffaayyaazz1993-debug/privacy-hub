@@ -118,18 +118,22 @@ object WorkspaceTemplates {
     /** Creates project/nodes with Room-generated unique ids; never reuses ids across projects. */
     suspend fun createProject(repo: FocusMapRepository, template: WorkspaceTemplate,
                               title: String, categoryOverride: String = ""): Long {
-        val pid = repo.createProject(title.trim(), description = template.purpose,
+        val projectTitle = title.trim()
+        val pid = repo.createProject(projectTitle, description = template.purpose,
             category = categoryOverride.ifBlank { template.category })
         val root = template.root ?: return pid
+        // The central node's title MUST match the name the user typed, so a new
+        // map is identified by the same word on the canvas and in the library.
+        val rootTitle = projectTitle.ifBlank { root.title }
         // repo.createProject already inserted one root. Reuse it; never create a duplicate.
         val existingRoot = repo.nodes.getByProject(pid).firstOrNull { it.parentId == null }
         val rootId = if (existingRoot != null) {
-            repo.nodes.update(existingRoot.copy(title = root.title, description = root.description,
+            repo.nodes.update(existingRoot.copy(title = rootTitle, description = root.description,
                 positionX = 0f, positionY = 0f, updatedAt = System.currentTimeMillis()))
             existingRoot.id
         } else {
             repo.nodes.insert(NodeEntity(projectId = pid, parentId = null,
-                title = root.title, description = root.description, positionX = 0f, positionY = 0f))
+                title = rootTitle, description = root.description, positionX = 0f, positionY = 0f))
         }
         suspend fun addChildren(parentId: Long, children: List<TemplateNodeSpec>, depth: Int) {
             val startY = -(children.size - 1) * 60f
