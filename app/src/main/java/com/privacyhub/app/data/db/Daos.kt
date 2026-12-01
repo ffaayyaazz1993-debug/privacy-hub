@@ -60,6 +60,8 @@ interface SessionDao {
     suspend fun getActive(): FocusSessionEntity?
     @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') ORDER BY startTimestamp ASC")
     suspend fun getActiveTimers(): List<FocusSessionEntity>
+    @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') AND profileId = :profileId ORDER BY startTimestamp ASC")
+    suspend fun getActiveTimersForProfile(profileId: Long): List<FocusSessionEntity>
     @Query("SELECT * FROM sessions WHERE status IN ('RUNNING','PAUSED') ORDER BY startTimestamp ASC")
     fun observeActiveTimers(): Flow<List<FocusSessionEntity>>
     @Query("SELECT * FROM sessions WHERE nodeId = :nodeId ORDER BY startTimestamp DESC") fun observeByNode(nodeId: Long): Flow<List<FocusSessionEntity>>

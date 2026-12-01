@@ -82,6 +82,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -202,10 +203,21 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             title = (node ?: pickedNode)?.title ?: "Focus Dashboard",
             subtitle = project?.title,
             entries = customTimers.map { p ->
-                val linked = timerRows.firstOrNull { it.profileId == p.id }
+                val linked = timerRows.lastOrNull { it.profileId == p.id }
                 FocusStartEntry(
                     title = p.name,
                     badge = linked?.let { "${it.mode.name} · ${it.status} · ${it.display}" },
+                    controls = if (linked != null) {
+                        {
+                            ProfileTimerControls(
+                                running = linked.status == "RUNNING",
+                                isStopwatch = linked.mode == TimerType.STOPWATCH,
+                                onComplete = { vm.complete() },
+                                onRestart = { vm.restart() },
+                                onEnd = { vm.stop() },
+                                onLap = { vm.addLap() })
+                        }
+                    } else null,
                     icon = when (linked?.mode ?: p.timerType) {
                         TimerType.POMODORO -> Icons.Rounded.Timer
                         TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
@@ -289,6 +301,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
     val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
+    val activeProfile by vm.active.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(TimerType.POMODORO) }
     var showElapsed by remember { mutableStateOf(false) }
@@ -318,18 +331,18 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         IconButton(onClick = onChooseNode) {
             Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
                 tint = MaterialTheme.colorScheme.primary)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text("Selected node: ${pickedNode?.title ?: "—"}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TimerType.entries.forEach { t ->
@@ -348,16 +361,22 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         OutlinedTextField(value = name, onValueChange = { name = it },
             label = { Text("Profile name") }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.fillMaxWidth().height(64.dp))
-        Spacer(Modifier.height(16.dp))
+            modifier = Modifier.fillMaxWidth().height(56.dp))
+        Spacer(Modifier.height(12.dp))
+        // The ring must reflect THIS profile's live timer (profileId match), not a
+        // hardcoded idle state — otherwise the dashboard shows a running timer
+        // while the screen inside the profile stays frozen at 25:00.
+        val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
         DottedTimerRing(clock = vm.timer, showElapsed = showElapsed,
             plannedSeconds = (loadedConfig?.workSeconds ?: settings.focusDurationSeconds).toLong(),
-            hasSession = false, label = if (showElapsed) "ELAPSED" else "25:00")
-        Spacer(Modifier.height(18.dp))
+            hasSession = linked != null,
+            label = linked?.timerType?.name ?: "25:00",
+            ringSize = 190.dp)
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             ModeControl(Icons.Rounded.Lock, "Strict Mode", maskOn, Modifier.weight(1f)) {
                 if (!maskOn && !hasOverlay) {
@@ -376,35 +395,40 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 if (whiteNoiseOn) noise.start() else noise.stop()
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = {
-            val node = pickedNode ?: suggested
-            val cfg = (loadedConfig ?: TimerConfig(
-                workSeconds = settings.focusDurationSeconds,
-                restSeconds = settings.shortBreakSeconds, rounds = 1))
-                .copy(label = name.trim())
-            val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
-            vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
-                sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
-            onStarted()
-        }, modifier = Modifier.fillMaxWidth()) { Text("Start ${mode.name}") }
-        Spacer(Modifier.height(10.dp))
-        Button(onClick = {
-            val cfg = (loadedConfig ?: TimerConfig(
-                workSeconds = settings.focusDurationSeconds,
-                restSeconds = settings.shortBreakSeconds, rounds = 1))
-                .copy(label = name.trim())
-            vm.saveCustomTimer(
-                name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
-                mode,
-                cfg,
-                id = profileId)
-            onBack()
-        }, modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
+        Spacer(Modifier.height(12.dp))
+        // Start and Save live on one row so both are reachable in a single screen
+        // without scrolling.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val node = pickedNode ?: suggested
+                val cfg = (loadedConfig ?: TimerConfig(
+                    workSeconds = settings.focusDurationSeconds,
+                    restSeconds = settings.shortBreakSeconds, rounds = 1))
+                    .copy(label = name.trim())
+                val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
+                vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
+                    sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
+                onStarted()
+            }, modifier = Modifier.weight(1f)) { Text("Start ${mode.name}", maxLines = 1) }
+            Button(onClick = {
+                val cfg = (loadedConfig ?: TimerConfig(
+                    workSeconds = settings.focusDurationSeconds,
+                    restSeconds = settings.shortBreakSeconds, rounds = 1))
+                    .copy(label = name.trim())
+                vm.saveCustomTimer(
+                    name.trim().ifBlank { "Pomodoro ${settings.focusDurationSeconds / 60}m" },
+                    mode,
+                    cfg,
+                    id = profileId
+                )
+                onBack()
+            }, modifier = Modifier.weight(1f)) { Text("Save profile", maxLines = 1) }
+        }
     }
 }
 
-private data class FocusStartEntry(val title: String, val icon: ImageVector, val badge: String? = null, val onClick: () -> Unit)
+private data class FocusStartEntry(val title: String, val icon: ImageVector, val badge: String? = null,
+                                   val controls: (@Composable () -> Unit)? = null, val onClick: () -> Unit)
 
 @Composable
 private fun FocusStartPage(title: String, subtitle: String?,
@@ -445,6 +469,10 @@ private fun FocusStartPage(title: String, subtitle: String?,
                                     Text(e.badge, style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary)
                                 }
+                                if (e.controls != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    e.controls.invoke()
+                                }
                             }
                             Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -453,6 +481,23 @@ private fun FocusStartPage(title: String, subtitle: String?,
                 }
             }
         }
+    }
+}
+
+/** Compact per-profile timer controls shown on the dashboard card. */
+@Composable
+private fun ProfileTimerControls(running: Boolean, isStopwatch: Boolean,
+                                 onComplete: () -> Unit, onRestart: () -> Unit,
+                                 onEnd: () -> Unit, onLap: () -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onRestart) { Text("Restart", style = MaterialTheme.typography.labelSmall) }
+        TextButton(onClick = onComplete) { Text("Complete", style = MaterialTheme.typography.labelSmall) }
+        if (running && isStopwatch) {
+            TextButton(onClick = onLap) { Text("Lap", style = MaterialTheme.typography.labelSmall) }
+        }
+        TextButton(onClick = onEnd) { Text("End", style = MaterialTheme.typography.labelSmall) }
     }
 }
 
@@ -476,7 +521,8 @@ private fun ModeControl(icon: ImageVector, label: String, active: Boolean,
 
 @Composable
 private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showElapsed: Boolean,
-                            plannedSeconds: Long, hasSession: Boolean, label: String) {
+                            plannedSeconds: Long, hasSession: Boolean, label: String,
+                            ringSize: Dp = 264.dp) {
     // Only this composable subscribes to the ticker: the rest of the screen
     // stays put while the countdown runs.
     val timer by clock.collectAsStateWithLifecycle()
@@ -486,7 +532,10 @@ private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showE
     val primary = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.outlineVariant
     val ticks = 60
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(264.dp)) {
+    // Ring geometry is proportional to the requested size so the profile screen
+    // can shrink it and keep Start/Save visible without scrolling.
+    val scale = ringSize / 264.dp
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
         // Static tick geometry is built once per size/colour change; only the
         // active prefix and the arc are redrawn on each timer tick.
         Box(Modifier.fillMaxSize().drawWithCache {
@@ -497,7 +546,7 @@ private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showE
             for (i in 0 until ticks) {
                 val angle = (-90f + i * 360f / ticks) * (Math.PI / 180.0).toFloat()
                 val outer = r
-                val inner = r - if (i % 5 == 0) 14.dp.toPx() else 8.dp.toPx()
+                val inner = r - if (i % 5 == 0) 14.dp.toPx() * scale else 8.dp.toPx() * scale
                 val start = Offset(cx + inner * cos(angle), cy + inner * sin(angle))
                 val end = Offset(cx + outer * cos(angle), cy + outer * sin(angle))
                 ends += start to end
@@ -512,15 +561,16 @@ private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showE
                 val active = (progress.coerceIn(0f, 1f) * ticks).toInt()
                 for (i in 0 until active) {
                     val (start, end) = ends[i]
-                    drawLine(primary, start, end, if (i % 5 == 0) 3.dp.toPx() else 1.5.dp.toPx())
+                    drawLine(primary, start, end, if (i % 5 == 0) 3.dp.toPx() * scale else 1.5.dp.toPx() * scale)
                 }
+                val arcInset = 20.dp.toPx() * scale
                 drawArc(color = primary, startAngle = -90f, sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                    useCenter = false, topLeft = Offset(cx - r + 20.dp.toPx(), cy - r + 20.dp.toPx()),
-                    size = Size(2 * (r - 20.dp.toPx()), 2 * (r - 20.dp.toPx())), style = Stroke(width = 2.dp.toPx()))
+                    useCenter = false, topLeft = Offset(cx - r + arcInset, cy - r + arcInset),
+                    size = Size(2 * (r - arcInset), 2 * (r - arcInset)), style = Stroke(width = 2.dp.toPx() * scale))
             }
         })
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(formatClock(seconds), fontSize = 42.sp, fontWeight = FontWeight.Bold)
+            Text(formatClock(seconds), fontSize = 42.sp * scale, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
