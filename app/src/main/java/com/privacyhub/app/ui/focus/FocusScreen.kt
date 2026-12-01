@@ -190,15 +190,21 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         }
 
+        // No header title/subtitle: the topic context moved into each profile row.
         FocusStartPage(
-            title = (node ?: pickedNode)?.title ?: "Focus Dashboard",
-            subtitle = project?.title,
             entries = customTimers.map { p ->
                 val linked = timerRows.lastOrNull { it.profileId == p.id }
                 FocusStartEntry(
-                    title = p.name,
-                    badge = linked?.let { "${it.mode.name} · ${it.status} · ${it.display}" },
-                    controls = if (linked != null) {
+                                    title = p.name,
+                                    badge = linked?.let { "${modeLabel(it.mode)} · ${it.status} · ${it.display}" },
+                                    nodeTitle = (node ?: pickedNode)?.title,
+                                    nodeProject = project?.title,
+                                    nodeDone = (node ?: pickedNode)?.status == NodeStatus.COMPLETED,
+                                    nodeDoneSessions = (node ?: pickedNode)?.completedSessions ?: 0,
+                                    nodePlanned = (node ?: pickedNode)?.estimatedSessions ?: 0,
+                                    onToggleDone = { (node ?: pickedNode)?.let { vm.toggleNodeDone(it) } },
+                                    onDismissNode = { if (s != null) vm.stop() else onGoMaps() },
+                                    controls = if (linked != null) {
                         {
                             ProfileTimerControls(
                                 running = linked.status == "RUNNING",
@@ -217,8 +223,10 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             }
         )
 
-        val shownNode = node ?: pickedNode
-        if (s != null || shownNode != null) {
+        // The topic context now lives inside each profile row (ProfileNodeTag), so the
+        // standalone card only appears when there is no profile row to host it.
+                val shownNode = node ?: pickedNode
+                if (customTimers.isEmpty() && (s != null || shownNode != null)) {
             Spacer(Modifier.height(16.dp))
             TaskCard(node = if (s == null || isFocus) shownNode else null, projectTitle = project?.title, session = s,
                 onToggleDone = { n -> vm.toggleNodeDone(n) },
@@ -413,11 +421,23 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     }
 }
 
+/**
+ * One dashboard profile row. [nodeTitle]..[onDismissNode] carry the mind-map
+ * topic context that used to live in a separate card below the dashboard: the
+ * completion checkbox, the session-progress dots and the dismiss action now
+ * render inside the row so the topic and the profile interoperate together.
+ */
 private data class FocusStartEntry(val title: String, val icon: ImageVector, val badge: String? = null,
-                                   val controls: (@Composable () -> Unit)? = null, val onClick: () -> Unit)
+                                   val controls: (@Composable () -> Unit)? = null,
+                                   val nodeTitle: String? = null, val nodeProject: String? = null,
+                                   val nodeDone: Boolean = false,
+                                   val nodeDoneSessions: Int = 0, val nodePlanned: Int = 0,
+                                   val onToggleDone: (() -> Unit)? = null,
+                                   val onDismissNode: (() -> Unit)? = null,
+                                   val onClick: () -> Unit)
 
 @Composable
-private fun FocusStartPage(title: String, subtitle: String?,
+private fun FocusStartPage(title: String? = null, subtitle: String? = null,
                            entries: List<FocusStartEntry>) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     var query by remember { mutableStateOf("") }
@@ -427,9 +447,13 @@ private fun FocusStartPage(title: String, subtitle: String?,
         Column(Modifier.padding(14.dp)) {
             Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
                 color = ink.copy(alpha = 0.7f))
-            Spacer(Modifier.height(4.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                color = ink)
+            // The topic title/subtitle live inside each profile row (ProfileNodeTag),
+            // so the header stays clean and has nothing extra to show.
+            if (title != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    color = ink)
+            }
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = ink.copy(alpha = 0.75f))
             Spacer(Modifier.height(10.dp))
@@ -458,6 +482,10 @@ private fun FocusStartPage(title: String, subtitle: String?,
                                 if (e.controls != null) {
                                     Spacer(Modifier.height(6.dp))
                                     e.controls.invoke()
+                                }
+                                if (e.nodeTitle != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    ProfileNodeTag(e)
                                 }
                             }
                             Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
@@ -488,6 +516,52 @@ private fun ProfileTimerControls(running: Boolean, isStopwatch: Boolean,
 }
 
 
+
+/**
+ * Topic context rendered INSIDE a dashboard profile row: the linked mind-map
+ * topic, its completion checkbox, session-progress dots and a dismiss action.
+ * This replaces the separate card that used to sit below the dashboard, so the
+ * topic and its profile share one interactive surface.
+ */
+@Composable
+private fun ProfileNodeTag(e: FocusStartEntry) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = e.nodeDone,
+            onCheckedChange = { e.onToggleDone?.invoke() },
+            modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            Text(e.nodeTitle ?: "", style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurface)
+            if (e.nodeProject != null) {
+                Text(e.nodeProject, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val dots = if (e.nodePlanned > 0) minOf(e.nodePlanned, 8)
+                   else minOf(e.nodeDoneSessions, 8)
+        if (dots > 0) {
+            Spacer(Modifier.width(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(dots) { i ->
+                    Box(Modifier.size(8.dp).background(
+                        Color(if (i < e.nodeDoneSessions) 0xFFE57373.toInt()
+                              else 0x55E57373.toInt()),
+                        CircleShape))
+                }
+            }
+        }
+        if (e.onDismissNode != null) {
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = e.onDismissNode, modifier = Modifier.size(22.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Dismiss",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
 
 @Composable
 private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showElapsed: Boolean,
