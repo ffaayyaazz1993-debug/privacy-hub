@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -143,6 +144,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     var showElapsed by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
         var menuOpen by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<Long?>(null) }
 
     DisposableEffect(fullScreen) {
         val controller = WindowCompat.getInsetsController((view.context as Activity).window, view)
@@ -203,7 +205,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                                     nodeDoneSessions = (node ?: pickedNode)?.completedSessions ?: 0,
                                     nodePlanned = (node ?: pickedNode)?.estimatedSessions ?: 0,
                                     onToggleDone = { (node ?: pickedNode)?.let { vm.toggleNodeDone(it) } },
-                                    onDismissNode = { if (s != null) vm.stop() else onGoMaps() },
+                    onDismissNode = { if (s != null) vm.stop() else onGoMaps() },
+                    onDelete = { pendingDelete = p.id },
                                     controls = if (linked != null) {
                         {
                             ProfileTimerControls(
@@ -276,6 +279,22 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
             Icon(Icons.Rounded.Add, contentDescription = "New focus profile")
+        }
+        // Destructive action is confirmed at screen level so it cannot be
+        // triggered by a stray tap inside the scrolling dashboard list.
+        pendingDelete?.let { delId ->
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text("Delete this focus profile?") },
+                text = { Text("The profile and its saved settings will be removed.") },
+                confirmButton = {
+                    TextButton(onClick = { vm.deleteCustomTimer(delId); pendingDelete = null }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                })
         }
     }
 }
@@ -434,6 +453,7 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
                                    val nodeDoneSessions: Int = 0, val nodePlanned: Int = 0,
                                    val onToggleDone: (() -> Unit)? = null,
                                    val onDismissNode: (() -> Unit)? = null,
+                                   val onDelete: () -> Unit = {},
                                    val onClick: () -> Unit)
 
 @Composable
@@ -488,8 +508,8 @@ private fun FocusStartPage(title: String? = null, subtitle: String? = null,
                                     ProfileNodeTag(e)
                                 }
                             }
-                            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(4.dp))
+                            ProfileRowMenu(onEdit = e.onClick, onDelete = e.onDelete)
                         }
                     }
                 }
@@ -516,6 +536,29 @@ private fun ProfileTimerControls(running: Boolean, isStopwatch: Boolean,
 }
 
 
+
+/**
+ * Standard overflow (three-dot) menu for a dashboard profile row: Edit opens
+ * the profile editor (same target as tapping the row), Delete asks the screen
+ * for confirmation before removing the profile.
+ */
+@Composable
+private fun ProfileRowMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(28.dp)) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = "Profile actions",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Edit") },
+                onClick = { expanded = false; onEdit() })
+            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                onClick = { expanded = false; onDelete() })
+        }
+    }
+}
 
 /**
  * Topic context rendered INSIDE a dashboard profile row: the linked mind-map
