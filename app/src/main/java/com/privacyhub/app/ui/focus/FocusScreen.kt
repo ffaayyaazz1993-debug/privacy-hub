@@ -101,6 +101,7 @@ import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerType
 import com.privacyhub.app.domain.model.TimerConfig
+import com.privacyhub.app.domain.pomodoro.MultiTimerMonitor
 import com.privacyhub.app.privacy.MaskStore
 import com.privacyhub.app.service.MaskService
 import com.privacyhub.app.ui.animation.IosMotion
@@ -127,6 +128,7 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     val latest by vm.latestCompletedFocus.collectAsStateWithLifecycle()
     val intervalInfo by vm.intervalInfo.collectAsStateWithLifecycle("")
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
+    val timerRows by MultiTimerMonitor.rows.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
 
@@ -200,15 +202,16 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
             title = (node ?: pickedNode)?.title ?: "Focus Dashboard",
             subtitle = project?.title,
             entries = customTimers.map { p ->
+                val linked = timerRows.firstOrNull { it.profileId == p.id }
                 FocusStartEntry(
                     title = p.name,
-                    icon = when (p.timerType) {
+                    badge = linked?.let { "${it.mode.name} · ${it.status} · ${it.display}" },
+                    icon = when (linked?.mode ?: p.timerType) {
                         TimerType.POMODORO -> Icons.Rounded.Timer
                         TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
                         else -> Icons.Rounded.SkipNext
                     }) { onOpenProfile(p.id) }
-            },
-            onGoTimers = onGoTimers
+            }
         )
 
         val shownNode = node ?: pickedNode
@@ -380,7 +383,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 workSeconds = settings.focusDurationSeconds,
                 restSeconds = settings.shortBreakSeconds, rounds = 1))
                 .copy(label = name.trim())
-            vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, cfg.workSeconds, cfg)
+            val planned = if (mode == TimerType.STOPWATCH) 0 else cfg.workSeconds
+            vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
+                sessionName = name.trim().ifBlank { mode.name }, profileId = profileId)
             onStarted()
         }, modifier = Modifier.fillMaxWidth()) { Text("Start ${mode.name}") }
         Spacer(Modifier.height(10.dp))
@@ -399,22 +404,19 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     }
 }
 
-private data class FocusStartEntry(val title: String, val icon: ImageVector, val onClick: () -> Unit)
+private data class FocusStartEntry(val title: String, val icon: ImageVector, val badge: String? = null, val onClick: () -> Unit)
 
 @Composable
 private fun FocusStartPage(title: String, subtitle: String?,
-                           entries: List<FocusStartEntry>, onGoTimers: () -> Unit) {
+                           entries: List<FocusStartEntry>) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     var query by remember { mutableStateOf("") }
     val shown = entries.filter { it.title.contains(query.trim(), ignoreCase = true) }
     Card(Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
-                    color = ink.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
-                TextButton(onClick = onGoTimers) { Text("Active timers") }
-            }
+            Text("FOCUS DASHBOARD", style = MaterialTheme.typography.labelSmall,
+                color = ink.copy(alpha = 0.7f))
             Spacer(Modifier.height(4.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 color = ink)
@@ -436,9 +438,14 @@ private fun FocusStartPage(title: String, subtitle: String?,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(e.title, style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f))
+                            Column(Modifier.weight(1f)) {
+                                Text(e.title, style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                if (e.badge != null) {
+                                    Text(e.badge, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                             Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
