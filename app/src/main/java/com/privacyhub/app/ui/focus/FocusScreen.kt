@@ -635,7 +635,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         style = MaterialTheme.typography.labelLarge) },
                     textStyle = MaterialTheme.typography.labelLarge,
                     singleLine = true,
-                    modifier = Modifier.width(100.dp)
+                    modifier = Modifier.width(160.dp)
                 )
                 // Save on the same line as everything else.
                 Button(onClick = {
