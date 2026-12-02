@@ -537,6 +537,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // resume focus) and Pause/Resume share a slot (Pause while running,
         // Resume while paused). There is no Stop button. A short-break button
         // sits beside them and a small Save sits below.
+        // All action buttons share one line: Start/Skip/Restart, Pause/Resume,
+        // Break, and Save — no separate Save row beneath them.
         Row(Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
@@ -578,36 +580,39 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
             // Pomodoro-style short break: starts the settings-configured rest
-            // duration on this profile's own node, so the cycle focus → short
-            // break → focus works without leaving the profile.
+            // duration on this profile's own node, so the cycle focus -> short
+            // break -> focus works without leaving the profile.
             if (node != null && !isBreak) {
                 OutlinedButton(onClick = {
                     vm.startBreak(node.projectId, node.id, profileId,
                         overrideSeconds = breakMinutes * 60 + breakSeconds)
                 }, contentPadding = pad) { Text("Break", maxLines = 1) }
             }
+            // Save on the same line as the other actions.
+            Button(onClick = {
+                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                          restSeconds = breakMinutes * 60 + breakSeconds,
+                          label = name)
+                vm.saveCustomTimer(
+                    name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
+                    mode, cfg, id = profileId)
+                onBack()
+            }, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
+                Text("Save", style = MaterialTheme.typography.labelMedium)
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        // Small Save action, centred and clearly secondary to the timer controls.
-        Button(onClick = {
-            // The profile name is the selected node's title, so an unlinked
-            // profile has nothing meaningful to save yet.
-            val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                .copy(workSeconds = focusMinutes * 60 + focusSeconds,
-                      restSeconds = breakMinutes * 60 + breakSeconds,
-                      label = name)
-            vm.saveCustomTimer(
-                name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
-                mode,
-                cfg,
-                id = profileId
-            )
-            onBack()
-        }, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
-            Text("Save", style = MaterialTheme.typography.labelMedium)
-        }
+
+        // When the session is paused, show the profile name at the bottom —
+        // from where it started up to where the user hit Pause.
+        if (linked != null && linked.status == SessionStatus.PAUSED) {
+            Text(name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
+}
 
 /**
  * One dashboard profile row. [nodeTitle]..[onDismissNode] carry the mind-map
