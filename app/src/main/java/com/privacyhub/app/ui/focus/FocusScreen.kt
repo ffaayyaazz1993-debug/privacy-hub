@@ -1,12 +1,15 @@
 package com.privacyhub.app.ui.focus
 
 import android.app.Activity
+import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
@@ -612,6 +615,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // from 00:00 up to where the user hit Pause — plus a name field and
         // Save button, all on ONE line so nothing is misaligned.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
+            val ctx = LocalContext.current
             val elapsed = timer?.elapsedSeconds ?: 0L
             val mins = elapsed / 60
             val secs = elapsed % 60
@@ -646,6 +650,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         label = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
                     )
                     vm.saveCustomTimer(elapsedName, mode, cfg, id = profileId)
+                    val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
+                    Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""
                 }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
                     Text("Save", maxLines = 1)
