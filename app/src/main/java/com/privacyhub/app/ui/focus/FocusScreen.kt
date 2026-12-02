@@ -429,9 +429,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // screen size and the button's own size are known.
         LaunchedEffect(profileBoxSize, fabSize) {
             if (profileBoxSize.width > 0 && fabSize.width > 0) {
-                // 64px clearance above the system nav bar so the button is not
-                // flush against the bottom edge.
-                fabTargetX = ((profileBoxSize.width - fabSize.width) / 2).toFloat()
+                // Default the floating button to sit at the bottom-right corner
+                // (just below the Save button in the elapsed row) instead of the
+                // top-left corner. 16px margin from right and bottom edges.
+                fabTargetX = (profileBoxSize.width - fabSize.width - 16f).toFloat()
                 fabTargetY = (profileBoxSize.height - fabSize.height - 64f).toFloat()
             }
         }
