@@ -3,9 +3,15 @@ package com.privacyhub.app.ui.focus
 import android.app.Activity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.atan2
+import kotlin.math.sqrt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +55,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -58,22 +65,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -330,23 +342,35 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // they are saved into this profile's own config, independent of the global
     // Settings sliders (which remain the fallback for a never-saved profile).
     var focusMinutes by remember { mutableIntStateOf(25) }
-    var breakMinutes by remember { mutableIntStateOf(5) }
-    LaunchedEffect(profileId) {
-        if (profileId != 0L) {
-            vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
-                savedName = t.name
-                mode = t.timerType
-                loadedConfig = cfg
-                if (cfg.workSeconds > 0) focusMinutes = cfg.workSeconds / 60
-                if (cfg.restSeconds > 0) breakMinutes = cfg.restSeconds / 60
+        var focusSeconds by remember { mutableIntStateOf(0) }
+        var breakMinutes by remember { mutableIntStateOf(5) }
+        var breakSeconds by remember { mutableIntStateOf(0) }
+        // Which duration the single rotary dial is currently driving.
+        var dialTarget by remember { mutableStateOf("Focus") }
+        LaunchedEffect(profileId) {
+            if (profileId != 0L) {
+                vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
+                    savedName = t.name
+                    mode = t.timerType
+                    loadedConfig = cfg
+                    if (cfg.workSeconds > 0) {
+                        focusMinutes = (cfg.workSeconds / 60).coerceIn(0, 60)
+                        focusSeconds = cfg.workSeconds % 60
+                    }
+                    if (cfg.restSeconds > 0) {
+                        breakMinutes = (cfg.restSeconds / 60).coerceIn(0, 60)
+                        breakSeconds = cfg.restSeconds % 60
+                    }
+                }
+            } else {
+                loadedConfig = TimerConfig(workSeconds = settings.focusDurationSeconds,
+                    restSeconds = settings.shortBreakSeconds, rounds = 1)
+                focusMinutes = (settings.focusDurationSeconds / 60).coerceIn(0, 60)
+                focusSeconds = settings.focusDurationSeconds % 60
+                breakMinutes = (settings.shortBreakSeconds / 60).coerceIn(0, 60)
+                breakSeconds = settings.shortBreakSeconds % 60
             }
-        } else {
-            loadedConfig = TimerConfig(workSeconds = settings.focusDurationSeconds,
-                restSeconds = settings.shortBreakSeconds, rounds = 1)
-            focusMinutes = settings.focusDurationSeconds / 60
-            breakMinutes = settings.shortBreakSeconds / 60
         }
-    }
 
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.
@@ -358,117 +382,138 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val name = node?.title?.trim().orEmpty().ifBlank { savedName }
     val priority = NodePriority.from(node?.priority ?: 0)
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    // Back to the original top-to-bottom order the profile screen always had: the
+        // profile title, then Priority, then Timer mode, then the dial — one centred
+        // column. Nothing is moved to the left or right rail any more.
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back",
+                        modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+            // The node picker, its title and the priority pill share one compact row
+        // instead of stacking, which frees the vertical space the clock needs.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back") }
-            Spacer(Modifier.weight(1f))
-            Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onChooseNode, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            if (priority != NodePriority.NONE) {
+                Spacer(Modifier.width(6.dp))
+                PriorityPill(priority)
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        IconButton(onClick = onChooseNode) {
-            Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
-                tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.height(4.dp))
-        // No "Profile name" field: the selected node's title IS the profile name,
-        // so it is displayed as the screen title instead of an editable field.
-        Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary)
-        if (priority != NodePriority.NONE) {
-            Spacer(Modifier.height(4.dp))
-            PriorityPill(priority)
-        }
-        Spacer(Modifier.height(12.dp))
+Spacer(Modifier.height(8.dp))
+        // Priority sits first, exactly where this screen always had it.
         Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        // Priority is node data: a tap writes straight to the node, so the
-        // profile's Save button has nothing to do with it.
-        if (node != null) {
-            Row(Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        // Priority is node data: a pick writes straight to the node, so the
+        // profile's Save button has nothing to do with it. Four chips became a
+        // drop-down, which keeps the block short.
+        var priorityOpen by remember { mutableStateOf(false) }
+        val shape = RoundedCornerShape(10.dp)
+        Box(Modifier.width(190.dp)) {
+            Row(Modifier.fillMaxWidth().clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                    .clickable { priorityOpen = true }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(priority.label, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(expanded = priorityOpen,
+                onDismissRequest = { priorityOpen = false }) {
                 NodePriority.entries.forEach { p ->
-                    val active = p == priority
-                    val shape = RoundedCornerShape(10.dp)
-                    Box(Modifier.clip(shape)
-                            .background(if (active) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                                          else MaterialTheme.colorScheme.outline, shape)
-                            .clickable { vm.setNodePriority(node, p) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        Text(p.label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    DropdownMenuItem(text = { Text(p.label) },
+                        onClick = {
+                            priorityOpen = false
+                            if (node != null) vm.setNodePriority(node, p)
+                        })
                 }
             }
-        } else {
-            Text("Link a node first", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(12.dp))
-        // Timer numbers: the user picks any duration for this profile here.
-        Text("Durations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        // Timer mode second, directly below priority as it always was.
+        Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        DurationStepper("Focus", focusMinutes, max = 180) { focusMinutes = it }
-        Spacer(Modifier.height(6.dp))
-        DurationStepper("Short break", breakMinutes, max = 60) { breakMinutes = it }
+        val activeBg = MaterialTheme.colorScheme.primaryContainer
+        val idleBg = MaterialTheme.colorScheme.surfaceVariant
+        val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
+        val idleFg = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            TIMER_MODES.forEach { (label, t) ->
+                val active = mode == t
+                Box(Modifier.clip(shape)
+                        .background(if (active) activeBg else idleBg)
+                        .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                      else MaterialTheme.colorScheme.outline, shape)
+                        .clickable { mode = t }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                        color = if (active) activeFg else idleFg)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        // Which duration the single dial is driving.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(
+            6.dp, Alignment.CenterHorizontally)) {
+            listOf("Focus", "Short break").forEach { target ->
+                val active = target == dialTarget
+                Box(Modifier.clip(shape)
+                        .background(if (active) activeBg else idleBg)
+                        .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                      else MaterialTheme.colorScheme.outline, shape)
+                        .clickable { dialTarget = target }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    Text(target, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                        color = if (active) activeFg else idleFg)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // The dial comes last, centred below the two mode blocks, exactly where
+        // the ring always sat on this screen.
+        val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
+        val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
+        val dialMinutes = if (dialTarget == "Focus") focusMinutes else breakMinutes
+        val dialSeconds = if (dialTarget == "Focus") focusSeconds else breakSeconds
+        RotaryDurationDial(
+            minutes = dialMinutes,
+            seconds = dialSeconds,
+            onMinutes = { value ->
+                if (dialTarget == "Focus") focusMinutes = value else breakMinutes = value
+            },
+            onSeconds = { value ->
+                if (dialTarget == "Focus") focusSeconds = value else breakSeconds = value
+            },
+            clock = vm.timer,
+            live = linked != null,
+            ascent = mode == TimerType.STOPWATCH,
+            dialSize = 210.dp)
         Spacer(Modifier.height(4.dp))
         Text("Save keeps these numbers on this profile.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
-        Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            TIMER_MODES.forEach { (label, t) ->
-                val active = mode == t
-                val shape = RoundedCornerShape(10.dp)
-                Box(Modifier.clip(shape)
-                        .background(if (active) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                                      else MaterialTheme.colorScheme.outline, shape)
-                        .clickable { mode = t }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)) {
-                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        // The ring must reflect THIS profile's live timer (profileId match), not a
-        // hardcoded idle state — otherwise the dashboard shows a running timer
-        // while the screen inside the profile stays frozen at 25:00.
-        val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
-        // A break session must read as a break, not as its underlying countdown
-        // mode, otherwise the ring label says "Descent" during a 5-minute rest.
-        val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
-        val ringLabel = linked?.let { s ->
-            when (s.type) {
-                SessionType.SHORT_BREAK -> "Short break"
-                SessionType.LONG_BREAK -> "Long break"
-                else -> modeLabel(s.timerType)
-            }
-        } ?: modeLabel(mode)
-        // While a break runs, the ring must count that break's own duration
-        // down, otherwise it freezes on the profile's 25:00 planned value.
-        val ringPlanned = if (isBreak) (linked?.plannedDurationSeconds
-                                ?: (breakMinutes * 60).toLong()).toLong()
-                          else (focusMinutes * 60).toLong()
-        DottedTimerRing(clock = vm.timer, showElapsed = false,
-            plannedSeconds = ringPlanned,
-            hasSession = linked != null,
-            label = ringLabel,
-            ringSize = 190.dp)
-        Spacer(Modifier.height(16.dp))
         // One row of superimposed action pairs. Start/Restart/Skip share a slot (Start
         // while idle, Restart on a running focus timer, Skip to leave a break and
         // resume focus) and Pause/Resume share a slot (Pause while running,
@@ -481,10 +526,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             if (linked == null) {
                 Button(onClick = {
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                        .copy(workSeconds = focusMinutes * 60,
-                              restSeconds = breakMinutes * 60,
+                        .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                              restSeconds = breakMinutes * 60 + breakSeconds,
                               label = name)
-                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60
+                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
                     vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
                         sessionName = name.ifBlank { mode.name }, profileId = profileId)
                     // Stay on this screen: the very same slot must now render as
@@ -496,10 +541,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 // the profile's own focus timer on the same node.
                 OutlinedButton(onClick = {
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                        .copy(workSeconds = focusMinutes * 60,
-                              restSeconds = breakMinutes * 60,
+                        .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                              restSeconds = breakMinutes * 60 + breakSeconds,
                               label = name)
-                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60
+                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
                     vm.skipBreakAndResume(node?.projectId ?: 0L, node?.id ?: 0L, profileId,
                         resumeType = mode, plannedSeconds = planned, config = cfg,
                         sessionName = name)
@@ -520,7 +565,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             if (node != null && !isBreak) {
                 OutlinedButton(onClick = {
                     vm.startBreak(node.projectId, node.id, profileId,
-                        overrideSeconds = breakMinutes * 60)
+                        overrideSeconds = breakMinutes * 60 + breakSeconds)
                 }, contentPadding = pad) { Text("Break", maxLines = 1) }
             }
         }
@@ -530,8 +575,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             // The profile name is the selected node's title, so an unlinked
             // profile has nothing meaningful to save yet.
             val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                .copy(workSeconds = focusMinutes * 60,
-                      restSeconds = breakMinutes * 60,
+                .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                      restSeconds = breakMinutes * 60 + breakSeconds,
                       label = name)
             vm.saveCustomTimer(
                 name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
@@ -543,8 +588,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
             Text("Save", style = MaterialTheme.typography.labelMedium)
         }
+        }
     }
-}
 
 /**
  * One dashboard profile row. [nodeTitle]..[onDismissNode] carry the mind-map
@@ -673,45 +718,250 @@ private fun ProfileRowMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
     }
 }
 
-/**
- * Duration row for a profile: type any minute count (1..max) or step by 1.
- * Per-profile durations live in the profile's own TimerConfig, so each profile
- * can carry its own focus and break lengths independent of the global setting.
- */
-@Composable
-private fun DurationStepper(label: String, minutes: Int, max: Int, onChange: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f))
-        TextButton(onClick = { if (minutes > 1) onChange(minutes - 1) },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
-            Text("−", style = MaterialTheme.typography.titleMedium)
-        }
-        // Free-form entry: any minute value the user wants, clamped on commit.
-        var text by remember(minutes) { mutableStateOf(minutes.toString()) }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }.take(3)
-                text = digits
-                digits.toIntOrNull()?.let { n ->
-                    onChange(n.coerceIn(1, max).takeIf { it > 0 } ?: 1)
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.width(72.dp),
-            textStyle = MaterialTheme.typography.bodyMedium)
-        Text(" min", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = { if (minutes < max) onChange(minutes + 1) },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
-            Text("+", style = MaterialTheme.typography.titleMedium)
-        }
-    }
+/** Screen angle (degrees, 0 = right, positive = clockwise) of a touch point. */
+private fun angleDegrees(offset: Offset, size: IntSize): Float {
+    val dx = offset.x - size.width / 2f
+    val dy = offset.y - size.height / 2f
+    if (dx == 0f && dy == 0f) return 0f
+    return Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
 }
 
-/** Small coloured label for a node priority, reused on card and profile screen. */
+/** One tick per unit: a full turn sweeps 60 of them. */
+private const val DEG_PER_UNIT = 6f
+
+/**
+ * Nested rotary timer dial with two independent hands.
+ *
+ * Outer ring drives MINUTES (0..60), inner ring drives SECONDS (0..60). Each
+ * hand is a separate arrow with its own drag zone, so you can grab either one
+ * and turn it. The dial that runs the session turns its hands like a real
+ * clock: the seconds arrow sweeps every second, the minutes arrow steps every
+ * minute.
+ *
+ * Direction is tied to the profile's timer mode:
+ *  - Ascent (STOPWATCH): only clockwise is accepted, values rise 0 -> 60.
+ *  - Descent (COUNTDOWN): only anti-clockwise is accepted, values fall 60 -> 0.
+ *
+ * There is deliberately no numeric read-out in the middle: the two arrows on
+ * their own rings are the whole display.
+ */
+@Composable
+fun RotaryDurationDial(
+    minutes: Int, seconds: Int,
+    onMinutes: (Int) -> Unit, onSeconds: (Int) -> Unit,
+    modifier: Modifier = Modifier, dialSize: Dp = 240.dp,
+    // Live session overlay: when supplied the hands run off the session clock
+    // instead of the settable values, and dragging still edits the setpoint.
+    clock: StateFlow<FocusViewModel.TimerUiState>? = null,
+    live: Boolean = false,
+    ascent: Boolean = true,
+) {
+    val cs = MaterialTheme.colorScheme
+    // Only this composable subscribes to the ticker, same as the ring it replaced.
+    val timer by clock?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf<FocusViewModel.TimerUiState?>(null) }
+    // While live, the seconds arrow sweeps continuously and the minute
+    // arrow advances one unit per minute, exactly like a real clock.
+    val liveRemaining = timer?.takeIf { live }?.remainingSeconds
+    // Live seconds drive BOTH arrows: seconds arrow sweeps every second of the
+    // one-minute lap, minute arrow steps once a minute. Because the lap counter
+    // is elapsed time, the face reads 00:00 the instant Start is tapped in either
+    // mode, instead of jumping to the saved setpoint.
+    val liveElapsed = timer?.takeIf { live }?.elapsedSeconds
+    // Reused across frames: numerals sit inside the tick ring, so they are drawn
+    // with a framework Paint rather than a composable per tick.
+    val numeralPaint = remember { Paint() }
+    // Gesture-owned copies: the pointer lambda must not depend on recomposing
+    // parameters, otherwise every emitted value would restart the detector.
+    val dialMinutes = remember { mutableIntStateOf(minutes.coerceIn(0, 60)) }
+    val dialSeconds = remember { mutableIntStateOf(seconds.coerceIn(0, 59)) }
+    // Seconds of one full sweep are used to drive the live arrows.
+    // Seconds position on the 60-unit lap (0..59 with a fractional part), so the
+    // seconds arrow sweeps smoothly instead of ticking.
+    val liveSecondsNow = if (liveElapsed != null) (liveElapsed % 60L).toFloat() else 0f
+    // Minutes position on its own 60-unit lap. Real clocks glide the minute hand
+    // through the whole minute — 60 seconds carry it 6 degrees — so it keeps its
+    // fractional seconds rather than stepping once per minute.
+    val liveMinutesNow = if (liveElapsed != null) ((liveElapsed % 3600L).toFloat() / 60f) else 0f
+    LaunchedEffect(minutes) {
+        val m = minutes.coerceIn(0, 60)
+        if (m != dialMinutes.intValue) dialMinutes.intValue = m
+    }
+    LaunchedEffect(seconds) {
+        val s = seconds.coerceIn(0, 59)
+        if (s != dialSeconds.intValue) dialSeconds.intValue = s
+    }
+
+    Box(modifier.size(dialSize).pointerInput(Unit) {
+        // Manual gesture loop instead of detectDragGestures, for two reasons:
+        // 1. the down is consumed up front so the surrounding verticalScroll
+        //    cannot steal the finger mid-turn and drop the dial;
+        // 2. every drag is applied one tick at a time, so a fast sweep can never
+        //    jump several units in a single event.
+        var lastAngle = -1f
+        var editingMinutes = false
+        // Fractional ticks carried between events. A normal drag arrives as many
+        // small MOVE events (each a few degrees), so per-event rounding would drop
+        // nearly all of the movement and the arrow would barely inch along. The
+        // carry accumulates those fractions and only emits whole ticks.
+        var carry = 0f
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume()
+            lastAngle = angleDegrees(down.position, size)
+            val half = minOf(size.width, size.height) / 2f
+            val rad = down.position.x - size.width / 2f
+            val radY = down.position.y - size.height / 2f
+            // Anywhere past the seconds ring belongs to the minutes arrow.
+            editingMinutes = sqrt(rad * rad + radY * radY) > half * 0.60f
+            carry = 0f
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.changedToUpIgnoreConsumed()) { lastAngle = -1f; break }
+                val angle = angleDegrees(change.position, size)
+                if (lastAngle >= 0f) {
+                    var delta = angle - lastAngle
+                    // Shortest signed arc, so a wrap past 0/360 never jumps wildly.
+                    while (delta > 180f) delta -= 360f
+                    while (delta < -180f) delta += 360f
+                    // HARD direction gate: only the arc that matches this profile's
+                    // mode is honoured. Ascent counts clockwise turns (value rises
+                    // 0→60); Descent counts anti-clockwise turns (value falls 60→0).
+                    val turned = delta * if (ascent) 1f else -1f
+                    if (turned > 0f) {
+                        carry += turned / DEG_PER_UNIT
+                        val unit = if (ascent) 1 else -1
+                        while (carry >= 1f) {
+                            val next = if (editingMinutes) dialMinutes.intValue + unit
+                            else dialSeconds.intValue + unit
+                            // Range walls: stop and drop the carry so it never
+                            // stacks up and fires a jump once the hand is freed.
+                            if (next < 0 || next > if (editingMinutes) 60 else 59) {
+                                carry = 0f
+                                break
+                            }
+                            if (editingMinutes) {
+                                dialMinutes.intValue = next
+                                onMinutes(next)
+                            } else {
+                                dialSeconds.intValue = next
+                                onSeconds(next)
+                            }
+                            carry -= 1f
+                        }
+                    }
+                }
+                lastAngle = angle
+                change.consume()
+            }
+        }
+    }) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = minOf(this.size.width, this.size.height) * 0.46f
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val degree = (Math.PI / 180.0).toFloat()
+            // --- outer minutes ring: 60 ticks, every fifth major and numbered ---
+            drawCircle(color = cs.surfaceVariant, radius = r, center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx()))
+            for (i in 0 until 60) {
+                val major = i % 5 == 0
+                val a = (-90f + i * 6f) * degree
+                val len = if (major) 16.dp.toPx() else 8.dp.toPx()
+                val inner = r - len
+                drawLine(
+                    color = if (major) cs.primary else cs.outlineVariant,
+                    start = Offset(cx + inner * cos(a), cy + inner * sin(a)),
+                    end = Offset(cx + r * cos(a), cy + r * sin(a)),
+                    strokeWidth = if (major) 3.dp.toPx() else 1.5.dp.toPx())
+            }
+            // Numerals 5..60 just inside the minutes ring.
+            drawIntoCanvas { canvas ->
+                val p = numeralPaint.asFrameworkPaint()
+                p.isAntiAlias = true
+                p.textSize = 10.sp.toPx()
+                p.color = cs.onSurfaceVariant.toArgb()
+                p.textAlign = android.graphics.Paint.Align.CENTER
+                val numeralRadius = r * 0.78f
+                for (i in 0 until 12) {
+                    val a = (-90f + (i + 1) * 30f) * degree
+                    val nx = cx + numeralRadius * cos(a)
+                    val ny = cy + numeralRadius * sin(a) - (p.descent() + p.ascent()) / 2f
+                    // The 12 o'clock mark reads 00: the lap counter starts at zero,
+                    // so the top position is never written as 60.
+                    val n = (i + 1) * 5
+                    canvas.nativeCanvas.drawText(if (n == 60) "00" else "$n", nx, ny, p)
+                }
+            }
+            // --- inner seconds ring: nested inside the minutes ring ---
+            val sr = r * 0.58f
+            drawCircle(color = cs.outlineVariant, radius = sr, center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx()))
+            for (i in 0 until 60) {
+                val major = i % 5 == 0
+                val a = (-90f + i * 6f) * degree
+                val len = if (major) 9.dp.toPx() else 5.dp.toPx()
+                val inner = sr - len
+                drawLine(
+                    color = if (major) cs.onSurfaceVariant else cs.outlineVariant,
+                    start = Offset(cx + inner * cos(a), cy + inner * sin(a)),
+                    end = Offset(cx + sr * cos(a), cy + sr * sin(a)),
+                    strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx())
+            }
+            // Seconds numerals 5..55 on the inner ring, smaller.
+            drawIntoCanvas { canvas ->
+                val p = numeralPaint.asFrameworkPaint()
+                p.isAntiAlias = true
+                p.textSize = 8.sp.toPx()
+                p.color = cs.onSurfaceVariant.toArgb()
+                p.textAlign = android.graphics.Paint.Align.CENTER
+                val numeralRadius = sr * 0.80f
+                for (i in 0 until 12) {
+                    val a = (-90f + (i + 1) * 30f) * degree
+                    val nx = cx + numeralRadius * cos(a)
+                    val ny = cy + numeralRadius * sin(a) - (p.descent() + p.ascent()) / 2f
+                    // Same 00-at-top convention as the minutes ring.
+                    val n = (i + 1) * 5
+                    canvas.nativeCanvas.drawText(if (n == 60) "00" else "$n", nx, ny, p)
+                }
+            }
+            // --- arrows ---
+            // While a session runs both arrows are driven from elapsed seconds, so
+            // they both sit at 12 o'clock the moment Start is tapped and then move
+            // like a real clock (the minute hand glides, the seconds arrow ticks).
+            val secAngle = if (liveElapsed != null) {
+                (-90f + liveSecondsNow * 6f) * degree
+            } else (-90f + dialSeconds.intValue * 6f) * degree
+            val minAngle = if (liveElapsed != null) {
+                (-90f + liveMinutesNow * 6f) * degree
+            } else (-90f + dialMinutes.intValue * 6f) * degree
+            // Minutes arrow reaches the minutes ring.
+            val minLen = r * 0.88f
+            drawLine(color = cs.onSurface,
+                start = Offset(cx + r * 0.14f * cos(minAngle), cy + r * 0.14f * sin(minAngle)),
+                end = Offset(cx + minLen * cos(minAngle), cy + minLen * sin(minAngle)),
+                strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+            // Seconds arrow reaches the nested seconds ring.
+            val secLen = sr * 0.82f
+            drawLine(color = cs.error,
+                start = Offset(cx + r * 0.06f * cos(secAngle), cy + r * 0.06f * sin(secAngle)),
+                end = Offset(cx + secLen * cos(secAngle), cy + secLen * sin(secAngle)),
+                strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+            // Hub so the two arrows share a visible pivot.
+            drawCircle(color = cs.onSurface, radius = 4.dp.toPx(), center = Offset(cx, cy))
+        }
+        // Labels only: the middle is empty by design, so nothing collides.
+        Text(if (ascent) "Ascent · 0 → 60" else "Descent · 60 → 0",
+            style = MaterialTheme.typography.labelSmall,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
+        Text(if (ascent) "clockwise" else "anti-clockwise",
+            style = MaterialTheme.typography.labelSmall,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
+    }
+}
 @Composable
 fun PriorityPill(priority: NodePriority) {
     if (priority == NodePriority.NONE) return
@@ -778,63 +1028,6 @@ private fun ProfileNodeTag(e: FocusStartEntry) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun DottedTimerRing(clock: StateFlow<FocusViewModel.TimerUiState>, showElapsed: Boolean,
-                            plannedSeconds: Long, hasSession: Boolean, label: String,
-                            ringSize: Dp = 264.dp) {
-    // Only this composable subscribes to the ticker: the rest of the screen
-    // stays put while the countdown runs.
-    val timer by clock.collectAsStateWithLifecycle()
-    val progress = timer.progress
-    val seconds = if (showElapsed) (plannedSeconds - timer.remainingSeconds).coerceAtLeast(0)
-                  else if (hasSession) timer.remainingSeconds else plannedSeconds
-    val primary = MaterialTheme.colorScheme.primary
-    val dim = MaterialTheme.colorScheme.outlineVariant
-    val ticks = 60
-    // Ring geometry is proportional to the requested size so the profile screen
-    // can shrink it and keep Start/Save visible without scrolling.
-    val scale = ringSize / 264.dp
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringSize)) {
-        // Static tick geometry is built once per size/colour change; only the
-        // active prefix and the arc are redrawn on each timer tick.
-        Box(Modifier.fillMaxSize().drawWithCache {
-            val cx = size.width / 2; val cy = size.height / 2
-            val r = minOf(size.width, size.height) * 0.44f
-            val minor = Path(); val major = Path()
-            val ends = ArrayList<Pair<Offset, Offset>>(ticks)
-            for (i in 0 until ticks) {
-                val angle = (-90f + i * 360f / ticks) * (Math.PI / 180.0).toFloat()
-                val outer = r
-                val inner = r - if (i % 5 == 0) 14.dp.toPx() * scale else 8.dp.toPx() * scale
-                val start = Offset(cx + inner * cos(angle), cy + inner * sin(angle))
-                val end = Offset(cx + outer * cos(angle), cy + outer * sin(angle))
-                ends += start to end
-                val path = if (i % 5 == 0) major else minor
-                path.moveTo(start.x, start.y); path.lineTo(end.x, end.y)
-            }
-            val minorStroke = Stroke(width = 1.5.dp.toPx())
-            val majorStroke = Stroke(width = 3.dp.toPx())
-            onDrawBehind {
-                drawPath(minor, dim, style = minorStroke)
-                drawPath(major, dim, style = majorStroke)
-                val active = (progress.coerceIn(0f, 1f) * ticks).toInt()
-                for (i in 0 until active) {
-                    val (start, end) = ends[i]
-                    drawLine(primary, start, end, if (i % 5 == 0) 3.dp.toPx() * scale else 1.5.dp.toPx() * scale)
-                }
-                val arcInset = 20.dp.toPx() * scale
-                drawArc(color = primary, startAngle = -90f, sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                    useCenter = false, topLeft = Offset(cx - r + arcInset, cy - r + arcInset),
-                    size = Size(2 * (r - arcInset), 2 * (r - arcInset)), style = Stroke(width = 2.dp.toPx() * scale))
-            }
-        })
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(formatClock(seconds), fontSize = 42.sp * scale, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

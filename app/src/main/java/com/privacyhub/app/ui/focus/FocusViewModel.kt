@@ -50,7 +50,11 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     val active: StateFlow<FocusSessionEntity?> = repo.sessions.observeActive()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    data class TimerUiState(val remainingSeconds: Long = 0L, val progress: Float = 0f)
+    data class TimerUiState(val remainingSeconds: Long = 0L, val progress: Float = 0f,
+                            // Seconds since the session started, for every mode: the
+                            // profile clock drives both its arrows off this so they
+                            // both read 00:00 the instant Start is tapped.
+                            val elapsedSeconds: Long = 0L)
 
     /**
      * A dashboard profile together with the mind-map node it is linked to.
@@ -83,7 +87,8 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     val timer: StateFlow<TimerUiState> = combine(active, ticker) { s, now ->
         if (s == null) TimerUiState()
         else when (s.timerType) {
-            TimerType.STOPWATCH -> TimerUiState(TimerMath.elapsedSeconds(s, now), 0f)
+            TimerType.STOPWATCH -> TimerUiState(TimerMath.elapsedSeconds(s, now), 0f,
+                TimerMath.elapsedSeconds(s, now))
             TimerType.INTERVAL -> {
                 val cfg = runCatching {
                     if (s.configJson.isBlank()) TimerConfig()
@@ -91,9 +96,11 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
                 }.getOrDefault(TimerConfig())
                 val st = TimerMath.intervalState(s, now, cfg)
                 val total = cfg.preparationSeconds + cfg.workSeconds * cfg.rounds + cfg.restSeconds * (cfg.rounds - 1)
-                TimerUiState(st.remaining, if (total > 0) st.totalElapsed.toFloat() / total else 0f)
+                TimerUiState(st.remaining, if (total > 0) st.totalElapsed.toFloat() / total else 0f,
+                    st.totalElapsed.toLong())
             }
-            else -> TimerUiState(Pomodoro.remainingSeconds(s, now), Pomodoro.progress(s, now))
+            else -> TimerUiState(Pomodoro.remainingSeconds(s, now), Pomodoro.progress(s, now),
+                Pomodoro.elapsedSeconds(s, now))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimerUiState())
 
