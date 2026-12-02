@@ -603,6 +603,11 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         val idleBg = MaterialTheme.colorScheme.surfaceVariant
         val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
         val idleFg = MaterialTheme.colorScheme.onSurfaceVariant
+
+        // Gap between the Priority / Timer mode dropdowns row and the Focus /
+        // Short break tabs row so they don't touch each other.
+        Spacer(Modifier.height(8.dp))
+
         // Which duration the single dial is driving.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(
             6.dp, Alignment.CenterHorizontally)) {
