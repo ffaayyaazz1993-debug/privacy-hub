@@ -11,7 +11,9 @@ import com.privacyhub.app.data.db.CustomTimerEntity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -358,6 +361,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     var savedName by remember { mutableStateOf("") }
     // Name the user types for the paused elapsed-time snapshot.
     var elapsedName by remember { mutableStateOf("") }
+    // Floating action button position — draggable within profile bounds only.
+    var fabX by remember { mutableStateOf(0f) }
+    var fabY by remember { mutableStateOf(0f) }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
@@ -629,6 +635,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             }
         }
 
+        Spacer(Modifier.height(8.dp))
+
         // When the session is paused, show elapsed time at the bottom —
         // from 00:00 up to where the user hit Pause — plus a name field and
         // Save button, all on ONE line so nothing is misaligned.
@@ -657,7 +665,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         style = MaterialTheme.typography.labelLarge) },
                     textStyle = MaterialTheme.typography.labelLarge,
                     singleLine = true,
-                    modifier = Modifier.width(140.dp)
+                    modifier = Modifier.width(100.dp)
                 )
                 // Save on the same line as everything else.
                 Button(onClick = {
@@ -680,7 +688,25 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             }
         FloatingActionButton(
             onClick = { showActivitiesDialog = true },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            modifier = Modifier
+                .graphicsLayer { translationX = fabX; translationY = fabY }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        var prevPos: Offset? = null
+                        while (true) {
+                            val change = awaitPointerEvent()
+                            for (pos in change.changes) {
+                                if (pos.pressed && prevPos != null) {
+                                    fabX += pos.position.x - prevPos!!.x
+                                    fabY += pos.position.y - prevPos!!.y
+                                }
+                                prevPos = pos.position
+                            }
+                            if (!change.changes.any { it.pressed }) break
+                        }
+                    }
+                },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
