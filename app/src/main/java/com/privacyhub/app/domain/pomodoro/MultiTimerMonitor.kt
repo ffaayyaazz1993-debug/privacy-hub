@@ -40,6 +40,9 @@ object MultiTimerMonitor {
         val laps: List<Long>,
         val profileId: Long = 0L,
         val profileName: String? = null,
+        // Raw seconds since the session started, so a card dial can draw
+        // its two hands exactly like the profile screen's dial does.
+        val elapsedSeconds: Long = 0L,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -102,6 +105,7 @@ object MultiTimerMonitor {
             display = display, progress = progress.coerceIn(0f, 1f), laps = laps,
             profileId = s.profileId,
             profileName = profile?.name,
+            elapsedSeconds = elapsed,
         )
     }
 }

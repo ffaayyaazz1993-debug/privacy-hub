@@ -264,10 +264,15 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                         }
                     } else null,
                     icon = when (linked?.mode ?: p.timerType) {
-                        TimerType.POMODORO -> Icons.Rounded.Timer
-                        TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
-                        else -> Icons.Rounded.SkipNext
-                    }) { onOpenProfile(p.id) }
+                                            TimerType.POMODORO -> Icons.Rounded.Timer
+                                            TimerType.STOPWATCH -> Icons.Rounded.PlayArrow
+                                            else -> Icons.Rounded.SkipNext
+                                        },
+                                        // The card dial reads the same seconds the profile screen's
+                                        // dial reads, so the outer card mirrors the inner timer.
+                                        dialElapsed = linked?.elapsedSeconds,
+                                        dialAscent = linked?.mode == TimerType.STOPWATCH,
+                                        ) { onOpenProfile(p.id) }
             }
         )
 
@@ -830,8 +835,12 @@ private data class FocusStartEntry(val title: String, val icon: ImageVector, val
                                    val priority: NodePriority = NodePriority.NONE,
                                    val onToggleDone: (() -> Unit)? = null,
                                    val onDismissNode: (() -> Unit)? = null,
-                                   val onDelete: () -> Unit = {},
-                                   val onClick: () -> Unit)
+                                                                      val onDelete: () -> Unit = {},
+                                                                      // Live session seconds behind the card dial, or null
+                                                                      // when this profile has no session to read.
+                                                                      val dialElapsed: Long? = null,
+                                                                      val dialAscent: Boolean = true,
+                                                                      val onClick: () -> Unit)
 
 @Composable
 private fun FocusStartPage(title: String? = null, subtitle: String? = null,
@@ -869,11 +878,27 @@ private fun FocusStartPage(title: String? = null, subtitle: String? = null,
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surface)) {
                             Row(Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(e.icon, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(8.dp))
+                                                            verticalAlignment = Alignment.CenterVertically) {
+                                                            // A live session draws the same two-hand dial the
+                                                            // profile screen shows, right on the card; with no
+                                                            // session the plain mode icon stays.
+                                                            if (e.dialElapsed != null) {
+                                                                val dialMins = ((e.dialElapsed / 60L) % 60L).toInt()
+                                                                val dialSecs = (e.dialElapsed % 60L).toInt()
+                                                                RotaryDurationDial(
+                                                                    minutes = dialMins,
+                                                                    seconds = dialSecs,
+                                                                    onMinutes = {},
+                                                                    onSeconds = {},
+                                                                    ascent = e.dialAscent,
+                                                                    dialSize = 64.dp)
+                                                                Spacer(Modifier.width(8.dp))
+                                                            } else {
+                                                            Icon(e.icon, contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(20.dp))
+                                                            Spacer(Modifier.width(8.dp))
+                                                            }
                                 Column(Modifier.weight(1f)) {
                                     Text(e.title, style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface)
