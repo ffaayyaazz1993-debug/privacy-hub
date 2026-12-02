@@ -773,7 +773,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         label = savedLabel,
                         profileId = profileId,
                     )
-                    vm.saveCustomTimer(savedLabel, mode, cfg, id = profileId)
+                    vm.saveCustomTimer(savedLabel, mode, cfg)
                     Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""
                 }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
