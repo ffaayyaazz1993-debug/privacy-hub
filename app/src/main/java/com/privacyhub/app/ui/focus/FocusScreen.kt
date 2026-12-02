@@ -410,107 +410,107 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // column. Nothing is moved to the left or right rail any more.
         Box(Modifier.fillMaxSize()) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back",
-                        modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
-                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            }
-            // The node picker, its title and the priority pill share one compact row
-        // instead of stacking, which frees the vertical space the clock needs.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onChooseNode, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            if (priority != NodePriority.NONE) {
-                Spacer(Modifier.width(6.dp))
-                PriorityPill(priority)
-            }
-        }
-        // Priority (left) and Timer mode (right) share one top line,
-        // mirrored across the screen width.
-        val shape = RoundedCornerShape(10.dp)
-        Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top) {
-            // LEFT — Priority drop-down
-            Column {
-                Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                var priorityOpen by remember { mutableStateOf(false) }
-                Box(Modifier.wrapContentWidth()) {
-                    Row(Modifier.wrapContentWidth().clip(shape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                            .clickable { priorityOpen = true }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(priority.label, style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back",
+                            modifier = Modifier.size(16.dp))
                     }
-                    DropdownMenu(expanded = priorityOpen,
-                        onDismissRequest = { priorityOpen = false }) {
-                        NodePriority.entries.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.label) },
-                                onClick = {
-                                    priorityOpen = false
-                                    if (node != null) vm.setNodePriority(node, p)
-                                })
+                    Spacer(Modifier.weight(1f))
+                    Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                // The node picker, its title and the priority pill share one compact row
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onChooseNode, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (priority != NodePriority.NONE) {
+                        Spacer(Modifier.width(4.dp))
+                        PriorityPill(priority)
+                    }
+                }
+                // Priority (left) and Timer mode (right) share one top line,
+                // mirrored across the screen width.
+                val shape = RoundedCornerShape(8.dp)
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top) {
+                    // LEFT — Priority drop-down
+                    Column {
+                        Text("Priority", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(4.dp))
+                        var priorityOpen by remember { mutableStateOf(false) }
+                        Box(Modifier.wrapContentWidth()) {
+                            Row(Modifier.wrapContentWidth().clip(shape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                                    .clickable { priorityOpen = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(priority.label, style = MaterialTheme.typography.labelMedium)
+                                Spacer(Modifier.width(3.dp))
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(expanded = priorityOpen,
+                                onDismissRequest = { priorityOpen = false }) {
+                                NodePriority.entries.forEach { p ->
+                                    DropdownMenuItem(text = { Text(p.label) },
+                                        onClick = {
+                                            priorityOpen = false
+                                            if (node != null) vm.setNodePriority(node, p)
+                                        })
+                                }
+                            }
+                        }
+                    }
+                    // RIGHT — Timer mode drop-down
+                    Column {
+                        Text("Timer mode", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(4.dp))
+                        var timerModeOpen by remember { mutableStateOf(false) }
+                        Box(Modifier.wrapContentWidth()) {
+                            Row(Modifier.wrapContentWidth().clip(shape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                                    .clickable { timerModeOpen = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(modeLabel(mode), style = MaterialTheme.typography.labelMedium)
+                                Spacer(Modifier.width(3.dp))
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(expanded = timerModeOpen,
+                                onDismissRequest = { timerModeOpen = false }) {
+                                TIMER_MODES.forEach { (label, t) ->
+                                    DropdownMenuItem(text = { Text(label) },
+                                        onClick = {
+                                            timerModeOpen = false
+                                            mode = t
+                                        })
+                                }
+                            }
                         }
                     }
                 }
-            }
-            // RIGHT — Timer mode drop-down
-            Column {
-                Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                var timerModeOpen by remember { mutableStateOf(false) }
-                Box(Modifier.wrapContentWidth()) {
-                    Row(Modifier.wrapContentWidth().clip(shape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                            .clickable { timerModeOpen = true }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(modeLabel(mode), style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp))
-                    }
-                    DropdownMenu(expanded = timerModeOpen,
-                        onDismissRequest = { timerModeOpen = false }) {
-                        TIMER_MODES.forEach { (label, t) ->
-                            DropdownMenuItem(text = { Text(label) },
-                                onClick = {
-                                    timerModeOpen = false
-                                    mode = t
-                                })
-                        }
-                    }
+                TextButton(onClick = { showActivitiesDialog = true }) {
+                    Text("Saved Pomodoro Activities", maxLines = 1,
+                        style = MaterialTheme.typography.labelMedium)
                 }
-            }
-        }
-        TextButton(onClick = { showActivitiesDialog = true }) {
-            Text("Saved Pomodoro Activities", maxLines = 1)
-        }
-        Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
         val activeBg = MaterialTheme.colorScheme.primaryContainer
         val idleBg = MaterialTheme.colorScheme.surfaceVariant
         val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
@@ -521,17 +521,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             listOf("Focus", "Short break").forEach { target ->
                 val active = target == dialTarget
                 Box(Modifier.clip(shape)
-                        .background(if (active) activeBg else idleBg)
-                        .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                                      else MaterialTheme.colorScheme.outline, shape)
-                        .clickable { dialTarget = target }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    Text(target, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                        color = if (active) activeFg else idleFg)
+                    .background(if (active) activeBg else idleBg)
+                    .border(1.dp, if (active) MaterialTheme.colorScheme.primary
+                                  else MaterialTheme.colorScheme.outline, shape)
+                    .clickable { dialTarget = target }
+                    .padding(horizontal = 6.dp, vertical = 3.dp)) {
+                Text(target, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    color = if (active) activeFg else idleFg)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         // The dial comes last, centred below the two mode blocks, exactly where
         // the ring always sat on this screen.
         val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
@@ -551,11 +551,11 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             live = linked != null,
             ascent = mode == TimerType.STOPWATCH,
             dialSize = 280.dp)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
         Text("Save keeps these numbers on this profile.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         // One row of superimposed action pairs. Start/Restart/Skip share a slot (Start
         // while idle, Restart on a running focus timer, Skip to leave a break and
         // resume focus) and Pause/Resume share a slot (Pause while running,
@@ -564,9 +564,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // All action buttons share one line: Start/Skip/Restart, Pause/Resume,
         // Break, and Save — no separate Save row beneath them.
         Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
-            val pad = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+            val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             if (linked == null) {
                 Button(onClick = {
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
@@ -638,7 +638,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             val mins = elapsed / 60
             val secs = elapsed % 60
             Row(Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Elapsed time.
                 Text(String.format("%02d:%02d", mins, secs),
@@ -657,7 +657,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         style = MaterialTheme.typography.labelLarge) },
                     textStyle = MaterialTheme.typography.labelLarge,
                     singleLine = true,
-                    modifier = Modifier.width(160.dp)
+                    modifier = Modifier.width(140.dp)
                 )
                 // Save on the same line as everything else.
                 Button(onClick = {
@@ -672,7 +672,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     vm.saveCustomTimer(savedLabel, mode, cfg, id = profileId)
                     Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""
-                }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+                }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
                     Text("Save", maxLines = 1)
                 }
             }
