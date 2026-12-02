@@ -653,12 +653,38 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // resume focus) and Pause/Resume share a slot (Pause while running,
         // Resume while paused). There is no Stop button. A short-break button
         // sits beside them and a small Save sits below.
-        // All action buttons share one line: Start/Skip/Restart, Pause/Resume,
-        // Break, and Save — no separate Save row beneath them.
-        Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically) {
-            val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+        // The Short break tab has its own action set: Break, Stop, Reset.
+                // The Focus tab row below is untouched — Start/Skip/Restart,
+                // Pause/Resume and Save all still share one line.
+                if (dialTarget == "Short break") {
+                    Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        // Start this profile's own short-break countdown on its node.
+                        OutlinedButton(
+                            onClick = {
+                                if (node != null) {
+                                    vm.startBreak(node.projectId, node.id, profileId,
+                                        overrideSeconds = breakMinutes * 60 + breakSeconds)
+                                }
+                            },
+                            contentPadding = pad
+                        ) { Text("Break", maxLines = 1) }
+                        // Stop ends the running session outright.
+                        OutlinedButton(onClick = { vm.stop() }, contentPadding = pad) {
+                            Text("Stop", maxLines = 1)
+                        }
+                        // Reset restarts the current session from the top.
+                        OutlinedButton(onClick = { vm.restart() }, contentPadding = pad) {
+                            Text("Reset", maxLines = 1)
+                        }
+                    }
+                } else {
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             if (linked == null) {
                 Button(onClick = {
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
@@ -707,12 +733,13 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
                     mode, cfg, id = profileId)
                 onBack()
-            }, contentPadding = pad) {
-                Text("Save", maxLines = 1)
-            }
-        }
+                            }, contentPadding = pad) {
+                                Text("Save", maxLines = 1)
+                            }
+                        }
+                        }
 
-        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(8.dp))
         // Paused row — sits inside the scrollable flow, right after the action
         // buttons, so it lands midway between the action row and the bottom of
         // the screen (not pinned flush at the bottom). When the session isn't
