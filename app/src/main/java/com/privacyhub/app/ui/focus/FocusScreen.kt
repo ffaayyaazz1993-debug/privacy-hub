@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -706,9 +707,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
 
         Spacer(Modifier.height(8.dp))
 
-        // When the session is paused, show elapsed time at the bottom —
-        // from 00:00 up to where the user hit Pause — plus a name field and
-        // Save button, all on ONE line so nothing is misaligned.
+        // When the session is paused, show the name field first, then the elapsed
+        // time (00:00 up to where the user hit Pause) and the pomodoro marker,
+        // then the Save button — all on ONE line so nothing is misaligned.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
             val ctx = LocalContext.current
             val elapsed = timer?.elapsedSeconds ?: 0L
@@ -717,16 +718,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             Row(Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
-                // Elapsed time.
-                Text(String.format("%02d:%02d", mins, secs),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface)
-                // Symbolic pomodoro marker — not text.
-                Text("🍅",
-                    style = MaterialTheme.typography.titleMedium)
-                // Name field is compact: a placeholder (not a floating label,
-                // which makes the box tall) and a narrow fixed width, so it
-                // matches the buttons above and below.
+                // Name field first, then the elapsed number. The field leads
+                // because it is the thing the user acts on; the clock is read.
+                // A placeholder (not a floating label, which makes the box tall)
+                // and a narrow fixed width keep it aligned with the buttons.
                 OutlinedTextField(
                     value = elapsedName,
                     onValueChange = { elapsedName = it },
@@ -734,8 +729,18 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         style = MaterialTheme.typography.labelLarge) },
                     textStyle = MaterialTheme.typography.labelLarge,
                     singleLine = true,
+                    // Chamfered corners: the four corners are cut straight at 45°
+                    // instead of rounded, so the box reads as a beveled plate.
+                    shape = CutCornerShape(8.dp),
                     modifier = Modifier.width(100.dp)
                 )
+                // Elapsed time, from 00:00 up to where the user hit Pause.
+                Text(String.format("%02d:%02d", mins, secs),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                // Symbolic pomodoro marker — not text.
+                Text("🍅",
+                    style = MaterialTheme.typography.titleMedium)
                 // Save on the same line as everything else.
                 Button(onClick = {
                     val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
