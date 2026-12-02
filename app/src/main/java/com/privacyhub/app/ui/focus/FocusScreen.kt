@@ -382,6 +382,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // Profile container and FAB sizes, so a drag can be clamped inside the profile.
     var profileBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var fabSize by remember { mutableStateOf(IntSize.Zero) }
+    // The active profile row for this screen's profileId — used by the dial,
+    // the action buttons and the paused row (which is pinned at Box level,
+    // outside the scrollable Column, so it must be declared outside the Column).
+    val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
@@ -609,7 +613,6 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         Spacer(Modifier.height(6.dp))
         // The dial comes last, centred below the two mode blocks, exactly where
         // the ring always sat on this screen.
-        val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
         val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
         val dialMinutes = if (dialTarget == "Focus") focusMinutes else breakMinutes
         val dialSeconds = if (dialTarget == "Focus") focusSeconds else breakSeconds
@@ -705,16 +708,22 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }
 
         Spacer(Modifier.height(8.dp))
-
-        // When the session is paused, show the name field first, then the elapsed
-        // time (00:00 up to where the user hit Pause) and the pomodoro marker,
-        // then the Save button — all on ONE line so nothing is misaligned.
+            }
+        // Paused row — pinned to the bottom center of the profile Box, just
+        // above the bottom edge (above the system nav bar). It sits outside the
+        // scrollable Column so it stays at the bottom regardless of how much
+        // content is above it. When the session isn't paused this renders
+        // nothing, so there's no wasted space.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
             val ctx = LocalContext.current
             val elapsed = timer?.elapsedSeconds ?: 0L
             val mins = elapsed / 60
             val secs = elapsed % 60
-            Row(Modifier.fillMaxWidth(),
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Name field first, then the elapsed number. The field leads
@@ -764,7 +773,6 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
         }
-            }
         FloatingActionButton(
             onClick = { },
             modifier = Modifier
