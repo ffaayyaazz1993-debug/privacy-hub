@@ -423,6 +423,19 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }
         PomodoroActivitiesDialog(showActivitiesDialog, { showActivitiesDialog = false }, profileActivities)
 
+        // Default the floating button to sit near the bottom center of the screen
+        // (below the elapsed row) instead of the top-left corner, so it is not
+        // stranded up top when the profile is first opened. Computed once both the
+        // screen size and the button's own size are known.
+        LaunchedEffect(profileBoxSize, fabSize) {
+            if (profileBoxSize.width > 0 && fabSize.width > 0) {
+                // 64px clearance above the system nav bar so the button is not
+                // flush against the bottom edge.
+                fabTargetX = ((profileBoxSize.width - fabSize.width) / 2).toFloat()
+                fabTargetY = (profileBoxSize.height - fabSize.height - 64f).toFloat()
+            }
+        }
+
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.
     // The node is resolved through this profile's own latest session so editing
