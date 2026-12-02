@@ -417,69 +417,78 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 PriorityPill(priority)
             }
         }
-Spacer(Modifier.height(8.dp))
-        // Priority keeps its place in the order but sits against the left
-        // edge of the screen: its label and drop-down are both
-        // Start-aligned inside this centred column.
-        Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.Start))
-                Spacer(Modifier.height(6.dp))
-        // Priority is node data: a pick writes straight to the node, so the
-        // profile's Save button has nothing to do with it. Four chips became a
-        // drop-down, which keeps the block short.
-        var priorityOpen by remember { mutableStateOf(false) }
+        // Priority (left) and Timer mode (right) share one top line,
+        // mirrored across the screen width.
         val shape = RoundedCornerShape(10.dp)
-        Box(Modifier.wrapContentWidth().align(Alignment.Start)) {
-            // The drop-down hugs its own label: no fixed width, no
-            // fillMaxWidth, so the box is only as wide as the text plus the
-            // arrow and padding.
-            Row(Modifier.wrapContentWidth().clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                    .clickable { priorityOpen = true }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(priority.label, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp))
-            }
-            DropdownMenu(expanded = priorityOpen,
-                onDismissRequest = { priorityOpen = false }) {
-                NodePriority.entries.forEach { p ->
-                    DropdownMenuItem(text = { Text(p.label) },
-                        onClick = {
-                            priorityOpen = false
-                            if (node != null) vm.setNodePriority(node, p)
-                        })
+        Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top) {
+            // LEFT — Priority drop-down
+            Column {
+                Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                var priorityOpen by remember { mutableStateOf(false) }
+                Box(Modifier.wrapContentWidth()) {
+                    Row(Modifier.wrapContentWidth().clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                            .clickable { priorityOpen = true }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(priority.label, style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp))
+                    }
+                    DropdownMenu(expanded = priorityOpen,
+                        onDismissRequest = { priorityOpen = false }) {
+                        NodePriority.entries.forEach { p ->
+                            DropdownMenuItem(text = { Text(p.label) },
+                                onClick = {
+                                    priorityOpen = false
+                                    if (node != null) vm.setNodePriority(node, p)
+                                })
+                        }
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        // Timer mode second, directly below priority as it always was.
-        Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        val activeBg = MaterialTheme.colorScheme.primaryContainer
-        val idleBg = MaterialTheme.colorScheme.surfaceVariant
-        val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
-        val idleFg = MaterialTheme.colorScheme.onSurfaceVariant
-        Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            TIMER_MODES.forEach { (label, t) ->
-                val active = mode == t
-                Box(Modifier.clip(shape)
-                        .background(if (active) activeBg else idleBg)
-                        .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                                      else MaterialTheme.colorScheme.outline, shape)
-                        .clickable { mode = t }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                        color = if (active) activeFg else idleFg)
+            // RIGHT — Timer mode drop-down
+            Column {
+                Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                var timerModeOpen by remember { mutableStateOf(false) }
+                Box(Modifier.wrapContentWidth()) {
+                    Row(Modifier.wrapContentWidth().clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                            .clickable { timerModeOpen = true }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(modeLabel(mode), style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp))
+                    }
+                    DropdownMenu(expanded = timerModeOpen,
+                        onDismissRequest = { timerModeOpen = false }) {
+                        TIMER_MODES.forEach { (label, t) ->
+                            DropdownMenuItem(text = { Text(label) },
+                                onClick = {
+                                    timerModeOpen = false
+                                    mode = t
+                                })
+                        }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
+        val activeBg = MaterialTheme.colorScheme.primaryContainer
+        val idleBg = MaterialTheme.colorScheme.surfaceVariant
+        val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
+        val idleFg = MaterialTheme.colorScheme.onSurfaceVariant
         // Which duration the single dial is driving.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(
             6.dp, Alignment.CenterHorizontally)) {
