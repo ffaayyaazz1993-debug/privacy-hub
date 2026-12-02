@@ -625,13 +625,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 // Symbolic pomodoro marker — not text.
                 Text("🍅",
                     style = MaterialTheme.typography.titleMedium)
-                // Name field takes the remaining width.
+                // Name field is compact: a placeholder (not a floating label,
+                // which makes the box tall) and a narrow fixed width, so it
+                // matches the buttons above and below.
                 OutlinedTextField(
                     value = elapsedName,
                     onValueChange = { elapsedName = it },
-                    label = { Text("Name this elapsed time") },
+                    placeholder = { Text("Name", maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge) },
+                    textStyle = MaterialTheme.typography.labelLarge,
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.width(100.dp)
                 )
                 // Save on the same line as everything else.
                 Button(onClick = {
