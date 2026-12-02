@@ -723,7 +723,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Name field first, then the elapsed number. The field leads
