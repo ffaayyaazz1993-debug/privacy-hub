@@ -642,7 +642,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // All action buttons share one line: Start/Skip/Restart, Pause/Resume,
         // Break, and Save — no separate Save row beneath them.
         Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
             val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             if (linked == null) {
