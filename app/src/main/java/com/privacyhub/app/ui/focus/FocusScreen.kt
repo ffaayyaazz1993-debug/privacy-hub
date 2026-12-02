@@ -408,10 +408,11 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // Back to the original top-to-bottom order the profile screen always had: the
         // profile title, then Priority, then Timer mode, then the dial — one centred
         // column. Nothing is moved to the left or right rail any more.
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(30.dp)) {
                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back",
@@ -675,6 +676,15 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     Text("Save", maxLines = 1)
                 }
             }
+        }
+            }
+        FloatingActionButton(
+            onClick = { showActivitiesDialog = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
+            Icon(imageVector = Icons.Rounded.Add, contentDescription = "Add Pomodoro activity")
         }
     }
 }
