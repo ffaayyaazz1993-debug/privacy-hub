@@ -15,4 +15,5 @@ data class TimerConfig(
     val autoTransitions: Boolean = false,
     val detoxProfileId: Long? = null,
     val label: String = "",
+    val profileId: Long = 0L,
 )

@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
+import com.google.gson.Gson
+import com.privacyhub.app.data.db.CustomTimerEntity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -343,6 +345,16 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val activeProfile by vm.active.collectAsStateWithLifecycle()
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     val timer by vm.timer.collectAsStateWithLifecycle()
+    val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
+    val gson = remember { Gson() }
+    var profileActivities by remember { mutableStateOf<List<Pair<CustomTimerEntity, TimerConfig>>>(emptyList()) }
+    var showActivitiesDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(profileId, customTimers) {
+        profileActivities = customTimers.mapNotNull { t ->
+            val cfg = gson.fromJson(t.configJson, TimerConfig::class.java) ?: TimerConfig()
+            if (cfg.profileId == profileId) t to cfg else null
+        }.sortedByDescending { it.first.createdAt }
+    }
     var savedName by remember { mutableStateOf("") }
     // Name the user types for the paused elapsed-time snapshot.
     var elapsedName by remember { mutableStateOf("") }
@@ -381,6 +393,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 breakSeconds = settings.shortBreakSeconds % 60
             }
         }
+        PomodoroActivitiesDialog(showActivitiesDialog, { showActivitiesDialog = false }, profileActivities)
 
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.
@@ -493,6 +506,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
         }
+        TextButton(onClick = { showActivitiesDialog = true }) {
+            Text("Saved Pomodoro Activities", maxLines = 1)
+        }
         Spacer(Modifier.height(10.dp))
         val activeBg = MaterialTheme.colorScheme.primaryContainer
         val idleBg = MaterialTheme.colorScheme.surfaceVariant
@@ -601,7 +617,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                     .copy(workSeconds = focusMinutes * 60 + focusSeconds,
                           restSeconds = breakMinutes * 60 + breakSeconds,
-                          label = name)
+                          label = name,
+                          profileId = profileId)
                 vm.saveCustomTimer(
                     name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
                     mode, cfg, id = profileId)
@@ -643,14 +660,15 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 )
                 // Save on the same line as everything else.
                 Button(onClick = {
+                    val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
                     val cfg = TimerConfig(
                         workSeconds = focusMinutes * 60 + focusSeconds,
                         restSeconds = breakMinutes * 60 + breakSeconds,
                         rounds = 1,
-                        label = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
+                        label = savedLabel,
+                        profileId = profileId,
                     )
-                    vm.saveCustomTimer(elapsedName, mode, cfg, id = profileId)
-                    val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
+                    vm.saveCustomTimer(savedLabel, mode, cfg, id = profileId)
                     Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""
                 }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
@@ -1041,8 +1059,51 @@ fun RotaryDurationDial(
             // Hub so the two arrows share a visible pivot.
             drawCircle(color = cs.onSurface, radius = 4.dp.toPx(), center = Offset(cx, cy))
             }
+        }
+    }
+@Composable
+private fun PomodoroActivitiesDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    activities: List<Pair<CustomTimerEntity, TimerConfig>>
+) {
+    if (!show) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Saved Pomodoro Activities") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        text = {
+            Column(Modifier.width(260.dp)) {
+                if (activities.isEmpty()) {
+                    Text("No saved activities yet.",
+                        style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    activities.forEach { pair ->
+                        val t = pair.first
+                        val cfg = pair.second
+                        Row(Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(t.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.weight(1f))
+                            Column {
+                                Text("${cfg.workSeconds / 60}m ${cfg.workSeconds % 60}s",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(java.text.SimpleDateFormat("dd/MM HH:mm",
+                                    java.util.Locale.getDefault()).format(t.createdAt),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                    }
+                }
             }
         }
+    )
+}
 @Composable
 fun PriorityPill(priority: NodePriority) {
     if (priority == NodePriority.NONE) return
