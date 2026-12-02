@@ -736,6 +736,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         .width(140.dp)
                         .height(30.dp)
                 )
+                // Small gap between the pill field and the elapsed number so the
+                // two are not cramped against each other.
+                Spacer(Modifier.width(8.dp))
                 // Elapsed time, from 00:00 up to where the user hit Pause.
                 Text(String.format("%02d:%02d", mins, secs),
                     style = MaterialTheme.typography.titleMedium,
