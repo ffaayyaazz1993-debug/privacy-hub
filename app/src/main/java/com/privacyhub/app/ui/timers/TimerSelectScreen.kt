@@ -198,11 +198,13 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
             Spacer(Modifier.height(12.dp))
             Text("My Timers", style = MaterialTheme.typography.titleSmall)
             TextButton(onClick = { showSave = true }) { Text("Save current as new configuration") }
-            if (customTimers.isEmpty()) {
+            // Elapsed-time snapshots are records, not configurations.
+            val savedConfigs = customTimers.filterNot { it.isElapsedRecord() }
+            if (savedConfigs.isEmpty()) {
                 Text("No saved configurations yet.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            customTimers.forEach { c ->
+            savedConfigs.forEach { c ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -224,7 +226,15 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                         TextButton(onClick = {
                             scope.launch {
                                 val fresh = repo.customTimers.get(c.id) ?: return@launch
-                                repo.customTimers.insert(fresh.copy(id = 0, name = fresh.name + " (copy)",
+                                // A copy is a new standalone profile: reset the owner
+                                // link (profileId) and clear any record marker, so it
+                                // never reads as another profile's elapsed record.
+                                val cfg = runCatching {
+                                    gson.fromJson(fresh.configJson, TimerConfig::class.java)
+                                }.getOrNull() ?: TimerConfig()
+                                repo.customTimers.insert(fresh.copy(id = 0,
+                                    name = fresh.name + " (copy)",
+                                    configJson = gson.toJson(cfg.copy(profileId = 0L, elapsedRecord = false)),
                                     createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()))
                             }
                         }) { Text("Copy") }
@@ -280,6 +290,17 @@ private fun NumberField(label: String, value: Int, onChange: (Int) -> Unit) {
     OutlinedTextField(value = value.toString(),
         onValueChange = { onChange(it.toIntOrNull()?.coerceIn(0, 600) ?: 0) },
         label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+}
+
+/**
+ * True for an elapsed-time snapshot saved from a profile's paused row: an
+ * activity record, not a reusable configuration, so it never lists here.
+ */
+private fun CustomTimerEntity.isElapsedRecord(): Boolean {
+    if (configJson.isBlank()) return false
+    val cfg = runCatching { Gson().fromJson(configJson, TimerConfig::class.java) }.getOrNull()
+        ?: return false
+    return cfg.elapsedRecord
 }
 
 private fun savedSummary(c: CustomTimerEntity): String {

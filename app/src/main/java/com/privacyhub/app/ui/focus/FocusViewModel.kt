@@ -64,6 +64,20 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     data class ProfileEntry(val timer: com.privacyhub.app.data.db.CustomTimerEntity,
                             val node: NodeEntity?, val projectTitle: String?)
 
+    /** True for an elapsed-time snapshot row saved from a profile's paused row. */
+    private fun isElapsedRecord(t: com.privacyhub.app.data.db.CustomTimerEntity): Boolean {
+        if (t.configJson.isBlank()) return false
+        val cfg = runCatching {
+            gson.fromJson(t.configJson, TimerConfig::class.java)
+        }.getOrNull() ?: return false
+        if (cfg.elapsedRecord) return true
+        // Rows saved before the marker existed: a snapshot always carries its
+        // OWNER profile's id — never its own row id and never 0. A profile row
+        // is either its own profile (profileId == id) or unlinked (0), and
+        // copies reset profileId to 0, so only records fall through here.
+        return cfg.profileId != 0L && cfg.profileId != t.id
+    }
+
     /** Profiles with their resolved node, live from Room. */
     val profiles: StateFlow<List<ProfileEntry>> =
         combine(repo.observeCustomTimers(), repo.observeLatestSessionPerProfile(),
@@ -71,7 +85,10 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
             val nodesById = nodes.associateBy { it.id }
             val projectsById = projects.associateBy { it.id }
             val latestByProfile = latest.associateBy { it.profileId }
-            timers.map { t ->
+            // Elapsed-time snapshots are activity records, not profiles: they
+            // live inside their profile's Saved Pomodoro Activities dialog, so
+            // they must never surface as dashboard profile cards.
+            timers.filterNot { isElapsedRecord(it) }.map { t ->
                 val session = latestByProfile[t.id]
                 val node = session?.let { nodesById[it.nodeId] }
                 ProfileEntry(timer = t, node = node,

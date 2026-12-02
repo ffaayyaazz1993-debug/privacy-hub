@@ -16,4 +16,8 @@ data class TimerConfig(
     val detoxProfileId: Long? = null,
     val label: String = "",
     val profileId: Long = 0L,
+    // True only for elapsed-time snapshots saved from the paused row. They are
+    // activity records owned by a profile (profileId points at the owner), not
+    // profiles themselves, so list UIs must never show them as profile cards.
+    val elapsedRecord: Boolean = false,
 )

@@ -790,14 +790,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 Button(onClick = {
                     val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
                     val cfg = TimerConfig(
-                        // The elapsed time between Start and Pause — what the
-                        // user actually ran — not the rotary dial setting.
-                        workSeconds = (mins * 60 + secs).toInt(),
-                        restSeconds = breakMinutes * 60 + breakSeconds,
-                        rounds = 1,
-                        label = savedLabel,
-                        profileId = profileId,
-                    )
+                                            // The elapsed time between Start and Pause — what the
+                                            // user actually ran — not the rotary dial setting.
+                                            workSeconds = (mins * 60 + secs).toInt(),
+                                            restSeconds = breakMinutes * 60 + breakSeconds,
+                                            rounds = 1,
+                                            label = savedLabel,
+                                            profileId = profileId,
+                                            // A record, not a profile: it belongs to this profile's
+                                            // Saved Pomodoro Activities dialog, never the dashboard.
+                                            elapsedRecord = true,
+                                        )
                     vm.saveCustomTimer(savedLabel, mode, cfg)
                     Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""
