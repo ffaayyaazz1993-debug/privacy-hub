@@ -544,9 +544,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // All action buttons share one line: Start/Skip/Restart, Pause/Resume,
         // Break, and Save — no separate Save row beneath them.
         Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
-            val pad = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            val pad = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
             if (linked == null) {
                 Button(onClick = {
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
@@ -609,36 +609,42 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }
 
         // When the session is paused, show elapsed time at the bottom —
-        // from 00:00 up to where the user hit Pause — plus a text field to
-        // give that snapshot a name and save it as a custom timer.
+        // from 00:00 up to where the user hit Pause — plus a name field and
+        // Save button, all on ONE line so nothing is misaligned.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
             val elapsed = timer?.elapsedSeconds ?: 0L
             val mins = elapsed / 60
             val secs = elapsed % 60
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${"%02d".format(mins)}:${"%02d".format(secs)}",
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                // Elapsed time.
+                Text(String.format("%02d:%02d", mins, secs),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(8.dp))
+                // Symbolic pomodoro marker — not text.
+                Text("🍅",
+                    style = MaterialTheme.typography.titleMedium)
+                // Name field takes the remaining width.
                 OutlinedTextField(
                     value = elapsedName,
                     onValueChange = { elapsedName = it },
                     label = { Text("Name this elapsed time") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 260.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.height(8.dp))
+                // Save on the same line as everything else.
                 Button(onClick = {
                     val cfg = TimerConfig(
                         workSeconds = focusMinutes * 60 + focusSeconds,
                         restSeconds = breakMinutes * 60 + breakSeconds,
                         rounds = 1,
-                        label = elapsedName.ifBlank { "Paused ${"%02d:%02d".format(mins, secs)}" }
+                        label = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
                     )
                     vm.saveCustomTimer(elapsedName, mode, cfg, id = profileId)
                     elapsedName = ""
-                }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text("Save elapsed time", maxLines = 1)
+                }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+                    Text("Save", maxLines = 1)
                 }
             }
         }
