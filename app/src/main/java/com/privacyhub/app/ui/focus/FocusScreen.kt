@@ -708,22 +708,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }
 
         Spacer(Modifier.height(8.dp))
-            }
-        // Paused row — pinned to the bottom center of the profile Box, just
-        // above the bottom edge (above the system nav bar). It sits outside the
-        // scrollable Column so it stays at the bottom regardless of how much
-        // content is above it. When the session isn't paused this renders
-        // nothing, so there's no wasted space.
+        // Paused row — sits inside the scrollable flow, right after the action
+        // buttons, so it lands midway between the action row and the bottom of
+        // the screen (not pinned flush at the bottom). When the session isn't
+        // paused this renders nothing.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
             val ctx = LocalContext.current
             val elapsed = timer?.elapsedSeconds ?: 0L
             val mins = elapsed / 60
             val secs = elapsed % 60
             Row(
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .padding(bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Name field first, then the elapsed number. The field leads
@@ -773,6 +768,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
         }
+            }
         FloatingActionButton(
             onClick = { },
             modifier = Modifier
