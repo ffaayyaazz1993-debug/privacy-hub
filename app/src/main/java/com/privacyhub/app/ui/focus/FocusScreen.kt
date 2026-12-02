@@ -6,18 +6,22 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import com.google.gson.Gson
 import com.privacyhub.app.data.db.CustomTimerEntity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -362,8 +366,22 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // Name the user types for the paused elapsed-time snapshot.
     var elapsedName by remember { mutableStateOf("") }
     // Floating action button position — draggable within profile bounds only.
-    var fabX by remember { mutableStateOf(0f) }
-    var fabY by remember { mutableStateOf(0f) }
+    // fabTargetX/Y is where the finger says the button belongs (updated once per
+    // pointer event, clamped to the profile). fabX/Y is what is drawn, chasing the
+    // target through a short animation: raw pointer coordinates carry finger noise,
+    // and drawing that noise directly shows up as jitter. The animation is fast
+    // enough to feel 1:1 while removing the per-event wobble.
+    var fabTargetX by remember { mutableStateOf(0f) }
+    var fabTargetY by remember { mutableStateOf(0f) }
+    val fabX by animateFloatAsState(fabTargetX,
+        animationSpec = tween(durationMillis = 60, easing = LinearOutSlowInEasing),
+        label = "fabX")
+    val fabY by animateFloatAsState(fabTargetY,
+        animationSpec = tween(durationMillis = 60, easing = LinearOutSlowInEasing),
+        label = "fabY")
+    // Profile container and FAB sizes, so a drag can be clamped inside the profile.
+    var profileBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    var fabSize by remember { mutableStateOf(IntSize.Zero) }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
@@ -414,7 +432,58 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // Back to the original top-to-bottom order the profile screen always had: the
         // profile title, then Priority, then Timer mode, then the dial — one centred
         // column. Nothing is moved to the left or right rail any more.
-        Box(Modifier.fillMaxSize()) {
+        // The drag surface must live on THIS Box, not on a sibling overlay: the
+        // floating button is a child drawn above any sibling, so a sibling's
+        // pointerInput is occluded at the button's own point and never sees the
+        // touch. A parent's pointerInput is in the hit path of every child, so it
+        // gets the down wherever it lands, and a parent that does not consume
+        // leaves the dial, the buttons and the scroll untouched. The drag math is
+        // plain subtraction because this Box never moves — dragging via the button
+        // itself cannot work, since whatever moves it (Modifier.offset or
+        // graphicsLayer) also shifts the button's own coordinate mapping, the
+        // finger's reported position walks the opposite way each frame, the delta
+        // flips sign, and the button shakes.
+        Box(Modifier.fillMaxSize().onSizeChanged { profileBoxSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Only grab the gesture when the finger lands on the button.
+                    val hitFab = down.position.x >= fabX &&
+                            down.position.x <= fabX + fabSize.width &&
+                            down.position.y >= fabY &&
+                            down.position.y <= fabY + fabSize.height
+                    if (!hitFab) return@awaitEachGesture
+                    down.consume()
+                    var lastX = down.position.x
+                    var lastY = down.position.y
+                    var moved = 0f
+                    val maxX = (profileBoxSize.width - fabSize.width)
+                        .coerceAtLeast(0).toFloat()
+                    val maxY = (profileBoxSize.height - fabSize.height)
+                        .coerceAtLeast(0).toFloat()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        // Finger lift, checked via !pressed rather than
+                        // changedToUpIgnoreConsumed(): the button's own clickable
+                        // may already have consumed the up, and a consumed up must
+                        // still count as a lift so a tap is recognised.
+                        if (!change.pressed) {
+                            // A press that never travelled is a tap, not a drag.
+                            if (moved < 12f) showActivitiesDialog = true
+                            break
+                        }
+                        val dx = change.position.x - lastX
+                        val dy = change.position.y - lastY
+                        lastX = change.position.x
+                        lastY = change.position.y
+                        moved += abs(dx) + abs(dy)
+                        fabTargetX = (fabTargetX + dx).coerceIn(0f, maxX)
+                        fabTargetY = (fabTargetY + dy).coerceIn(0f, maxY)
+                        change.consume()
+                    }
+                }
+            }) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -687,26 +756,11 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }
             }
         FloatingActionButton(
-            onClick = { showActivitiesDialog = true },
+            onClick = { },
             modifier = Modifier
-                .graphicsLayer { translationX = fabX; translationY = fabY }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown()
-                        var prevPos: Offset? = null
-                        while (true) {
-                            val change = awaitPointerEvent()
-                            for (pos in change.changes) {
-                                if (pos.pressed && prevPos != null) {
-                                    fabX += pos.position.x - prevPos!!.x
-                                    fabY += pos.position.y - prevPos!!.y
-                                }
-                                prevPos = pos.position
-                            }
-                            if (!change.changes.any { it.pressed }) break
-                        }
-                    }
-                },
+                .align(Alignment.TopStart)
+                .offset { IntOffset(fabX.roundToInt(), fabY.roundToInt()) }
+                .onSizeChanged { fabSize = it },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
