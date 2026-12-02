@@ -34,7 +34,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -726,13 +725,16 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     value = elapsedName,
                     onValueChange = { elapsedName = it },
                     placeholder = { Text("Name", maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge) },
-                    textStyle = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium) },
+                    textStyle = MaterialTheme.typography.labelMedium,
                     singleLine = true,
-                    // Chamfered corners: the four corners are cut straight at 45°
-                    // instead of rounded, so the box reads as a beveled plate.
-                    shape = CutCornerShape(8.dp),
-                    modifier = Modifier.width(100.dp)
+                    // Pill-shaped name field: fully rounded capsule corners instead
+                    // of chamfered corners. Shorter vertically and wider than before
+                    // so it sits flush with the elapsed number beside it.
+                    shape = RoundedCornerShape(percent = 50),
+                    modifier = Modifier
+                        .width(140.dp)
+                        .height(30.dp)
                 )
                 // Elapsed time, from 00:00 up to where the user hit Pause.
                 Text(String.format("%02d:%02d", mins, secs),
