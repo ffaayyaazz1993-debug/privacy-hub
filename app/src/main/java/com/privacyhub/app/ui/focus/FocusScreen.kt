@@ -524,7 +524,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             clock = vm.timer,
             live = linked != null,
             ascent = mode == TimerType.STOPWATCH,
-            dialSize = 210.dp)
+            dialSize = 280.dp)
         Spacer(Modifier.height(4.dp))
         Text("Save keeps these numbers on this profile.",
             style = MaterialTheme.typography.labelSmall,
@@ -973,18 +973,9 @@ fun RotaryDurationDial(
                 strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
             // Hub so the two arrows share a visible pivot.
             drawCircle(color = cs.onSurface, radius = 4.dp.toPx(), center = Offset(cx, cy))
+            }
+            }
         }
-        // Labels only: the middle is empty by design, so nothing collides.
-        Text(if (ascent) "Ascent · 0 → 60" else "Descent · 60 → 0",
-            style = MaterialTheme.typography.labelSmall,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
-        Text(if (ascent) "clockwise" else "anti-clockwise",
-            style = MaterialTheme.typography.labelSmall,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-    }
-}
 @Composable
 fun PriorityPill(priority: NodePriority) {
     if (priority == NodePriority.NONE) return
