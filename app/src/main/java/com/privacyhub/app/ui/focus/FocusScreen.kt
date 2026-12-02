@@ -747,12 +747,11 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     textStyle = MaterialTheme.typography.labelMedium,
                     singleLine = true,
                     // Pill-shaped name field: fully rounded capsule corners instead
-                    // of chamfered corners. Shorter vertically and wider than before
-                    // so it sits flush with the elapsed number beside it.
+                    // of chamfered corners. Wider than before so it sits flush
+                    // with the elapsed number beside it. Height is left to
+                    // Compose's natural text-field sizing so the text renders.
                     shape = RoundedCornerShape(percent = 50),
-                    modifier = Modifier
-                        .width(140.dp)
-                        .height(30.dp)
+                    modifier = Modifier.width(140.dp)
                 )
                 // Small gap between the pill field and the elapsed number so the
                 // two are not cramped against each other.
