@@ -599,11 +599,6 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         }
                     }
                 }
-                TextButton(onClick = { showActivitiesDialog = true }) {
-                    Text("Saved Pomodoro Activities", maxLines = 1,
-                        style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.height(6.dp))
         val activeBg = MaterialTheme.colorScheme.primaryContainer
         val idleBg = MaterialTheme.colorScheme.surfaceVariant
         val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
