@@ -1,6 +1,8 @@
 package com.privacyhub.app.ui.focus
 
 import android.app.Activity
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -787,6 +789,19 @@ fun RotaryDurationDial(
     // Reused across frames: numerals sit inside the tick ring, so they are drawn
     // with a framework Paint rather than a composable per tick.
     val numeralPaint = remember { Paint() }
+    // Tick sound: a short pip every second while the timer is live.
+    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 80) }
+    DisposableEffect(toneGenerator) {
+        onDispose { toneGenerator.release() }
+    }
+    LaunchedEffect(live) {
+        if (!live) return@LaunchedEffect
+        clock?.collect { state ->
+            if (state != null) {
+                toneGenerator.startTone(ToneGenerator.TONE_CDMA_PIP, 80)
+            }
+        }
+    }
     // Gesture-owned copies: the pointer lambda must not depend on recomposing
     // parameters, otherwise every emitted value would restart the detector.
     val dialMinutes = remember { mutableIntStateOf(minutes.coerceIn(0, 60)) }
