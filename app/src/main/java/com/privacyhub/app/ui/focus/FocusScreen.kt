@@ -754,7 +754,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 }
             }
         }
-            }
+        }
         FloatingActionButton(
             onClick = { },
             modifier = Modifier
