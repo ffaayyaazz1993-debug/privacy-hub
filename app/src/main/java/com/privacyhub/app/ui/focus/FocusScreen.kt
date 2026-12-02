@@ -767,7 +767,9 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 Button(onClick = {
                     val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
                     val cfg = TimerConfig(
-                        workSeconds = focusMinutes * 60 + focusSeconds,
+                        // The elapsed time between Start and Pause — what the
+                        // user actually ran — not the rotary dial setting.
+                        workSeconds = (mins * 60 + secs).toInt(),
                         restSeconds = breakMinutes * 60 + breakSeconds,
                         rounds = 1,
                         label = savedLabel,
