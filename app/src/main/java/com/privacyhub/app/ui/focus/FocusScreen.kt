@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -338,7 +339,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val activeProfile by vm.active.collectAsStateWithLifecycle()
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
+    val timer by vm.timer.collectAsStateWithLifecycle()
     var savedName by remember { mutableStateOf("") }
+    // Name the user types for the paused elapsed-time snapshot.
+    var elapsedName by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
@@ -588,7 +592,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         overrideSeconds = breakMinutes * 60 + breakSeconds)
                 }, contentPadding = pad) { Text("Break", maxLines = 1) }
             }
-            // Save on the same line as the other actions.
+            // Save on the same line as the other actions — same padding
+            // so it stays aligned with Restart / Pause / Break.
             Button(onClick = {
                 val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                     .copy(workSeconds = focusMinutes * 60 + focusSeconds,
@@ -598,18 +603,44 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
                     mode, cfg, id = profileId)
                 onBack()
-            }, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 4.dp)) {
-                Text("Save", style = MaterialTheme.typography.labelMedium)
+            }, contentPadding = pad) {
+                Text("Save", maxLines = 1)
             }
         }
 
-        // When the session is paused, show the profile name at the bottom —
-        // from where it started up to where the user hit Pause.
+        // When the session is paused, show elapsed time at the bottom —
+        // from 00:00 up to where the user hit Pause — plus a text field to
+        // give that snapshot a name and save it as a custom timer.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
-            Text(name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.CenterHorizontally))
+            val elapsed = timer?.elapsedSeconds ?: 0L
+            val mins = elapsed / 60
+            val secs = elapsed % 60
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${"%02d".format(mins)}:${"%02d".format(secs)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = elapsedName,
+                    onValueChange = { elapsedName = it },
+                    label = { Text("Name this elapsed time") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 260.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    val cfg = TimerConfig(
+                        workSeconds = focusMinutes * 60 + focusSeconds,
+                        restSeconds = breakMinutes * 60 + breakSeconds,
+                        rounds = 1,
+                        label = elapsedName.ifBlank { "Paused ${"%02d:%02d".format(mins, secs)}" }
+                    )
+                    vm.saveCustomTimer(elapsedName, mode, cfg, id = profileId)
+                    elapsedName = ""
+                }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text("Save elapsed time", maxLines = 1)
+                }
+            }
         }
     }
 }
