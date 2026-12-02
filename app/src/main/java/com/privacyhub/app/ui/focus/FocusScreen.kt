@@ -382,6 +382,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // Profile container and FAB sizes, so a drag can be clamped inside the profile.
     var profileBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var fabSize by remember { mutableStateOf(IntSize.Zero) }
+    // The active profile row for this screen's profileId — used by the dial,
+    // the action buttons and the paused row (which is pinned at Box level,
+    // outside the scrollable Column, so it must be declared outside the Column).
+    val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
@@ -418,6 +422,20 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             }
         }
         PomodoroActivitiesDialog(showActivitiesDialog, { showActivitiesDialog = false }, profileActivities)
+
+        // Default the floating button to sit near the bottom center of the screen
+        // (below the elapsed row) instead of the top-left corner, so it is not
+        // stranded up top when the profile is first opened. Computed once both the
+        // screen size and the button's own size are known.
+        LaunchedEffect(profileBoxSize, fabSize) {
+            if (profileBoxSize.width > 0 && fabSize.width > 0) {
+                // Default the floating button to sit at the bottom-right corner
+                // (just below the Save button in the elapsed row) instead of the
+                // top-left corner. 16px margin from right and bottom edges.
+                fabTargetX = (profileBoxSize.width - fabSize.width - 16f).toFloat()
+                fabTargetY = (profileBoxSize.height - fabSize.height - 64f).toFloat()
+            }
+        }
 
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.
@@ -581,15 +599,15 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         }
                     }
                 }
-                TextButton(onClick = { showActivitiesDialog = true }) {
-                    Text("Saved Pomodoro Activities", maxLines = 1,
-                        style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.height(6.dp))
         val activeBg = MaterialTheme.colorScheme.primaryContainer
         val idleBg = MaterialTheme.colorScheme.surfaceVariant
         val activeFg = MaterialTheme.colorScheme.onPrimaryContainer
         val idleFg = MaterialTheme.colorScheme.onSurfaceVariant
+
+        // Gap between the Priority / Timer mode dropdowns row and the Focus /
+        // Short break tabs row so they don't touch each other.
+        Spacer(Modifier.height(8.dp))
+
         // Which duration the single dial is driving.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(
             6.dp, Alignment.CenterHorizontally)) {
@@ -609,7 +627,6 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         Spacer(Modifier.height(6.dp))
         // The dial comes last, centred below the two mode blocks, exactly where
         // the ring always sat on this screen.
-        val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
         val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
         val dialMinutes = if (dialTarget == "Focus") focusMinutes else breakMinutes
         val dialSeconds = if (dialTarget == "Focus") focusSeconds else breakSeconds
@@ -639,7 +656,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // All action buttons share one line: Start/Skip/Restart, Pause/Resume,
         // Break, and Save — no separate Save row beneath them.
         Row(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
             val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             if (linked == null) {
@@ -678,17 +695,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     Button(onClick = { vm.resume() }, contentPadding = pad) { Text("Resume", maxLines = 1) }
                 }
             }
-            // Pomodoro-style short break: starts the settings-configured rest
-            // duration on this profile's own node, so the cycle focus -> short
-            // break -> focus works without leaving the profile.
-            if (node != null && !isBreak) {
-                OutlinedButton(onClick = {
-                    vm.startBreak(node.projectId, node.id, profileId,
-                        overrideSeconds = breakMinutes * 60 + breakSeconds)
-                }, contentPadding = pad) { Text("Break", maxLines = 1) }
-            }
             // Save on the same line as the other actions — same padding
-            // so it stays aligned with Restart / Pause / Break.
+            // so it stays aligned with Restart / Pause / Save.
             Button(onClick = {
                 val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                     .copy(workSeconds = focusMinutes * 60 + focusSeconds,
@@ -705,48 +713,60 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         }
 
         Spacer(Modifier.height(8.dp))
-
-        // When the session is paused, show elapsed time at the bottom —
-        // from 00:00 up to where the user hit Pause — plus a name field and
-        // Save button, all on ONE line so nothing is misaligned.
+        // Paused row — sits inside the scrollable flow, right after the action
+        // buttons, so it lands midway between the action row and the bottom of
+        // the screen (not pinned flush at the bottom). When the session isn't
+        // paused this renders nothing.
         if (linked != null && linked.status == SessionStatus.PAUSED) {
             val ctx = LocalContext.current
             val elapsed = timer?.elapsedSeconds ?: 0L
             val mins = elapsed / 60
             val secs = elapsed % 60
-            Row(Modifier.fillMaxWidth(),
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
-                // Elapsed time.
+                // Name field first, then the elapsed number. The field leads
+                // because it is the thing the user acts on; the clock is read.
+                // A placeholder (not a floating label, which makes the box tall)
+                // and a narrow fixed width keep it aligned with the buttons.
+                OutlinedTextField(
+                    value = elapsedName,
+                    onValueChange = { elapsedName = it },
+                    placeholder = { Text("Name", maxLines = 1,
+                        style = MaterialTheme.typography.labelMedium) },
+                    textStyle = MaterialTheme.typography.labelMedium,
+                    singleLine = true,
+                    // Pill-shaped name field: fully rounded capsule corners instead
+                    // of chamfered corners. Wider than before so it sits flush
+                    // with the elapsed number beside it. Height is left to
+                    // Compose's natural text-field sizing so the text renders.
+                    shape = RoundedCornerShape(percent = 50),
+                    modifier = Modifier.width(140.dp)
+                )
+                // Small gap between the pill field and the elapsed number so the
+                // two are not cramped against each other.
+                Spacer(Modifier.width(8.dp))
+                // Elapsed time, from 00:00 up to where the user hit Pause.
                 Text(String.format("%02d:%02d", mins, secs),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface)
                 // Symbolic pomodoro marker — not text.
                 Text("🍅",
                     style = MaterialTheme.typography.titleMedium)
-                // Name field is compact: a placeholder (not a floating label,
-                // which makes the box tall) and a narrow fixed width, so it
-                // matches the buttons above and below.
-                OutlinedTextField(
-                    value = elapsedName,
-                    onValueChange = { elapsedName = it },
-                    placeholder = { Text("Name", maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge) },
-                    textStyle = MaterialTheme.typography.labelLarge,
-                    singleLine = true,
-                    modifier = Modifier.width(100.dp)
-                )
                 // Save on the same line as everything else.
                 Button(onClick = {
                     val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
                     val cfg = TimerConfig(
-                        workSeconds = focusMinutes * 60 + focusSeconds,
+                        // The elapsed time between Start and Pause — what the
+                        // user actually ran — not the rotary dial setting.
+                        workSeconds = (mins * 60 + secs).toInt(),
                         restSeconds = breakMinutes * 60 + breakSeconds,
                         rounds = 1,
                         label = savedLabel,
                         profileId = profileId,
                     )
-                    vm.saveCustomTimer(savedLabel, mode, cfg, id = profileId)
+                    vm.saveCustomTimer(savedLabel, mode, cfg)
                     Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""
                 }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
