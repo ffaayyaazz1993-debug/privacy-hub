@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FloatingActionButton
@@ -417,23 +418,29 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
             }
         }
 Spacer(Modifier.height(8.dp))
-        // Priority sits first, exactly where this screen always had it.
-        Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+        // Priority keeps its place in the order but sits against the left
+        // edge of the screen: its label and drop-down are both
+        // Start-aligned inside this centred column.
+        Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Start))
+                Spacer(Modifier.height(6.dp))
         // Priority is node data: a pick writes straight to the node, so the
         // profile's Save button has nothing to do with it. Four chips became a
         // drop-down, which keeps the block short.
         var priorityOpen by remember { mutableStateOf(false) }
         val shape = RoundedCornerShape(10.dp)
-        Box(Modifier.width(190.dp)) {
-            Row(Modifier.fillMaxWidth().clip(shape)
+        Box(Modifier.wrapContentWidth().align(Alignment.Start)) {
+            // The drop-down hugs its own label: no fixed width, no
+            // fillMaxWidth, so the box is only as wide as the text plus the
+            // arrow and padding.
+            Row(Modifier.wrapContentWidth().clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                     .clickable { priorityOpen = true }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(priority.label, style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f))
+                Text(priority.label, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(4.dp))
                 Icon(Icons.Rounded.ArrowDropDown, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp))
@@ -876,16 +883,18 @@ fun RotaryDurationDial(
                     end = Offset(cx + r * cos(a), cy + r * sin(a)),
                     strokeWidth = if (major) 3.dp.toPx() else 1.5.dp.toPx())
             }
-            // Numerals 5..60 just inside the minutes ring.
+        // Numerals 5..60 just inside the minutes ring. The radius leaves
+            // room for the major ticks (which reach r-16dp): 0.72r keeps the
+            // 10sp digit block clear of the tick ends by a few dp.
             drawIntoCanvas { canvas ->
                 val p = numeralPaint.asFrameworkPaint()
                 p.isAntiAlias = true
                 p.textSize = 10.sp.toPx()
                 p.color = cs.onSurfaceVariant.toArgb()
                 p.textAlign = android.graphics.Paint.Align.CENTER
-                val numeralRadius = r * 0.78f
-                for (i in 0 until 12) {
-                    val a = (-90f + (i + 1) * 30f) * degree
+                val numeralRadius = r * 0.72f
+            for (i in 0 until 12) {
+                val a = (-90f + (i + 1) * 30f) * degree
                     val nx = cx + numeralRadius * cos(a)
                     val ny = cy + numeralRadius * sin(a) - (p.descent() + p.ascent()) / 2f
                     // The 12 o'clock mark reads 00: the lap counter starts at zero,
@@ -909,17 +918,18 @@ fun RotaryDurationDial(
                     end = Offset(cx + sr * cos(a), cy + sr * sin(a)),
                     strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx())
             }
-            // Seconds numerals 5..55 on the inner ring, smaller.
+        // Seconds numerals 5..55 on the inner ring, smaller. Major ticks
+            // reach sr-9dp, so 0.68sr keeps the 8sp digits clear of them.
             drawIntoCanvas { canvas ->
                 val p = numeralPaint.asFrameworkPaint()
                 p.isAntiAlias = true
                 p.textSize = 8.sp.toPx()
                 p.color = cs.onSurfaceVariant.toArgb()
                 p.textAlign = android.graphics.Paint.Align.CENTER
-                val numeralRadius = sr * 0.80f
-                for (i in 0 until 12) {
-                    val a = (-90f + (i + 1) * 30f) * degree
-                    val nx = cx + numeralRadius * cos(a)
+                val numeralRadius = sr * 0.68f
+            for (i in 0 until 12) {
+                val a = (-90f + (i + 1) * 30f) * degree
+                val nx = cx + numeralRadius * cos(a)
                     val ny = cy + numeralRadius * sin(a) - (p.descent() + p.ascent()) / 2f
                     // Same 00-at-top convention as the minutes ring.
                     val n = (i + 1) * 5
@@ -936,14 +946,18 @@ fun RotaryDurationDial(
             val minAngle = if (liveElapsed != null) {
                 (-90f + liveMinutesNow * 6f) * degree
             } else (-90f + dialMinutes.intValue * 6f) * degree
-            // Minutes arrow reaches the minutes ring.
-            val minLen = r * 0.88f
+            // Both arrows stop short of their numerals by a visible gap, so an
+            // arrow never reads as touching (or crossing) the number it points
+            // at. Minutes numerals sit at r*0.78 with roughly 10sp of height,
+            // so r*0.66 leaves the last ~5dp clear; seconds numerals sit at
+            // sr*0.80 with 8sp of height, so sr*0.62 does the same.
+            val minLen = r * 0.66f
             drawLine(color = cs.onSurface,
                 start = Offset(cx + r * 0.14f * cos(minAngle), cy + r * 0.14f * sin(minAngle)),
                 end = Offset(cx + minLen * cos(minAngle), cy + minLen * sin(minAngle)),
                 strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
-            // Seconds arrow reaches the nested seconds ring.
-            val secLen = sr * 0.82f
+            // Seconds arrow keeps its own gap from the seconds numerals.
+            val secLen = sr * 0.62f
             drawLine(color = cs.error,
                 start = Offset(cx + r * 0.06f * cos(secAngle), cy + r * 0.06f * sin(secAngle)),
                 end = Offset(cx + secLen * cos(secAngle), cy + secLen * sin(secAngle)),
