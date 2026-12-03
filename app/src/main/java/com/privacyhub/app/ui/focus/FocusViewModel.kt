@@ -232,6 +232,52 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         }
     }
 
+    /**
+     * Profile save path — distinct from saveCustomTimer so the row can be stamped
+     * with its own id. A brand-new profile is inserted with id 0 and the DB assigns
+     * the id afterwards, so the stored config would otherwise keep profileId = 0
+     * forever: the dialog filter (profileId == screen profileId) would then match
+     * 0 == 0 on every unsaved screen and leak this profile (and every elapsed
+     * record created on it) into other profiles. So: insert, re-stamp the row
+     * with the assigned id, and adopt every still-unclaimed elapsed record
+     * (profileId == 0, created on this screen before the first Save) into this
+     * profile. Saving an existing profile just re-stamps its own id.
+     */
+    fun saveProfile(name: String, type: TimerType, config: TimerConfig, id: Long,
+                    onSaved: (Long) -> Unit = {}) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            if (id != 0L) {
+                repo.saveCustomTimer(com.privacyhub.app.data.db.CustomTimerEntity(
+                    id = id, name = name.trim(), timerType = type,
+                    configJson = gson.toJson(config.copy(profileId = id))))
+                onSaved(id)
+                return@launch
+            }
+            val newId = repo.saveCustomTimer(com.privacyhub.app.data.db.CustomTimerEntity(
+                id = 0, name = name.trim(), timerType = type, configJson = gson.toJson(config)))
+            if (newId > 0) {
+                // Stamp the row with its own id (the insert above could not know it).
+                repo.saveCustomTimer(com.privacyhub.app.data.db.CustomTimerEntity(
+                    id = newId, name = name.trim(), timerType = type,
+                    configJson = gson.toJson(config.copy(profileId = newId))))
+                // Adopt unclaimed elapsed records so they follow the profile instead
+                // of leaking into every other profile's dialog. Only flagged records
+                // are claimed — untagged template rows from the timer picker stay put.
+                repo.allCustomTimers().forEach { t ->
+                    val cfg = runCatching {
+                        gson.fromJson(t.configJson, TimerConfig::class.java)
+                    }.getOrNull() ?: return@forEach
+                    if (cfg.elapsedRecord && cfg.profileId == 0L) {
+                        repo.saveCustomTimer(t.copy(
+                            configJson = gson.toJson(cfg.copy(profileId = newId))))
+                    }
+                }
+            }
+            onSaved(newId)
+        }
+    }
+
     suspend fun loadCustomTimer(id: Long): Pair<com.privacyhub.app.data.db.CustomTimerEntity, TimerConfig>? {
         val t = repo.customTimer(id) ?: return null
         val cfg = runCatching { gson.fromJson(t.configJson, TimerConfig::class.java) }.getOrDefault(TimerConfig())

@@ -424,9 +424,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                 LaunchedEffect(profileId, customTimers, dialTarget) {
                     val wantBreak = dialTarget == "Short break"
                     profileActivities = customTimers.mapNotNull { t ->
-                        val cfg = gson.fromJson(t.configJson, TimerConfig::class.java) ?: TimerConfig()
-                        if (cfg.profileId == profileId && cfg.shortBreak == wantBreak) t to cfg else null
-                    }.sortedByDescending { it.first.createdAt }
+                            val cfg = gson.fromJson(t.configJson, TimerConfig::class.java) ?: TimerConfig()
+                            // A row is an elapsed-time record when flagged, or when it
+                            // carries an owner's profileId that is not its own id (rows
+                            // saved before the flag existed). Plain profiles and timer
+                            // templates are never activities — and the screen's own
+                            // profile row is excluded explicitly so a saved profile does
+                            // not show up in its own list.
+                            val isRecord = cfg.elapsedRecord || (cfg.profileId != 0L && cfg.profileId != t.id)
+                            if (isRecord && t.id != profileId &&
+                                cfg.profileId == profileId && cfg.shortBreak == wantBreak) t to cfg else null
+                        }.sortedByDescending { it.first.createdAt }
                 }
         LaunchedEffect(profileId) {
             if (profileId != 0L) {
@@ -663,11 +671,25 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
         // The dial comes last, centred below the two mode blocks, exactly where
         // the ring always sat on this screen.
         val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
-        val dialMinutes = if (dialTarget == "Focus") focusMinutes else breakMinutes
-        val dialSeconds = if (dialTarget == "Focus") focusSeconds else breakSeconds
+        // A count-up face has no setpoint to show: Ascent focus and the short
+        // break tab both start from 00:00 and count upward (planned = 0), so the
+        // saved setpoint is irrelevant there and displaying it implies a
+        // countdown that never happens. Only Descent counts down from the setpoint.
+        val restAtZero = dialTarget == "Short break" || mode == TimerType.STOPWATCH
+        val dialMinutes = when {
+            restAtZero -> 0
+            dialTarget == "Focus" -> focusMinutes
+            else -> breakMinutes
+        }
+        val dialSeconds = when {
+            restAtZero -> 0
+            dialTarget == "Focus" -> focusSeconds
+            else -> breakSeconds
+        }
         RotaryDurationDial(
             minutes = dialMinutes,
             seconds = dialSeconds,
+            interactive = !restAtZero,
             onMinutes = { value ->
                 if (dialTarget == "Focus") focusMinutes = value else breakMinutes = value
             },
@@ -773,7 +795,10 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                           restSeconds = breakMinutes * 60 + breakSeconds,
                           label = name,
                           profileId = profileId)
-                vm.saveCustomTimer(
+                // saveProfile (not saveCustomTimer) so a first-time save stamps
+                // the row with its real id and adopts this screen's unclaimed
+                // elapsed records instead of leaking them into other profiles.
+                vm.saveProfile(
                     name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
                     mode, cfg, id = profileId)
                 onBack()
@@ -1053,6 +1078,9 @@ private const val DEG_PER_UNIT = 6f
  *
  * There is deliberately no numeric read-out in the middle: the two arrows on
  * their own rings are the whole display.
+ *
+ * Set [interactive] to false to render a fixed, non-draggable face (used when a
+ * count-up dial rests at 00:00 and there is no setpoint to adjust).
  */
 @Composable
 fun RotaryDurationDial(
@@ -1064,6 +1092,7 @@ fun RotaryDurationDial(
     clock: StateFlow<FocusViewModel.TimerUiState>? = null,
     live: Boolean = false,
     ascent: Boolean = true,
+    interactive: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     // Only this composable subscribes to the ticker, same as the ring it replaced.
@@ -1114,7 +1143,9 @@ fun RotaryDurationDial(
         if (s != dialSeconds.intValue) dialSeconds.intValue = s
     }
 
-    Box(modifier.size(dialSize).pointerInput(Unit) {
+    Box(modifier.size(dialSize).pointerInput(interactive) {
+        // A fixed, non-draggable face (Ascent / break count-up at 00:00).
+        if (!interactive) return@pointerInput
         // Manual gesture loop instead of detectDragGestures, for two reasons:
         // 1. the down is consumed up front so the surrounding verticalScroll
         //    cannot steal the finger mid-turn and drop the dial;
