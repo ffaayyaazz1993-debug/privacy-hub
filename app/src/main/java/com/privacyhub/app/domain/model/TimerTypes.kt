@@ -20,4 +20,8 @@ data class TimerConfig(
     // activity records owned by a profile (profileId points at the owner), not
     // profiles themselves, so list UIs must never show them as profile cards.
     val elapsedRecord: Boolean = false,
+    // Which tab saved an elapsed snapshot: the Short break tab sets this so a
+    // profile's Saved Pomodoro Activities dialog can show each tab only its
+    // own kind of record (focus saves vs break saves never mix).
+    val shortBreak: Boolean = false,
 )
