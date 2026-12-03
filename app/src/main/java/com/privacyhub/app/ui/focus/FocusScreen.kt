@@ -703,6 +703,10 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             clock = vm.timer,
             live = linked != null,
             ascent = mode == TimerType.STOPWATCH,
+            // The Focus tab in Descent mode is a true countdown dial: hands
+            // start at the setpoint and sweep down to 00 (Ascent and the break
+            // tab keep the count-up face).
+            countdown = dialTarget == "Focus" && mode == TimerType.COUNTDOWN,
             dialSize = 280.dp)
         Spacer(Modifier.height(2.dp))
         Text("Save keeps these numbers on this profile.",
@@ -1129,6 +1133,9 @@ fun RotaryDurationDial(
     live: Boolean = false,
     ascent: Boolean = true,
     interactive: Boolean = true,
+    // Descent (countdown) timers sweep the hands from the setpoint down to 00,
+    // not from 00 upward: the live display is driven by remaining seconds.
+    countdown: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     // Only this composable subscribes to the ticker, same as the ring it replaced.
@@ -1138,10 +1145,11 @@ fun RotaryDurationDial(
     // arrow advances one unit per minute, exactly like a real clock.
     val liveRemaining = timer?.takeIf { live }?.remainingSeconds
     // Live seconds drive BOTH arrows: seconds arrow sweeps every second of the
-    // one-minute lap, minute arrow steps once a minute. Because the lap counter
-    // is elapsed time, the face reads 00:00 the instant Start is tapped in either
-    // mode, instead of jumping to the saved setpoint.
-    val liveElapsed = timer?.takeIf { live }?.elapsedSeconds
+    // one-minute lap, minute arrow steps once a minute. In count-down mode the
+    // same two arrows are driven by the REMAINING time, so the hands sweep from
+    // the setpoint (e.g. 25:00) down to 00:00 exactly as the countdown runs.
+    val liveElapsed = if (countdown && liveRemaining != null) liveRemaining
+        else timer?.takeIf { live }?.elapsedSeconds
     // Reused across frames: numerals sit inside the tick ring, so they are drawn
     // with a framework Paint rather than a composable per tick.
     val numeralPaint = remember { Paint() }
