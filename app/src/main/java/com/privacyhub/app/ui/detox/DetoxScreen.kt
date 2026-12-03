@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Divider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -230,9 +231,22 @@ private fun ProfileEditorDialog(profile: DetoxProfileEntity?, onDismiss: () -> U
     var auto by remember { mutableStateOf(profile?.autoActivate ?: true) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (profile == null) "New Detox profile" else "Edit profile") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") })
+                // Live preview.
+                Text("Preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(24.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Block, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    }
+                    Text(if (name.isBlank()) "Profile name" else name, style = MaterialTheme.typography.bodyMedium)
+                }
+                Text("Status: IDLE", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Toggles: auto ${if (auto) "on" else "off"}, emergency ${if (emergency) "on" else "off"}, DND ${if (dnd) "on" else "off"}, keep ${if (keepOnPause) "on pause" else "suspend"}")
+                Divider(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 ToggleRow("Keep Detox active while Pomodoro is paused", keepOnPause) { keepOnPause = it }
                 ToggleRow("Use Do Not Disturb during Detox", dnd) { dnd = it }
                 ToggleRow("Allow emergency override", emergency) { emergency = it }
