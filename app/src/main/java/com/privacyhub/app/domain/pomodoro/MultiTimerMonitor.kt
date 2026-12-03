@@ -43,6 +43,10 @@ object MultiTimerMonitor {
         // Raw seconds since the session started, so a card dial can draw
         // its two hands exactly like the profile screen's dial does.
         val elapsedSeconds: Long = 0L,
+        // Seconds left on the countdown (planned - elapsed), 0 for open-ended
+        // stopwatches. A card dial draws countdown timers (Descent focus,
+        // short break) off this, so the card mirrors the profile dial.
+        val remainingSeconds: Long = 0L,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -77,6 +81,10 @@ object MultiTimerMonitor {
         }.getOrNull() ?: TimerConfig()
         val openEnded = s.timerType == TimerType.STOPWATCH || s.plannedDurationSeconds <= 0
         val elapsed = TimerMath.elapsedSeconds(s, now)
+        // A countdown session's card dial must read the REMAINING seconds, the
+        // same value the profile screen's dial sweeps down from; stopwatch
+        // sessions stay on elapsed.
+        val remaining = if (openEnded) elapsed else Pomodoro.remainingSeconds(s, now)
         val (display, progress) = when (s.timerType) {
             TimerType.STOPWATCH -> TimerMath.displayHms(elapsed) to 0f
             TimerType.INTERVAL -> {
@@ -106,6 +114,7 @@ object MultiTimerMonitor {
             profileId = s.profileId,
             profileName = profile?.name,
             elapsedSeconds = elapsed,
+            remainingSeconds = remaining,
         )
     }
 }

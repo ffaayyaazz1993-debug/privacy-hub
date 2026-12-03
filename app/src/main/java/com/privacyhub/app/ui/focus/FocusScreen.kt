@@ -272,10 +272,14 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                                             else -> Icons.Rounded.SkipNext
                                         },
                                         // The card dial reads the same seconds the profile screen's
-                                        // dial reads, so the outer card mirrors the inner timer.
-                                        dialElapsed = linked?.elapsedSeconds,
-                                        dialAscent = linked?.mode == TimerType.STOPWATCH,
-                                        ) { onOpenProfile(p.id) }
+                                                                                // dial reads, so the outer card mirrors the inner timer.
+                                                                                // Stopwatches (Ascent) run the hands up from elapsed;
+                                                                                // countdowns (Descent focus, short break) run them down
+                                                                                // from the remaining time.
+                                                                                dialElapsed = if (linked?.mode == TimerType.STOPWATCH)
+                                                                                    linked?.elapsedSeconds else linked?.remainingSeconds,
+                                                                                dialAscent = linked?.mode == TimerType.STOPWATCH,
+                                                                                ) { onOpenProfile(p.id) }
             }
         )
 
@@ -672,14 +676,16 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             }
         }
         Spacer(Modifier.height(6.dp))
-        // The dial comes last, centred below the two mode blocks, exactly where
-        // the ring always sat on this screen.
-        val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
-        // A count-up face has no setpoint to show: Ascent focus and the short
-        // break tab both start from 00:00 and count upward (planned = 0), so the
-        // saved setpoint is irrelevant there and displaying it implies a
-        // countdown that never happens. Only Descent counts down from the setpoint.
-        val restAtZero = dialTarget == "Short break" || mode == TimerType.STOPWATCH
+                // The dial comes last, centred below the two mode blocks, exactly where
+                        // the ring always sat on this screen.
+                        val isBreak = linked?.type == SessionType.SHORT_BREAK || linked?.type == SessionType.LONG_BREAK
+                        // A count-up face has no setpoint to show: the Ascent Focus tab starts
+                        // from 00:00 and counts upward (planned = 0), so the saved setpoint is
+                        // irrelevant there and displaying it implies a countdown that never
+                        // happens. The Short break tab is a countdown like Descent: it rests
+                        // at its own setpoint (5:00 by default), the user rotates the hands
+                        // to change it, and the hands sweep down to 00 while it runs.
+                        val restAtZero = dialTarget == "Focus" && mode == TimerType.STOPWATCH
         val dialMinutes = when {
             restAtZero -> 0
             dialTarget == "Focus" -> focusMinutes
@@ -701,13 +707,17 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 if (dialTarget == "Focus") focusSeconds = value else breakSeconds = value
             },
             clock = vm.timer,
-            live = linked != null,
-            ascent = mode == TimerType.STOPWATCH,
-            // The Focus tab in Descent mode is a true countdown dial: hands
-            // start at the setpoint and sweep down to 00 (Ascent and the break
-            // tab keep the count-up face).
-            countdown = dialTarget == "Focus" && mode == TimerType.COUNTDOWN,
-            dialSize = 280.dp)
+                        live = linked != null,
+                        // Only the Ascent Focus tab drags clockwise (values rise 0→60).
+                        // Descent Focus and the Short break tab both drag anti-clockwise,
+                        // values falling toward 00, matching their countdown direction.
+                        ascent = dialTarget == "Focus" && mode == TimerType.STOPWATCH,
+                        // Both the Focus tab in Descent mode and the Short break tab are
+                        // true countdown dials: hands start at the setpoint and sweep down
+                        // to 00. Ascent keeps the count-up face.
+                        countdown = dialTarget == "Short break" ||
+                            (dialTarget == "Focus" && mode == TimerType.COUNTDOWN),
+                        dialSize = 280.dp)
         Spacer(Modifier.height(2.dp))
         Text("Save keeps these numbers on this profile.",
             style = MaterialTheme.typography.labelSmall,
@@ -726,32 +736,38 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
                         val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                        // Start this profile's own break: it counts UP from zero and records
-                                                // however long the user stays, stopped with Stop below.
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        if (node != null) {
-                                                            if (profileId == 0L) {
-                                                                // Same as Start: a brand-new profile must
-                                                                // exist before a break can attach to it.
-                                                                val saveName = name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" }
-                                                                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                                                                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
-                                                                          restSeconds = breakMinutes * 60 + breakSeconds,
-                                                                          label = name, nodeId = node?.id)
-                                                                vm.saveProfile(saveName, mode, cfg, 0L) { newId ->
-                                                                    profileId = newId
-                                                                    vm.startBreak(node.projectId, node.id, newId,
-                                                                        overrideSeconds = 0)
-                                                                }
-                                                            } else {
-                                                                vm.startBreak(node.projectId, node.id, profileId,
-                                                                    overrideSeconds = 0)
-                                                            }
-                                                        }
-                                                    },
-                                                    contentPadding = pad
-                                                ) { Text("Take a break", maxLines = 1) }
+                                                // Start this profile's own break: it counts DOWN from the
+                                                // length set on the dial (5:00 by default) to 00. Stop ends
+                                                // it early and records however long the user stayed; Reset
+                                                // sends it back to the top of the setpoint.
+                                                                        OutlinedButton(
+                                                                            onClick = {
+                                                                                if (node != null) {
+                                                                                    // The dial's break length is the planned duration,
+                                                                                    // so the hands sweep exactly from the setpoint
+                                                                                    // the user sees.
+                                                                                    val plannedBreak = breakMinutes * 60 + breakSeconds
+                                                                                    if (profileId == 0L) {
+                                                                                        // Same as Start: a brand-new profile must
+                                                                                        // exist before a break can attach to it.
+                                                                                        val saveName = name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" }
+                                                                                        val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                                                                                            .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                                                                                                  restSeconds = plannedBreak,
+                                                                                                  label = name, nodeId = node?.id)
+                                                                                        vm.saveProfile(saveName, mode, cfg, 0L) { newId ->
+                                                                                            profileId = newId
+                                                                                            vm.startBreak(node.projectId, node.id, newId,
+                                                                                                overrideSeconds = plannedBreak)
+                                                                                        }
+                                                                                    } else {
+                                                                                        vm.startBreak(node.projectId, node.id, profileId,
+                                                                                            overrideSeconds = plannedBreak)
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            contentPadding = pad
+                                                                        ) { Text("Take a break", maxLines = 1) }
                         // Stop ends the running session outright.
                         OutlinedButton(onClick = { vm.stop() }, contentPadding = pad) {
                             Text("Stop", maxLines = 1)

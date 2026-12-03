@@ -169,19 +169,20 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     }
 
     /**
-     * Pomodoro-style short break for one profile. Counts down from the user's
-     * short-break setting on the profile's own node and keeps the profileId, so
-     * the profile screen and its dashboard row still resolve this session.
+     * Pomodoro-style short break for one profile. Counts DOWN from the user's
+     * chosen short-break length (5:00 by default, adjustable on the dial) on
+     * the profile's own node and keeps the profileId, so the profile screen and
+     * its dashboard row still resolve this session.
      */
     fun startBreak(projectId: Long, nodeId: Long, profileId: Long,
-                   long: Boolean = false, overrideSeconds: Int = 0) {
+                   long: Boolean = false, overrideSeconds: Int = 300) {
         viewModelScope.launch {
             val type = if (long) SessionType.LONG_BREAK else SessionType.SHORT_BREAK
-            // A break the user takes is open-ended: it counts UP from zero like
-            // a stopwatch, and Stop records however long they actually stayed.
-            // No default length is ever assumed — overrideSeconds is only an
-            // optional planned ceiling (0 = fully open-ended).
-            startTimerInternal(TimerType.STOPWATCH, projectId, nodeId, overrideSeconds,
+            // A break counts DOWN from its planned length: the hands sweep from
+            // the setpoint to 00 and the notification shows the time left. Stop
+            // still ends it early and records however long the user stayed.
+            val planned = if (overrideSeconds > 0) overrideSeconds else 300
+            startTimerInternal(TimerType.COUNTDOWN, projectId, nodeId, planned,
                 config = TimerConfig(), sessionName = "Break", profileId = profileId,
                 sessionType = type)
         }
