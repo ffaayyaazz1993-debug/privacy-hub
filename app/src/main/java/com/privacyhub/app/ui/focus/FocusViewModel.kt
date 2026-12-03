@@ -170,13 +170,13 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     fun startBreak(projectId: Long, nodeId: Long, profileId: Long,
                    long: Boolean = false, overrideSeconds: Int = 0) {
         viewModelScope.launch {
-            val settings = repo.settings.get() ?: com.privacyhub.app.data.db.UserSettingsEntity()
-            // A profile may carry its own break length; it wins over the setting.
-            val seconds = if (overrideSeconds > 0) overrideSeconds
-                          else if (long) settings.longBreakSeconds else settings.shortBreakSeconds
             val type = if (long) SessionType.LONG_BREAK else SessionType.SHORT_BREAK
-            startTimerInternal(TimerType.COUNTDOWN, projectId, nodeId, seconds,
-                config = TimerConfig(), sessionName = "", profileId = profileId,
+            // A break the user takes is open-ended: it counts UP from zero like
+            // a stopwatch, and Stop records however long they actually stayed.
+            // No default length is ever assumed — overrideSeconds is only an
+            // optional planned ceiling (0 = fully open-ended).
+            startTimerInternal(TimerType.STOPWATCH, projectId, nodeId, overrideSeconds,
+                config = TimerConfig(), sessionName = "Break", profileId = profileId,
                 sessionType = type)
         }
     }

@@ -398,8 +398,28 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // Settings sliders (which remain the fallback for a never-saved profile).
     var focusMinutes by remember { mutableIntStateOf(25) }
         var focusSeconds by remember { mutableIntStateOf(0) }
-        var breakMinutes by remember { mutableIntStateOf(5) }
-        var breakSeconds by remember { mutableIntStateOf(0) }
+                var breakMinutes by remember { mutableIntStateOf(5) }
+                var breakSeconds by remember { mutableIntStateOf(0) }
+                // Hold a break's live seconds so the dial stays where the user stopped
+                // it. The moment Stop ends the session the live clock goes null, and
+                // without this the dial would snap back to the saved setpoint (05:00
+                // by default) instead of showing the time actually spent.
+                var stoppedBreakSeconds by remember { mutableStateOf<Long?>(null) }
+                val liveBreakSeconds = if (linked != null &&
+                    (linked.type == SessionType.SHORT_BREAK || linked.type == SessionType.LONG_BREAK)
+                ) timer?.elapsedSeconds else null
+                LaunchedEffect(liveBreakSeconds) {
+                    if (liveBreakSeconds != null) stoppedBreakSeconds = liveBreakSeconds
+                }
+                LaunchedEffect(linked) {
+                    if (linked == null) {
+                        stoppedBreakSeconds?.let { e ->
+                            breakMinutes = ((e / 60L) % 60L).toInt()
+                            breakSeconds = (e % 60L).toInt()
+                        }
+                        stoppedBreakSeconds = null
+                    }
+                }
         // Which duration the single rotary dial is currently driving.
         var dialTarget by remember { mutableStateOf("Focus") }
         LaunchedEffect(profileId) {
@@ -666,16 +686,17 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
                         val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                        // Start this profile's own short-break countdown on its node.
-                        OutlinedButton(
-                            onClick = {
-                                if (node != null) {
-                                    vm.startBreak(node.projectId, node.id, profileId,
-                                        overrideSeconds = breakMinutes * 60 + breakSeconds)
-                                }
-                            },
-                            contentPadding = pad
-                        ) { Text("Break", maxLines = 1) }
+                        // Start this profile's own break: it counts UP from zero and records
+                                                // however long the user stays, stopped with Stop below.
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        if (node != null) {
+                                                            vm.startBreak(node.projectId, node.id, profileId,
+                                                                overrideSeconds = 0)
+                                                        }
+                                                    },
+                                                    contentPadding = pad
+                                                ) { Text("Take a break", maxLines = 1) }
                         // Stop ends the running session outright.
                         OutlinedButton(onClick = { vm.stop() }, contentPadding = pad) {
                             Text("Stop", maxLines = 1)
