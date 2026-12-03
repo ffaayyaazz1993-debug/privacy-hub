@@ -65,6 +65,28 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/**
+ * v19 → v20: the two tables behind Settings → Detox settings — globally
+ * restricted apps (no profile FK, so they survive profile deletion) and
+ * website rules. Additive only; existing rows untouched.
+ */
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `detox_global_apps` (
+            `packageName` TEXT NOT NULL,
+            `label` TEXT NOT NULL,
+            PRIMARY KEY(`packageName`)
+        )""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `detox_web_rules` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `host` TEXT NOT NULL,
+            `label` TEXT NOT NULL,
+            `enabled` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL
+        )""")
+    }
+}
+
 /** v4 → v5: template metadata + task attributes on nodes. Additive only. */
 val MIGRATION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {

@@ -35,10 +35,16 @@ private val PROTECTED = setOf("com.android.settings", "com.android.systemui")
 /** Launchable-app picker using the narrow MAIN/LAUNCHER queries declaration. */
 @Composable
 fun AppPickerDialog(profileId: Long, onDismiss: () -> Unit,
-                    onAdd: (String, String) -> Unit, onRemove: (String) -> Unit) {
+                    onAdd: (String, String) -> Unit, onRemove: (String) -> Unit,
+                    // Settings → Detox settings → Apps manages the global list,
+                    // which lives in its own table with no profile id.
+                    global: Boolean = false) {
     val context = LocalContext.current
     val repo = repository()
-    val selected by repo.observeDetoxApps(profileId).collectAsStateWithLifecycle(emptyList())
+    // Two separate flows — a global list and a profile list are different tables,
+    // so their Flows cannot share one inferred type. Both reduce to package names.
+    val globalSelected by repo.observeGlobalApps().collectAsStateWithLifecycle(emptyList())
+    val profileSelected by repo.observeDetoxApps(profileId).collectAsStateWithLifecycle(emptyList())
     var query by remember { mutableStateOf("") }
     val apps = remember(query) {
         val pm = context.packageManager
@@ -53,8 +59,10 @@ fun AppPickerDialog(profileId: Long, onDismiss: () -> Unit,
             .sortedBy { it.second.lowercase() }
             .filter { query.isBlank() || it.second.contains(query, true) || it.first.contains(query, true) }
     }
-    val selectedPkgs = selected.map { it.packageName }.toSet()
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Restrict apps (${selected.size} selected)") },
+    val selectedPkgs = if (global) globalSelected.map { it.packageName }.toSet()
+        else profileSelected.map { it.packageName }.toSet()
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text("Restrict apps (${selectedPkgs.size} selected)") },
         text = {
             Column {
                 OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search apps") },

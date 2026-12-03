@@ -229,6 +229,16 @@ interface DetoxDao {
     @Query("SELECT * FROM detox_activations WHERE focusSessionId = :focusId AND status = 'ACTIVE'") suspend fun activationForFocus(focusId: Long): DetoxActivationEntity?
     @Query("SELECT * FROM detox_activations ORDER BY startedAt DESC") fun observeHistory(): Flow<List<DetoxActivationEntity>>
     @Query("SELECT COUNT(*) FROM detox_activations WHERE sourceType = 'POMODORO' AND status = 'RELEASED'") fun releasedCount(): Flow<Int>
+
+    // global apps + web rules (Settings → Detox settings)
+    @Query("SELECT * FROM detox_global_apps ORDER BY label") fun observeGlobalApps(): Flow<List<DetoxGlobalAppEntity>>
+    @Query("SELECT packageName FROM detox_global_apps") suspend fun globalPackages(): List<String>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertGlobalApp(a: DetoxGlobalAppEntity)
+    @Query("DELETE FROM detox_global_apps WHERE packageName = :pkg") suspend fun removeGlobalApp(pkg: String)
+    @Query("SELECT * FROM detox_web_rules ORDER BY host") fun observeWebRules(): Flow<List<DetoxWebRuleEntity>>
+    @Insert suspend fun insertWebRule(r: DetoxWebRuleEntity): Long
+    @Query("UPDATE detox_web_rules SET enabled = :enabled WHERE id = :id") suspend fun setWebRuleEnabled(id: Long, enabled: Boolean)
+    @Query("DELETE FROM detox_web_rules WHERE id = :id") suspend fun deleteWebRule(id: Long)
 }
 
 @Dao

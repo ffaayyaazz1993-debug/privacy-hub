@@ -4,8 +4,10 @@ import androidx.room.Transaction
 import androidx.room.withTransaction
 import com.privacyhub.app.data.db.DetoxActivationEntity
 import com.privacyhub.app.data.db.DetoxAppEntity
+import com.privacyhub.app.data.db.DetoxGlobalAppEntity
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.data.db.DetoxScheduleEntity
+import com.privacyhub.app.data.db.DetoxWebRuleEntity
 import com.privacyhub.app.data.db.FocusMapDatabase
 import com.privacyhub.app.data.db.NodeDetoxEntity
 import com.privacyhub.app.data.db.ProjectTemplateEntity
@@ -292,6 +294,17 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     // ---- Digital Detox ----
     fun observeProfiles() = detox.observeProfiles()
     fun observeDetoxApps(pid: Long) = detox.observeApps(pid)
+
+    // Settings → Detox settings: global apps and web rules.
+    fun observeGlobalApps() = detox.observeGlobalApps()
+    suspend fun addGlobalApp(pkg: String, label: String) =
+        detox.insertGlobalApp(DetoxGlobalAppEntity(pkg, label))
+    suspend fun removeGlobalApp(pkg: String) = detox.removeGlobalApp(pkg)
+    fun observeWebRules() = detox.observeWebRules()
+    suspend fun addWebRule(host: String, label: String) =
+        detox.insertWebRule(DetoxWebRuleEntity(host = host, label = label))
+    suspend fun setWebRuleEnabled(id: Long, enabled: Boolean) = detox.setWebRuleEnabled(id, enabled)
+    suspend fun deleteWebRule(id: Long) = detox.deleteWebRule(id)
     fun observeSchedules() = detox.observeSchedules()
     fun observeActivations() = detox.observeActivations()
     fun observeDetoxHistory() = detox.observeHistory()
@@ -391,7 +404,13 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     suspend fun currentActivations(): List<DetoxActivationEntity> = detox.currentActivations()
     suspend fun activeSchedules(): List<DetoxScheduleEntity> = detox.activeSchedules()
     suspend fun profileById(id: Long): DetoxProfileEntity? = detox.profile(id)
-    suspend fun blockedPackages(profileIds: List<Long>): List<String> = detox.packagesFor(profileIds)
+    /**
+     * Every package a live detox session blocks: the union of the active
+     * profiles' restricted apps and the global list from
+     * Settings → Detox settings → Apps.
+     */
+    suspend fun blockedPackages(profileIds: List<Long>): List<String> =
+        (detox.packagesFor(profileIds) + detox.globalPackages()).distinct()
 
     suspend fun saveReflection(r: WeeklyReflectionEntity) = reflections.upsert(r.copy(updatedAt = System.currentTimeMillis()))
 

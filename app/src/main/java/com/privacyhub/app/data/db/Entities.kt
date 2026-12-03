@@ -321,6 +321,33 @@ data class DetoxScheduleEntity(
 )
 
 /**
+ * An app restricted globally, independent of any detox profile. Managed by
+ * Settings → Detox settings → Apps tab. No profile FK, so these rows survive
+ * deleting a profile and apply whenever a detox session is live.
+ */
+// packageName is the primary key, so it is already uniquely indexed; adding an
+// explicit Index here made Room's migration validation expect a named index the
+// migration did not create (it crashed on open). Keep the entity index-free.
+@Entity(tableName = "detox_global_apps")
+data class DetoxGlobalAppEntity(
+    @PrimaryKey val packageName: String,
+    val label: String = "",
+)
+
+/**
+ * A website rule managed by Settings → Detox settings → Web tab. Stored on
+ * the device; the guard's URL pass consumes the enabled rows.
+ */
+@Entity(tableName = "detox_web_rules")
+data class DetoxWebRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val host: String,
+    val label: String = "",
+    val enabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/**
  * One activation source. Never collapse Detox to a single boolean:
  * POMODORO / SCHEDULED / MANUAL rows stay independently addressable.
  */
