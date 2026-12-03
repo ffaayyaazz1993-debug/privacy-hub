@@ -2,20 +2,37 @@ package com.privacyhub.app.ui.detox
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,8 +50,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.data.db.DetoxActivationEntity
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.data.db.DetoxScheduleEntity
 import com.privacyhub.app.domain.detox.DetoxCoordinator
@@ -58,6 +77,7 @@ fun DetoxScreen() {
     var creating by remember { mutableStateOf(false) }
     var editingSchedule by remember { mutableStateOf<DetoxScheduleEntity?>(null) }
     var creatingSchedule by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<Long?>(null) }
 
     val now = System.currentTimeMillis()
     val live = DetoxCoordinator.liveSources(activations, now)
@@ -68,83 +88,76 @@ fun DetoxScreen() {
     }
     val dndOn = remember(refresh) { DndController.canUse(context) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Digital Detox", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(if (live.isEmpty()) "Detox is off" else "Detox active",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (live.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.primary)
-                Text("Active sources: ${live.size} · Profiles: ${profiles.size} · Schedules: ${schedules.size}")
-                Text("Restricted apps across active profiles: $restrictedCount")
-                Text("Accessibility guard: ${if (accessibilityOn) "on" else "off — advisory only, apps are NOT blocked"}",
-                    style = MaterialTheme.typography.bodySmall)
-                Text("Do Not Disturb: ${if (dndOn) "available" else "not granted (optional)"}",
-                    style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }) { Text("Enable guard") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                    }) { Text("DND access") }
-                }
-            }
-        }
+    Box(Modifier.fillMaxSize()) {
+        // The dashboard sits in the scrolling column; the schedules section keeps
+        // its place below it, and the plus button floats as on the Focus tab.
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 88.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            DetoxDashboard(
+                profiles = profiles,
+                live = live,
+                restrictedPackages = restrictedCount,
+                schedulesCount = schedules.size,
+                accessibilityOn = accessibilityOn,
+                dndOn = dndOn,
+                onOpenGuard = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                onOpenDnd = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },
+                onQuickStart = { p, mins -> scope.launch { repo.startManualDetox(p.id, mins) } },
+                onQuickEnd = { a -> scope.launch { repo.endManualDetox(a.id) } },
+                onApps = { p -> pickerFor = p.id },
+                onEdit = { editing = it },
+                onDuplicate = { p -> scope.launch { repo.duplicateProfile(p.id) } },
+                onSetDefault = { p -> scope.launch { repo.saveProfile(p.copy(isDefault = true)) } },
+                onDelete = { p -> pendingDelete = p.id },
+            )
 
-        Spacer(Modifier.height(12.dp))
-        Text("Manual Detox session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(30 to "30 min", 60 to "60 min", 90 to "90 min").forEach { (min, label) ->
-                OutlinedButton(enabled = profiles.isNotEmpty(), onClick = {
-                    scope.launch { profiles.firstOrNull()?.let { repo.startManualDetox(it.id, min) } }
-                }) { Text(label) }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Schedules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                Button(onClick = { creatingSchedule = true }, enabled = profiles.isNotEmpty()) { Text("New schedule") }
             }
-        }
-        live.filter { it.sourceType == "MANUAL" }.forEach { a ->
-            Card(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(profiles.firstOrNull { it.id == a.profileId }?.name ?: "Detox")
-                        Text("Ends ${java.text.DateFormat.getTimeInstance().format(java.util.Date(a.endsAt))}",
+            schedules.forEach { s ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(s.name, style = MaterialTheme.typography.titleSmall)
+                        Text("Days ${s.weekdays} · ${String.format("%02d:%02d", s.startMinute / 60, s.startMinute % 60)}–${String.format("%02d:%02d", s.endMinute / 60, s.endMinute % 60)}",
                             style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = { scope.launch { repo.endManualDetox(a.id) } }) { Text("End") }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Profiles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
-            Button(onClick = { creating = true }) { Text("New profile") }
-        }
-        if (!accessibilityOn) Text(
-            "The guard is disabled. Detox will still record sessions, but apps cannot be restricted until accessibility is enabled.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        profiles.forEach { p -> ProfileCard(p, repo, scope, onApps = { pickerFor = p.id }, onEdit = { editing = p }) }
-
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Schedules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
-            Button(onClick = { creatingSchedule = true }, enabled = profiles.isNotEmpty()) { Text("New schedule") }
-        }
-        schedules.forEach { s ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(s.name, style = MaterialTheme.typography.titleSmall)
-                    Text("Days ${s.weekdays} · ${String.format("%02d:%02d", s.startMinute / 60, s.startMinute % 60)}–${String.format("%02d:%02d", s.endMinute / 60, s.endMinute % 60)}",
-                        style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TextButton(onClick = { editingSchedule = s }) { Text("Edit") }
-                        TextButton(onClick = { scope.launch { repo.deleteSchedule(s.id) } }) { Text("Delete") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(onClick = { editingSchedule = s }) { Text("Edit") }
+                            TextButton(onClick = { scope.launch { repo.deleteSchedule(s.id) } }) { Text("Delete") }
+                        }
                     }
                 }
             }
         }
+        FloatingActionButton(
+            onClick = { creating = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            containerColor = MaterialTheme.colorScheme.tertiary,
+            contentColor = MaterialTheme.colorScheme.onTertiary
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = "New detox profile")
+        }
+    }
+
+    // Destructive action confirmed at screen level, same rule as the Focus
+    // dashboard: it cannot be triggered by a stray tap inside the list.
+    pendingDelete?.let { delId ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete this detox profile?") },
+            text = { Text("The profile, its restricted apps and its sessions will be removed.") },
+            confirmButton = {
+                TextButton(onClick = { pendingDelete = null; scope.launch { repo.deleteProfile(delId) } }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
     }
 
     if (creating || editing != null) {
@@ -178,27 +191,183 @@ fun DetoxScreen() {
     }
 }
 
+/**
+ * The Detox dashboard: the same idea as the Focus dashboard — one hero card
+ * holding every profile as its own card — with a deliberately different face.
+ * Tertiary colours instead of primary, a shield-style status strip, per-card
+ * quick-start chips instead of a timer dial, and no dial anywhere.
+ */
 @Composable
-private fun ProfileCard(p: DetoxProfileEntity, repo: com.privacyhub.app.data.repo.FocusMapRepository,
-                        scope: kotlinx.coroutines.CoroutineScope, onApps: () -> Unit, onEdit: () -> Unit) {
+private fun DetoxDashboard(
+    profiles: List<DetoxProfileEntity>,
+    live: List<DetoxActivationEntity>,
+    restrictedPackages: Int,
+    schedulesCount: Int,
+    accessibilityOn: Boolean,
+    dndOn: Boolean,
+    onOpenGuard: () -> Unit,
+    onOpenDnd: () -> Unit,
+    onQuickStart: (DetoxProfileEntity, Int) -> Unit,
+    onQuickEnd: (DetoxActivationEntity) -> Unit,
+    onApps: (DetoxProfileEntity) -> Unit,
+    onEdit: (DetoxProfileEntity) -> Unit,
+    onDuplicate: (DetoxProfileEntity) -> Unit,
+    onSetDefault: (DetoxProfileEntity) -> Unit,
+    onDelete: (DetoxProfileEntity) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    val shown = profiles.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val activeProfiles = live.map { it.profileId }.distinct().size
+    Card(Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.tertiaryContainer)) {
+        Column(Modifier.padding(14.dp)) {
+            Text("DETOX DASHBOARD", style = MaterialTheme.typography.labelSmall,
+                color = cs.onTertiaryContainer.copy(alpha = 0.7f))
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Status dot: on only while at least one profile is restricted.
+                Box(Modifier.size(8.dp).background(
+                    if (live.isNotEmpty()) cs.tertiary else cs.outline, CircleShape))
+                Spacer(Modifier.width(6.dp))
+                Text(if (live.isEmpty()) "Detox is off"
+                     else "Detox active — $activeProfiles profile(s)",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    color = cs.onTertiaryContainer)
+            }
+            Text("Profiles: ${profiles.size} · Schedules: $schedulesCount · $restrictedPackages apps restricted",
+                style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer)
+            if (!accessibilityOn || !dndOn) {
+                Spacer(Modifier.height(4.dp))
+                Text("Guard: ${if (accessibilityOn) "on" else "off — apps are NOT blocked"} · " +
+                     "DND: ${if (dndOn) "available" else "not granted (optional)"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (accessibilityOn) cs.onTertiaryContainer else cs.error)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!accessibilityOn) OutlinedButton(onClick = onOpenGuard) { Text("Enable guard") }
+                    if (!dndOn) OutlinedButton(onClick = onOpenDnd) { Text("DND access") }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = query, onValueChange = { query = it },
+                label = { Text("Search detox profiles") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            if (shown.isEmpty()) {
+                Text(if (profiles.isEmpty()) "No detox profile yet" else "No profile matches",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer)
+            } else {
+                // Every profile is its own card with a gap between cards, so the
+                // list reads as separate items instead of one continuous block.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shown.forEach { p ->
+                        DetoxProfileCard(p, live, onQuickStart, onQuickEnd, onApps, onEdit,
+                            onDuplicate, onSetDefault, onDelete)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One detox profile row: shield icon, status pill, quick start chips, actions. */
+@Composable
+private fun DetoxProfileCard(
+    p: DetoxProfileEntity,
+    live: List<DetoxActivationEntity>,
+    onQuickStart: (DetoxProfileEntity, Int) -> Unit,
+    onQuickEnd: (DetoxActivationEntity) -> Unit,
+    onApps: (DetoxProfileEntity) -> Unit,
+    onEdit: (DetoxProfileEntity) -> Unit,
+    onDuplicate: (DetoxProfileEntity) -> Unit,
+    onSetDefault: (DetoxProfileEntity) -> Unit,
+    onDelete: (DetoxProfileEntity) -> Unit,
+) {
+    val repo = repository()
     val apps by repo.observeDetoxApps(p.id).collectAsStateWithLifecycle(emptyList())
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    val activation = live.firstOrNull { it.profileId == p.id }
+    val cs = MaterialTheme.colorScheme
+    val endsLabel = activation?.let {
+        java.text.DateFormat.getTimeInstance().format(java.util.Date(it.endsAt))
+    }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surface)) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Box(Modifier.size(28.dp)
+                    .background(if (activation != null) cs.tertiaryContainer else cs.surfaceVariant, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Block, contentDescription = null,
+                        tint = if (activation != null) cs.tertiary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // A running manual session shows its end time; a
+                    // schedule-driven one just reads active.
+                    Text(if (activation == null) "idle" else "ACTIVE until $endsLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (activation != null) cs.tertiary else cs.onSurfaceVariant)
+                }
                 if (p.isDefault) Text("Default", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary)
+                    color = cs.tertiary)
             }
-            Text("${p.description.ifBlank { "No description" }} · ${if (p.pauseBehaviour == "KEEP") "keeps Detox on pause" else "suspends on pause"} · DND ${if (p.dndEnabled) "on" else "off"}",
-                style = MaterialTheme.typography.bodySmall)
+            Text("${p.description.ifBlank { "No description" }} · " +
+                 "${if (p.pauseBehaviour == "KEEP") "keeps Detox on pause" else "suspends on pause"} · " +
+                 "DND ${if (p.dndEnabled) "on" else "off"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant)
             Text("${apps.size} restricted apps · auto ${if (p.autoActivate) "on" else "off"}",
-                style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                TextButton(onClick = onApps) { Text("Apps") }
-                TextButton(onClick = onEdit) { Text("Edit") }
-                TextButton(onClick = { scope.launch { repo.duplicateProfile(p.id) } }) { Text("Duplicate") }
-                if (!p.isDefault) TextButton(onClick = { scope.launch { repo.saveProfile(p.copy(isDefault = true)) } }) { Text("Set default") }
-                TextButton(onClick = { scope.launch { repo.deleteProfile(p.id) } }) { Text("Delete") }
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val pad = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                if (activation != null) {
+                    // Only a manual session can be ended from here; a
+                    // schedule-driven one expires on its own.
+                    if (activation.sourceType == "MANUAL") {
+                        OutlinedButton(onClick = { onQuickEnd(activation) }, contentPadding = pad) {
+                            Text("End now", maxLines = 1)
+                        }
+                    }
+                } else {
+                    listOf(30 to "30m", 60 to "1h", 90 to "1½h").forEach { (mins, label) ->
+                        OutlinedButton(enabled = apps.isNotEmpty(),
+                            onClick = { onQuickStart(p, mins) }, contentPadding = pad) {
+                            Text(label, maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                // Apps stays inline — it is the primary configuration action.
+                // Everything else goes into the overflow menu, the same pattern
+                // the Focus dashboard row uses. A Row does not wrap, so five
+                // text buttons beside the chips run off the right edge of a
+                // small screen (verified on device: only Apps was visible).
+                TextButton(onClick = { onApps(p) }) { Text("Apps") }
+                Box {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Profile actions",
+                            tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Edit") },
+                            onClick = { menuOpen = false; onEdit(p) })
+                        DropdownMenuItem(text = { Text("Duplicate") },
+                            onClick = { menuOpen = false; onDuplicate(p) })
+                        if (!p.isDefault) {
+                            DropdownMenuItem(text = { Text("Set default") },
+                                onClick = { menuOpen = false; onSetDefault(p) })
+                        }
+                        DropdownMenuItem(text = { Text("Delete", color = cs.error) },
+                            onClick = { menuOpen = false; onDelete(p) })
+                    }
+                }
             }
         }
     }

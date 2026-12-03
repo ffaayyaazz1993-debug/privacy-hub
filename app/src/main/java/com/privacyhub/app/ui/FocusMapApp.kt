@@ -87,12 +87,15 @@ fun FocusMapApp() {
     FocusMapTheme(themeMode = settings.theme) {
         val backStack by nav.currentBackStackEntryAsState()
         val currentRoute = backStack?.destination?.route
+        // Fixed tab order: Home, Mind maps, Focus, Detox, Planner, Settings.
         val tabs = listOf(
             Tab(Routes.HOME, "Home", Icons.Rounded.Home),
             Tab(Routes.MAPS, "Maps", Icons.Rounded.Hub),
             Tab(Routes.FOCUS, "Focus", Icons.Rounded.Timer),
-            Tab(Routes.PLANNER, "Planner", Icons.Rounded.DateRange),
+            // Detox sits right after Focus: it is the focus-adjacent section
+            // (restrict apps while a Pomodoro runs), before Planner.
             Tab(Routes.DETOX, "Detox", Icons.Rounded.Block),
+            Tab(Routes.PLANNER, "Planner", Icons.Rounded.DateRange),
             Tab(Routes.SETTINGS, "Settings", Icons.Rounded.Settings),
         )
         val showBar = tabs.any { it.route == currentRoute } ||
