@@ -7,10 +7,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
@@ -48,6 +54,21 @@ fun DetoxScreen() {
             Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(top = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Title card — the only thing besides the search field until the
+            // full dashboard comes back in a later pass.
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Digital Detox",
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text("Apps blocked while a detox session is live.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(value = query, onValueChange = { query = it },
                 label = { Text("Search detox profiles") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth())
