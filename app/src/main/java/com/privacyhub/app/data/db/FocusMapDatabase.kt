@@ -237,6 +237,23 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
     }
 }
 
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // One-time cleanup of orphan timers. The profile screen used to be able to
+        // "start" a timer on a profile that did not exist yet (profileId = 0), leaking
+        // FOCUS/STOPWATCH rows that no screen can attach to and that posted
+        // notifications forever. Mark them STOPPED (history kept, stats untouched).
+        // Legitimate profile-less sessions (Home quick start, timer hub) are
+        // POMODORO/COUNTDOWN/INTERVAL, never STOPWATCH+FOCUS, so they are preserved.
+        db.execSQL("""UPDATE `sessions` SET `status` = 'STOPPED',
+                     `endTimestamp` = strftime('%s','now') * 1000,
+                     `resumeTimestamp` = NULL, `pauseTimestamp` = NULL,
+                     `updatedAt` = strftime('%s','now') * 1000
+                     WHERE `profileId` = 0 AND `type` = 'FOCUS' AND `timerType` = 'STOPWATCH'
+                       AND `status` IN ('RUNNING', 'PAUSED')""")
+    }
+}
+
 @Database(
     entities = [ProjectEntity::class, NodeEntity::class, FocusSessionEntity::class, UserSettingsEntity::class,
     FlashcardEntity::class, ReviewLogEntity::class, SchedulerSettingsEntity::class,
@@ -244,7 +261,7 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
     DetoxProfileEntity::class, DetoxAppEntity::class, NodeDetoxEntity::class,
     DetoxScheduleEntity::class, DetoxActivationEntity::class, ProjectTemplateEntity::class,
     CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -272,7 +289,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19).build().also { instance = it }
         }
     }
 }

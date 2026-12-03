@@ -162,7 +162,7 @@ fun FocusMapApp() {
                     val id = entry.arguments?.getLong("profileId") ?: 0L
                     IosScreenEnter {
                         FocusProfileScreen(
-                            profileId = id,
+                            initialProfileId = id,
                             onBack = { nav.popBackStack() },
                             onStarted = { nav.popBackStack(Routes.FOCUS, false) },
                             onChooseNode = {

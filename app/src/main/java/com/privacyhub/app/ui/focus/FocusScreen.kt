@@ -155,7 +155,6 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     val active by vm.active.collectAsStateWithLifecycle()
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val node by vm.activeNode.collectAsStateWithLifecycle()
-    val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val detoxSummary by vm.detoxSummary.collectAsStateWithLifecycle("")
     // latestCompletedFocus is no longer observed: its learning-review card was removed.
@@ -226,7 +225,11 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
         FocusStartPage(
             entries = profileEntries.map { e ->
                 val p = e.timer
-                val rowNode = e.node ?: (node ?: pickedNode)
+                // A profile's node comes only from that profile's own latest
+                // session — never fall back to the globally active session's node
+                // or the last picked node, or a fresh profile with no session yet
+                // gets mislabeled with another profile's node (Branch 3).
+                val rowNode = e.node
                 val linked = timerRows.lastOrNull { it.profileId == p.id }
                 FocusStartEntry(
                     // The profile name IS the node title, so the row shows it as
@@ -347,13 +350,16 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 }
 
 @Composable
-fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
+fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                        onStarted: () -> Unit = onBack,
                        onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
+    // The id this screen acts on. Starts as the route argument (0 for a brand-new
+    // profile) and is replaced by the real id as soon as an auto-save creates the
+    // row, so the screen keeps showing the live timer instead of a dead one.
+    var profileId by remember { mutableStateOf(initialProfileId) }
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val suggested by vm.suggestedNode.collectAsStateWithLifecycle()
     val activeProfile by vm.active.collectAsStateWithLifecycle()
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     val timer by vm.timer.collectAsStateWithLifecycle()
@@ -480,13 +486,11 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // A freshly picked node renames the profile; otherwise the saved name stays.
     // The node is resolved through this profile's own latest session so editing
     // a profile never silently acts on some unrelated recently-used node.
+    // A picked node wins; otherwise the node pinned on this profile (from its
+    // latest session or the nodeId stored in its config). Never fall back to the
+    // global suggestion — that showed another profile's node (Branch 3) here.
     val node = pickedNode
             ?: profileEntries.firstOrNull { it.timer.id == profileId }?.node
-            // A brand-new profile (profileId 0) has no node of its own, so it must
-            // never inherit the recently-used node: that silently pre-links the new
-            // profile to another profile's node and shows that name in the picker.
-            // Only an existing profile may fall back to the suggested node.
-            ?: suggested.takeIf { profileId != 0L }
     val name = node?.title?.trim().orEmpty().ifBlank { savedName }
     val priority = NodePriority.from(node?.priority ?: 0)
 
@@ -723,8 +727,23 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                                                 OutlinedButton(
                                                     onClick = {
                                                         if (node != null) {
-                                                            vm.startBreak(node.projectId, node.id, profileId,
-                                                                overrideSeconds = 0)
+                                                            if (profileId == 0L) {
+                                                                // Same as Start: a brand-new profile must
+                                                                // exist before a break can attach to it.
+                                                                val saveName = name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" }
+                                                                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                                                                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                                                                          restSeconds = breakMinutes * 60 + breakSeconds,
+                                                                          label = name, nodeId = node?.id)
+                                                                vm.saveProfile(saveName, mode, cfg, 0L) { newId ->
+                                                                    profileId = newId
+                                                                    vm.startBreak(node.projectId, node.id, newId,
+                                                                        overrideSeconds = 0)
+                                                                }
+                                                            } else {
+                                                                vm.startBreak(node.projectId, node.id, profileId,
+                                                                    overrideSeconds = 0)
+                                                            }
                                                         }
                                                     },
                                                     contentPadding = pad
@@ -744,25 +763,41 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     verticalAlignment = Alignment.CenterVertically) {
                     val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             if (linked == null) {
-                            val startCtx = LocalContext.current
-                            Button(onClick = {
-                                // A session must run on a real node. A new profile starts with
-                                // no node until one is picked, so say that instead of quietly
-                                // starting a session on node 0.
-                                if (node == null) {
-                                    Toast.makeText(startCtx, "Pick a node first", Toast.LENGTH_SHORT).show()
-                                } else {
-                                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
-                                          restSeconds = breakMinutes * 60 + breakSeconds,
-                                          label = name)
-                                val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
-                                vm.startTimer(mode, node.projectId, node.id, planned, cfg,
-                                    sessionName = name.ifBlank { mode.name }, profileId = profileId)
-                                // Stay on this screen: the very same slot must now render as
-                                // Restart so the user sees the button flip in place.
-                                }
-                            }, contentPadding = pad) { Text("Start", maxLines = 1) }
+            val startCtx = LocalContext.current
+            Button(onClick = {
+                // A session must run on a real node. A new profile starts with
+                // no node until one is picked, so say that instead of quietly
+                // starting a session on node 0.
+                if (node == null) {
+                    Toast.makeText(startCtx, "Pick a node first", Toast.LENGTH_SHORT).show()
+                } else {
+                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                          restSeconds = breakMinutes * 60 + breakSeconds,
+                          label = name)
+                val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
+                if (profileId == 0L) {
+                    // A brand-new profile has no row yet, so a session cannot
+                    // attach to it — and this screen would never show it as
+                    // running. Save the profile first, then adopt the real id
+                    // in place: the dial goes live here, the user stays put,
+                    // and the profile card appears on the dashboard.
+                    val saveName = name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" }
+                    vm.saveProfile(saveName, mode, cfg.copy(nodeId = node.id), 0L) { newId ->
+                        profileId = newId
+                        vm.startTimer(mode, node.projectId, node.id, planned,
+                            cfg.copy(profileId = newId, nodeId = node.id), sessionName = saveName,
+                            profileId = newId)
+                    }
+                    Toast.makeText(startCtx, "Saved \"$saveName\" — timer started", Toast.LENGTH_SHORT).show()
+                } else {
+                vm.startTimer(mode, node.projectId, node.id, planned, cfg,
+                    sessionName = name.ifBlank { mode.name }, profileId = profileId)
+                // Stay on this screen: the very same slot must now render as
+                // Restart so the user sees the button flip in place.
+                }
+                }
+            }, contentPadding = pad) { Text("Start", maxLines = 1) }
                         } else if (isBreak) {
                 // During a break this slot must let the user get back to work, not
                 // restart the rest: Skip ends the break and immediately resumes
@@ -794,7 +829,8 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     .copy(workSeconds = focusMinutes * 60 + focusSeconds,
                           restSeconds = breakMinutes * 60 + breakSeconds,
                           label = name,
-                          profileId = profileId)
+                          profileId = profileId,
+                          nodeId = node?.id)
                 // saveProfile (not saveCustomTimer) so a first-time save stamps
                 // the row with its real id and adopts this screen's unclaimed
                 // elapsed records instead of leaking them into other profiles.

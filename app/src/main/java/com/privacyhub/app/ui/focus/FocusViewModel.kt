@@ -90,7 +90,13 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
             // they must never surface as dashboard profile cards.
             timers.filterNot { isElapsedRecord(it) }.map { t ->
                 val session = latestByProfile[t.id]
-                val node = session?.let { nodesById[it.nodeId] }
+                // Node resolution: the profile's own latest session wins; otherwise
+                // the node the user pinned on the profile itself (persisted in its
+                // config as nodeId). Never another profile's node.
+                val storedNodeId = runCatching {
+                    gson.fromJson(t.configJson, TimerConfig::class.java)?.nodeId
+                }.getOrNull()
+                val node = session?.let { nodesById[it.nodeId] } ?: storedNodeId?.let { nodesById[it] }
                 ProfileEntry(timer = t, node = node,
                     projectTitle = node?.let { projectsById[it.projectId]?.title })
             }
