@@ -360,13 +360,7 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
     val gson = remember { Gson() }
     var profileActivities by remember { mutableStateOf<List<Pair<CustomTimerEntity, TimerConfig>>>(emptyList()) }
-    var showActivitiesDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(profileId, customTimers) {
-        profileActivities = customTimers.mapNotNull { t ->
-            val cfg = gson.fromJson(t.configJson, TimerConfig::class.java) ?: TimerConfig()
-            if (cfg.profileId == profileId) t to cfg else null
-        }.sortedByDescending { it.first.createdAt }
-    }
+        var showActivitiesDialog by remember { mutableStateOf(false) }
     var savedName by remember { mutableStateOf("") }
     // Name the user types for the paused elapsed-time snapshot.
     var elapsedName by remember { mutableStateOf("") }
@@ -412,16 +406,28 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     if (liveBreakSeconds != null) stoppedBreakSeconds = liveBreakSeconds
                 }
                 LaunchedEffect(linked) {
-                    if (linked == null) {
-                        stoppedBreakSeconds?.let { e ->
-                            breakMinutes = ((e / 60L) % 60L).toInt()
-                            breakSeconds = (e % 60L).toInt()
-                        }
-                        stoppedBreakSeconds = null
-                    }
-                }
+                                    if (linked == null) {
+                                        stoppedBreakSeconds?.let { e ->
+                                            breakMinutes = ((e / 60L) % 60L).toInt()
+                                            breakSeconds = (e % 60L).toInt()
+                                        }
+                                        // The stopped value is deliberately kept, not cleared: the
+                                        // Short break tab's elapsed row reads it to show where the
+                                        // user stopped so the break can be named and saved.
+                                    }
+                                }
         // Which duration the single rotary dial is currently driving.
-        var dialTarget by remember { mutableStateOf("Focus") }
+                var dialTarget by remember { mutableStateOf("Focus") }
+                // Saved Pomodoro Activities for the floating-plus dialog. Each tab
+                // lists only its own kind of elapsed save: focus snapshots on the
+                // Focus tab, break snapshots on the Short break tab — never mixed.
+                LaunchedEffect(profileId, customTimers, dialTarget) {
+                    val wantBreak = dialTarget == "Short break"
+                    profileActivities = customTimers.mapNotNull { t ->
+                        val cfg = gson.fromJson(t.configJson, TimerConfig::class.java) ?: TimerConfig()
+                        if (cfg.profileId == profileId && cfg.shortBreak == wantBreak) t to cfg else null
+                    }.sortedByDescending { it.first.createdAt }
+                }
         LaunchedEffect(profileId) {
             if (profileId != 0L) {
                 vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
@@ -467,8 +473,12 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
     // The node is resolved through this profile's own latest session so editing
     // a profile never silently acts on some unrelated recently-used node.
     val node = pickedNode
-        ?: profileEntries.firstOrNull { it.timer.id == profileId }?.node
-        ?: suggested
+            ?: profileEntries.firstOrNull { it.timer.id == profileId }?.node
+            // A brand-new profile (profileId 0) has no node of its own, so it must
+            // never inherit the recently-used node: that silently pre-links the new
+            // profile to another profile's node and shows that name in the picker.
+            // Only an existing profile may fall back to the suggested node.
+            ?: suggested.takeIf { profileId != 0L }
     val name = node?.title?.trim().orEmpty().ifBlank { savedName }
     val priority = NodePriority.from(node?.priority ?: 0)
 
@@ -712,18 +722,26 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     verticalAlignment = Alignment.CenterVertically) {
                     val pad = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             if (linked == null) {
-                Button(onClick = {
-                    val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                        .copy(workSeconds = focusMinutes * 60 + focusSeconds,
-                              restSeconds = breakMinutes * 60 + breakSeconds,
-                              label = name)
-                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
-                    vm.startTimer(mode, node?.projectId ?: 0L, node?.id ?: 0L, planned, cfg,
-                        sessionName = name.ifBlank { mode.name }, profileId = profileId)
-                    // Stay on this screen: the very same slot must now render as
-                    // Restart so the user sees the button flip in place.
-                }, contentPadding = pad) { Text("Start", maxLines = 1) }
-            } else if (isBreak) {
+                            val startCtx = LocalContext.current
+                            Button(onClick = {
+                                // A session must run on a real node. A new profile starts with
+                                // no node until one is picked, so say that instead of quietly
+                                // starting a session on node 0.
+                                if (node == null) {
+                                    Toast.makeText(startCtx, "Pick a node first", Toast.LENGTH_SHORT).show()
+                                } else {
+                                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                                          restSeconds = breakMinutes * 60 + breakSeconds,
+                                          label = name)
+                                val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
+                                vm.startTimer(mode, node.projectId, node.id, planned, cfg,
+                                    sessionName = name.ifBlank { mode.name }, profileId = profileId)
+                                // Stay on this screen: the very same slot must now render as
+                                // Restart so the user sees the button flip in place.
+                                }
+                            }, contentPadding = pad) { Text("Start", maxLines = 1) }
+                        } else if (isBreak) {
                 // During a break this slot must let the user get back to work, not
                 // restart the rest: Skip ends the break and immediately resumes
                 // the profile's own focus timer on the same node.
@@ -766,15 +784,25 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                         }
 
                         Spacer(Modifier.height(8.dp))
-        // Paused row — sits inside the scrollable flow, right after the action
-        // buttons, so it lands midway between the action row and the bottom of
-        // the screen (not pinned flush at the bottom). When the session isn't
-        // paused this renders nothing.
-        if (linked != null && linked.status == SessionStatus.PAUSED) {
-            val ctx = LocalContext.current
-            val elapsed = timer?.elapsedSeconds ?: 0L
-            val mins = elapsed / 60
-            val secs = elapsed % 60
+        // Elapsed row — sits inside the scrollable flow, right after the action
+                // buttons, so it lands midway between the action row and the bottom of
+                // the screen (not pinned flush at the bottom). It renders either for a
+                // paused focus session (Focus tab) or a stopped break (Short break tab).
+        // Two elapsed-row sources, one identical visual row: a paused focus
+                // session on the Focus tab, and — on the Short break tab — a break the
+                // user has stopped, shown where they stopped it so it can be named and
+                // saved. When neither applies the row renders nothing.
+                val focusRowSeconds = if (dialTarget == "Focus" && linked?.status == SessionStatus.PAUSED)
+                    timer?.elapsedSeconds else null
+                val breakRowSeconds = if (dialTarget == "Short break" && linked == null) stoppedBreakSeconds else null
+                if (focusRowSeconds != null || breakRowSeconds != null) {
+                    val ctx = LocalContext.current
+                    // A row fed by a stopped break saves as a break snapshot; one fed
+                    // by a paused focus session saves as a focus snapshot.
+                    val isBreakSave = focusRowSeconds == null
+                    val elapsed = focusRowSeconds ?: breakRowSeconds ?: 0L
+                    val mins = elapsed / 60
+                    val secs = elapsed % 60
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -809,19 +837,26 @@ fun FocusProfileScreen(profileId: Long = 0L, onBack: () -> Unit,
                     style = MaterialTheme.typography.titleMedium)
                 // Save on the same line as everything else.
                 Button(onClick = {
-                    val savedLabel = elapsedName.ifBlank { "Paused " + String.format("%02d:%02d", mins, secs) }
-                    val cfg = TimerConfig(
-                                            // The elapsed time between Start and Pause — what the
-                                            // user actually ran — not the rotary dial setting.
-                                            workSeconds = (mins * 60 + secs).toInt(),
-                                            restSeconds = breakMinutes * 60 + breakSeconds,
-                                            rounds = 1,
-                                            label = savedLabel,
-                                            profileId = profileId,
-                                            // A record, not a profile: it belongs to this profile's
-                                            // Saved Pomodoro Activities dialog, never the dashboard.
-                                            elapsedRecord = true,
-                                        )
+                                    val savedLabel = elapsedName.ifBlank {
+                                        // A stopped break reads "Break", a paused focus reads "Paused".
+                                        (if (isBreakSave) "Break " else "Paused ") + String.format("%02d:%02d", mins, secs)
+                                    }
+                                    val cfg = TimerConfig(
+                                                            // The elapsed time the user actually ran — for a focus
+                                                            // row from Start to Pause, for a break row from Take a
+                                                            // break to Stop — not the rotary dial setting.
+                                                            workSeconds = (mins * 60 + secs).toInt(),
+                                                            restSeconds = breakMinutes * 60 + breakSeconds,
+                                                            rounds = 1,
+                                                            label = savedLabel,
+                                                            profileId = profileId,
+                                                            // A record, not a profile: it belongs to this profile's
+                                                            // Saved Pomodoro Activities dialog, never the dashboard.
+                                                            elapsedRecord = true,
+                                                            // Which tab saved it, so each tab's dialog lists only
+                                                            // its own kind.
+                                                            shortBreak = isBreakSave,
+                                                        )
                     vm.saveCustomTimer(savedLabel, mode, cfg)
                     Toast.makeText(ctx, "Saved \"$savedLabel\"", Toast.LENGTH_SHORT).show()
                     elapsedName = ""

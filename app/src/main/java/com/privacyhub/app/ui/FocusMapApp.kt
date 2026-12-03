@@ -138,8 +138,12 @@ fun FocusMapApp() {
                             nav.navigate(Routes.MAPS_PICK)
                         },
                         pickedNode = pickedNode,
-                        onNewProfile = { nav.navigate(Routes.FOCUS_PROFILE) },
-                        onOpenProfile = { id -> nav.navigate(Routes.focusProfileEdit(id)) })
+                        // Each profile screen must open without a stale pick: pickedNode survives
+                        // navigation by design (a pick pops back into the screen that
+                        // asked for it), so clear it on entry. A node picked while this
+                        // profile is open is set afterwards and still lands correctly.
+                        onNewProfile = { pickedNode = null; nav.navigate(Routes.FOCUS_PROFILE) },
+                        onOpenProfile = { id -> pickedNode = null; nav.navigate(Routes.focusProfileEdit(id)) })
                 } }
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
                     FocusProfileScreen(
