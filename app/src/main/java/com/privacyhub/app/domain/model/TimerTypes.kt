@@ -27,4 +27,15 @@ data class TimerConfig(
     // profile's Saved Pomodoro Activities dialog can show each tab only its
     // own kind of record (focus saves vs break saves never mix).
     val shortBreak: Boolean = false,
+    // Auto-recorded event type for the FAB dialog: PAUSE, RESUME, STOP, COMPLETE.
+    // When set, this row is an activity entry (elapsedRecord=true) created
+    // automatically on state transitions, not a manual save.
+    val autoRecordedEvent: String = "",
+    // Aggregate stats on the profile itself (updated in-place on the profile row).
+    val pauseCount: Int = 0,
+    val totalPausedSeconds: Long = 0L,
+    val lastPauseTimestamp: Long = 0L,
+    val lastResumeTimestamp: Long = 0L,
+    val isCompleted: Boolean = false,
+    val completedAt: Long = 0L,
 )

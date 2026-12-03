@@ -1,14 +1,18 @@
 package com.privacyhub.app.domain.pomodoro
 
+import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.domain.model.TimerType
+import com.google.gson.Gson
 
 /** All timer state transitions. The active session lives in Room, not memory. */
 class FocusSessionManager(private val repo: FocusMapRepository) {
+    private val gson = Gson()
 
     suspend fun active(): FocusSessionEntity? = repo.sessions.getActive()
 
@@ -123,6 +127,10 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val banked = Pomodoro.elapsedSeconds(s, now)
         repo.sessions.update(s.copy(status = SessionStatus.PAUSED, accumulatedSeconds = banked,
             resumeTimestamp = null, pauseTimestamp = now, activeSeconds = banked))
+        // Auto-record pause event for Pomodoro analytics (FOCUS type with profile)
+        if (s.type == SessionType.FOCUS && s.profileId != 0L) {
+            recordPauseEvent(s, banked, now)
+        }
         if (s.type == SessionType.FOCUS) runCatching {
             val p = repo.resolveDetoxProfile(s.projectId, s.nodeId)
             if (p?.pauseBehaviour == "SUSPEND") repo.setPauseBehaviour(s.id, suspend = true)
@@ -135,6 +143,10 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val paused = s.pauseTimestamp?.let { (now - it).coerceAtLeast(0) } ?: 0L
         repo.sessions.update(s.copy(status = SessionStatus.RUNNING, resumeTimestamp = now,
             pauseTimestamp = null, pausedSeconds = s.pausedSeconds + paused / 1000))
+        // Auto-record resume event with gap calculation
+        if (s.type == SessionType.FOCUS && s.profileId != 0L) {
+            recordResumeEvent(s, paused / 1000, now)
+        }
         if (s.type == SessionType.FOCUS) runCatching {
             val p = repo.resolveDetoxProfile(s.projectId, s.nodeId)
             if (p?.pauseBehaviour == "SUSPEND") repo.setPauseBehaviour(s.id, suspend = false)
@@ -154,6 +166,10 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val actual = Pomodoro.elapsedSeconds(s, now).toInt()
         repo.sessions.update(s.copy(status = SessionStatus.STOPPED, endTimestamp = now, actualDurationSeconds = actual,
             resumeTimestamp = null, pauseTimestamp = null, activeSeconds = actual.toLong()))
+        // Auto-record stop event (user deliberately stopped the timer)
+        if (s.type == SessionType.FOCUS && s.profileId != 0L) {
+            recordStopEvent(s, actual.toLong(), now)
+        }
         if (s.type == SessionType.FOCUS) runCatching { repo.releaseForPomodoro(s.id) }
         if (s.type == SessionType.FOCUS && actual > 0) recordPartialFocus(s.nodeId, actual.toLong())
     }
@@ -173,6 +189,10 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val actual = if (ranToEnd) s.plannedDurationSeconds else Pomodoro.elapsedSeconds(s, now).toInt()
         val finished = s.copy(status = SessionStatus.COMPLETED, endTimestamp = now, actualDurationSeconds = actual,
             accumulatedSeconds = actual.toLong(), resumeTimestamp = null, pauseTimestamp = null, activeSeconds = actual.toLong())
+        // Auto-record completion event (only when timer ran to end naturally)
+        if (s.type == SessionType.FOCUS && s.profileId != 0L && ranToEnd) {
+            recordCompletionEvent(s, actual.toLong(), now)
+        }
         if (s.type == SessionType.FOCUS) {
             runCatching { repo.releaseForPomodoro(s.id) }
             repo.completeFocusSession(finished)
@@ -183,6 +203,144 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val node = repo.nodes.get(nodeId) ?: return
         val status = if (node.status == NodeStatus.NOT_STARTED) NodeStatus.IN_PROGRESS else node.status
         repo.nodes.updateStats(node.id, node.completedSessions, node.totalFocusSeconds + seconds, status.name, System.currentTimeMillis())
+    }
+
+    /** Auto-record a pause event into the profile's config AND create a FAB dialog entry. */
+    private suspend fun recordPauseEvent(s: FocusSessionEntity, elapsedSeconds: Long, pauseTimestamp: Long) {
+        val profile = repo.customTimer(s.profileId) ?: return
+        val cfg = runCatching { gson.fromJson(profile.configJson, TimerConfig::class.java) }.getOrDefault(TimerConfig())
+        val newPauseCount = cfg.pauseCount + 1
+        // Update profile aggregate stats
+        val updatedProfile = cfg.copy(
+            pauseCount = newPauseCount,
+            lastPauseTimestamp = pauseTimestamp
+        )
+        repo.saveCustomTimer(profile.copy(configJson = gson.toJson(updatedProfile)))
+        // Create separate FAB dialog entry for this pause event
+        val mins = elapsedSeconds / 60
+        val secs = elapsedSeconds % 60
+        val pauseLabel = "Paused at ${mins}m ${secs}s"
+        val pauseConfig = TimerConfig(
+            workSeconds = elapsedSeconds.toInt(),
+            restSeconds = 0,
+            rounds = 1,
+            label = pauseLabel,
+            profileId = s.profileId,
+            elapsedRecord = true,
+            shortBreak = false,
+            autoRecordedEvent = "PAUSE",
+            nodeId = cfg.nodeId
+        )
+        repo.saveCustomTimer(CustomTimerEntity(
+            id = 0, name = pauseLabel, timerType = TimerType.CUSTOM,
+            configJson = gson.toJson(pauseConfig)
+        ))
+    }
+
+    /** Auto-record a resume event; adds the gap (pause duration) to total paused time. */
+    private suspend fun recordResumeEvent(s: FocusSessionEntity, gapSeconds: Long, resumeTimestamp: Long) {
+        val profile = repo.customTimer(s.profileId) ?: return
+        val cfg = runCatching { gson.fromJson(profile.configJson, TimerConfig::class.java) }.getOrDefault(TimerConfig())
+        // Update profile aggregate stats
+        val updatedProfile = cfg.copy(
+            totalPausedSeconds = cfg.totalPausedSeconds + gapSeconds,
+            lastResumeTimestamp = resumeTimestamp
+        )
+        repo.saveCustomTimer(profile.copy(configJson = gson.toJson(updatedProfile)))
+        // Create separate FAB dialog entry for this resume event
+        val gapMins = gapSeconds / 60
+        val gapSecs = gapSeconds % 60
+        val resumeLabel = if (gapSeconds > 60) "Resumed after ${gapMins}m ${gapSecs}s" else "Resumed after ${gapSeconds}s"
+        val resumeConfig = TimerConfig(
+            workSeconds = 0,
+            restSeconds = gapSeconds.toInt(),
+            rounds = 1,
+            label = resumeLabel,
+            profileId = s.profileId,
+            elapsedRecord = true,
+            shortBreak = false,
+            autoRecordedEvent = "RESUME",
+            nodeId = cfg.nodeId
+        )
+        repo.saveCustomTimer(CustomTimerEntity(
+            id = 0, name = resumeLabel, timerType = TimerType.CUSTOM,
+            configJson = gson.toJson(resumeConfig)
+        ))
+    }
+
+    /** Auto-record a successful completion (ran to end). */
+    private suspend fun recordCompletionEvent(s: FocusSessionEntity, actualSeconds: Long, completedAt: Long) {
+        val profile = repo.customTimer(s.profileId) ?: return
+        val cfg = runCatching { gson.fromJson(profile.configJson, TimerConfig::class.java) }.getOrDefault(TimerConfig())
+        // Build a summary label for the user notification
+        val pauseMinutes = cfg.totalPausedSeconds / 60
+        val pauseHours = pauseMinutes / 60
+        val summary = if (pauseHours > 0)
+            "You completed this Pomodoro in 25 minutes but paused it for ${pauseHours}h ${pauseMinutes % 60}m"
+        else if (pauseMinutes > 0)
+            "You completed this Pomodoro in 25 minutes but paused it for ${pauseMinutes}m"
+        else
+            "Pomodoro completed successfully"
+        // Update profile aggregate stats
+        val updatedProfile = cfg.copy(
+            isCompleted = true,
+            completedAt = completedAt,
+            label = if (cfg.label.isNotBlank()) cfg.label else summary
+        )
+        repo.saveCustomTimer(profile.copy(configJson = gson.toJson(updatedProfile)))
+        // Create separate FAB dialog entry for this completion event
+        val completeConfig = TimerConfig(
+            workSeconds = actualSeconds.toInt(),
+            restSeconds = 0,
+            rounds = 1,
+            label = summary,
+            profileId = s.profileId,
+            elapsedRecord = true,
+            shortBreak = false,
+            autoRecordedEvent = "COMPLETE",
+            nodeId = cfg.nodeId
+        )
+        repo.saveCustomTimer(CustomTimerEntity(
+            id = 0, name = summary, timerType = TimerType.CUSTOM,
+            configJson = gson.toJson(completeConfig)
+        ))
+    }
+
+    /** Auto-record a stop/abandon event (user deliberately stopped before completion). */
+    private suspend fun recordStopEvent(s: FocusSessionEntity, actualSeconds: Long, stoppedAt: Long) {
+        val profile = repo.customTimer(s.profileId) ?: return
+        val cfg = runCatching { gson.fromJson(profile.configJson, TimerConfig::class.java) }.getOrDefault(TimerConfig())
+        val pauseMinutes = cfg.totalPausedSeconds / 60
+        val pauseHours = pauseMinutes / 60
+        val summary = if (pauseHours > 0)
+            "Pomodoro stopped at ${actualSeconds / 60}m ${actualSeconds % 60}s; paused for ${pauseHours}h ${pauseMinutes % 60}m"
+        else if (pauseMinutes > 0)
+            "Pomodoro stopped at ${actualSeconds / 60}m ${actualSeconds % 60}s; paused for ${pauseMinutes}m"
+        else
+            "Pomodoro stopped at ${actualSeconds / 60}m ${actualSeconds % 60}s"
+        // Update profile aggregate stats
+        val updatedProfile = cfg.copy(
+            isCompleted = false,
+            completedAt = stoppedAt,
+            label = if (cfg.label.isNotBlank()) cfg.label else summary
+        )
+        repo.saveCustomTimer(profile.copy(configJson = gson.toJson(updatedProfile)))
+        // Create separate FAB dialog entry for this stop event
+        val stopConfig = TimerConfig(
+            workSeconds = actualSeconds.toInt(),
+            restSeconds = 0,
+            rounds = 1,
+            label = summary,
+            profileId = s.profileId,
+            elapsedRecord = true,
+            shortBreak = false,
+            autoRecordedEvent = "STOP",
+            nodeId = cfg.nodeId
+        )
+        repo.saveCustomTimer(CustomTimerEntity(
+            id = 0, name = summary, timerType = TimerType.CUSTOM,
+            configJson = gson.toJson(stopConfig)
+        ))
     }
 
     /** Decide and start the break that follows a completed focus session. */
