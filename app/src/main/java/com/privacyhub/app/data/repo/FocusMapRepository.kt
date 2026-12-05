@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.privacyhub.app.data.db.DetoxActivationEntity
 import com.privacyhub.app.data.db.DetoxAppEntity
 import com.privacyhub.app.data.db.DetoxGlobalAppEntity
+import com.privacyhub.app.data.db.DetoxLockRunEntity
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.data.db.DetoxScheduleEntity
 import com.privacyhub.app.data.db.DetoxWebRuleEntity
@@ -315,6 +316,22 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     fun observeSchedules() = detox.observeSchedules()
     fun observeActivations() = detox.observeActivations()
     fun observeDetoxHistory() = detox.observeHistory()
+
+    // ---- Detox Lock runs (standalone block; not the detox guard, not the
+    // focus timer — its own table, its own lifecycle) ----
+    fun observeLockRuns(pid: Long) = detox.observeLockRuns(pid)
+
+    suspend fun startLockRun(profileId: Long, minutes: Int, random: Boolean): Long =
+        detox.insertLockRun(DetoxLockRunEntity(
+            profileId = profileId, startedAt = System.currentTimeMillis(),
+            plannedMinutes = minutes, random = random))
+
+    suspend fun finishLockRun(id: Long, status: String) {
+        val r = detox.lockRun(id) ?: return
+        if (r.status == "RUNNING") {
+            detox.updateLockRun(r.copy(status = status, endedAt = System.currentTimeMillis()))
+        }
+    }
 
     suspend fun saveProfile(p: DetoxProfileEntity): Long {
         if (p.isDefault) detox.clearDefaults()

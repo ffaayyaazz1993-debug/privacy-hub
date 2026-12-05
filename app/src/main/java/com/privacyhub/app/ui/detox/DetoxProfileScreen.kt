@@ -317,6 +317,11 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        // Standalone Detox Lock block. It lives on every profile (new or
+        // existing) but shares nothing with the console above: its own runs,
+        // its own countdown, its own log.
+        DetoxLockCard(profileId = profileId)
         Spacer(Modifier.height(24.dp))
     }
 

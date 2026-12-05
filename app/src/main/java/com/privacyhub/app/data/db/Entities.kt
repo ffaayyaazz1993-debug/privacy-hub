@@ -285,6 +285,28 @@ data class DetoxProfileEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+/**
+ * One run of the standalone "Detox Lock" block on a profile screen. Deliberately
+ * self-contained: its own table, its own lifecycle, and nothing else in the app
+ * reads these rows — no focus timers, no detox guard, no schedules. A run that
+ * reaches its planned end is COMPLETED; ending early is ABANDONED.
+ */
+@Entity(
+    tableName = "detox_lock_runs",
+    foreignKeys = [ForeignKey(entity = DetoxProfileEntity::class, parentColumns = ["id"],
+        childColumns = ["profileId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("profileId")],
+)
+data class DetoxLockRunEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Long,
+    val startedAt: Long,
+    val endedAt: Long = 0L, // 0 while the lock is running
+    val plannedMinutes: Int,
+    val random: Boolean = false, // duration came from the "random time" button
+    val status: String = "RUNNING", // RUNNING | COMPLETED | ABANDONED
+)
+
 /** One restricted package inside a profile. */
 @Entity(
     tableName = "detox_apps",

@@ -230,6 +230,13 @@ interface DetoxDao {
     @Update suspend fun updateActivation(a: DetoxActivationEntity)
     @Query("SELECT * FROM detox_activations WHERE status = 'ACTIVE' ORDER BY startedAt ASC") fun observeActivations(): Flow<List<DetoxActivationEntity>>
     @Query("SELECT * FROM detox_activations WHERE status = 'ACTIVE'") suspend fun currentActivations(): List<DetoxActivationEntity>
+
+    // Detox Lock runs. Standalone by design: only the block that writes them
+    // reads them back, so nothing else in the app knows this table exists.
+    @Query("SELECT * FROM detox_lock_runs WHERE profileId = :pid ORDER BY startedAt DESC") fun observeLockRuns(pid: Long): Flow<List<DetoxLockRunEntity>>
+    @Query("SELECT * FROM detox_lock_runs WHERE id = :id") suspend fun lockRun(id: Long): DetoxLockRunEntity?
+    @Insert suspend fun insertLockRun(r: DetoxLockRunEntity): Long
+    @Update suspend fun updateLockRun(r: DetoxLockRunEntity)
     @Query("SELECT * FROM detox_activations WHERE sourceType = :type AND sourceId = :sid ORDER BY startedAt DESC LIMIT 1") suspend fun activationFor(type: String, sid: String): DetoxActivationEntity?
     @Query("SELECT * FROM detox_activations WHERE focusSessionId = :focusId AND status = 'ACTIVE'") suspend fun activationForFocus(focusId: Long): DetoxActivationEntity?
     @Query("SELECT * FROM detox_activations ORDER BY startedAt DESC") fun observeHistory(): Flow<List<DetoxActivationEntity>>
