@@ -71,31 +71,19 @@ class DetoxPollService : Service() {
     }
 
     private suspend fun pollLoop() {
-        while (scope.isActive) {
-            try {
-                // queryEvents is an expensive binder IPC to system_server — it
-                // must never run on the main thread.
-                withContext(Dispatchers.IO) {
-                    if (enforcer.liveCount > 0 && enforcer.blocked.isNotEmpty()) {
-                        val fg = foregroundApp()
-                        val pkg = fg?.first ?: return@withContext
-                        val cls = fg.second
-                        // Our own Toll Gate is the foreground activity: leave it
-                        // alone, dismissing here would close it instantly.
-                        val gateVisible = pkg == packageName && cls == TOLL_GATE_CLASS
-                        if (gateVisible) {
-                            Log.d("DetoxPoll", "gate visible pkg=$pkg")
-                        } else {
+            while (scope.isActive) {
+                try {
+                    // queryEvents is an expensive binder IPC to system_server — it
+                    // must never run on the main thread.
+                    withContext(Dispatchers.IO) {
+                        if (enforcer.liveCount > 0 && enforcer.blocked.isNotEmpty()) {
+                            val pkg = foregroundPackage() ?: return@withContext
                             val blocked = pkg in enforcer.blocked
-                            val notEnforced = pkg == packageName ||
-                                pkg.contains("launcher") ||
-                                pkg.contains("systemui") ||
-                                !blocked
-                            if (notEnforced) {
-                                // The blocked app is gone; drop any gate so
-                                // FocusMap / launcher / allowed apps stay visible.
-                                com.privacyhub.app.ui.detox
-                                    .TollGateActivity.dismissIfShowing()
+                            // Our own package is foreground only because the Toll
+                            // Gate itself is showing — never dismiss it from here,
+                            // and never re-launch a gate for our own activity.
+                            val ownApp = pkg == packageName
+                            if (ownApp || pkg.contains("launcher") || pkg.contains("systemui")) {
                                 enforcer.onNonBlockedForeground(pkg)
                             } else if (blocked) {
                                 val until = enforcer.tollPassUntil(pkg)
@@ -107,42 +95,42 @@ class DetoxPollService : Service() {
                                         enforcer.launchTollGate(pkg)
                                     }
                                 }
+                            } else if (!blocked) {
+                                // A non-blocked app came forward; any gate is stale.
+                                com.privacyhub.app.ui.detox
+                                    .TollGateActivity.dismissIfShowing()
+                                enforcer.onNonBlockedForeground(pkg)
                             }
                         }
                     }
+                } catch (e: Exception) {
+                    Log.e("DetoxPoll", "poll error", e)
                 }
-            } catch (e: Exception) {
-                Log.e("DetoxPoll", "poll error", e)
+                delay(POLL_MS)
             }
-            delay(POLL_MS)
         }
-    }
 
-    /** Foreground (package, activity-class) from the latest ACTIVITY_RESUMED. */
-    private fun foregroundApp(): Pair<String, String>? {
-        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-            ?: return null
-        if (!hasUsageAccess()) return null
-        val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - POLL_WINDOW_MS, now) ?: return null
-        val ev = UsageEvents.Event()
-        var latestPkg: String? = null
-        var latestCls: String? = null
-        var latestTs = 0L
-        while (events.hasNextEvent()) {
-            events.getNextEvent(ev)
-            if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                if (ev.getTimeStamp() > latestTs) {
-                    latestTs = ev.getTimeStamp()
-                    latestPkg = ev.packageName
-                    latestCls = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        (ev as? UsageEvents.ActivityEvent)?.className
-                    } else null
+        /** Foreground package from the most recent ACTIVITY_RESUMED usage event. */
+        private fun foregroundPackage(): String? {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                ?: return null
+            if (!hasUsageAccess()) return null
+            val now = System.currentTimeMillis()
+            val events = usm.queryEvents(now - POLL_WINDOW_MS, now) ?: return null
+            val ev = UsageEvents.Event()
+            var latest: String? = null
+            var latestTs = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                    if (ev.getTimeStamp() > latestTs) {
+                        latestTs = ev.getTimeStamp()
+                        latest = ev.packageName
+                    }
                 }
             }
+            return latest
         }
-        return if (latestPkg == null) null else Pair(latestPkg, latestCls ?: "")
-    }
 
     fun hasUsageAccess(): Boolean {
         val ops = getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
@@ -194,8 +182,6 @@ class DetoxPollService : Service() {
         private const val NOTIF_ID = 4301
         private const val POLL_MS = 700L
         private const val POLL_WINDOW_MS = 3_000L
-        private const val TOLL_GATE_CLASS =
-            "com.privacyhub.app.ui.detox.TollGateActivity"
 
         fun start(context: Context) {
             val i = Intent(context, DetoxPollService::class.java)
