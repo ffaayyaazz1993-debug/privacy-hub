@@ -214,9 +214,12 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
                                            plannedSeconds: Int, config: TimerConfig,
                                            sessionName: String, profileId: Long,
                                            sessionType: SessionType) {
-        val json = if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) gson.toJson(config) else ""
+        // Every mode writes its config, not just INTERVAL/CUSTOM. The session row
+        // is the only place FocusSessionManager can read the detox link back from,
+        // so a countdown or stopwatch session that dropped it would fall back to
+        // auto-resolution and block the wrong profile's apps.
         manager.startTimer(sessionName.ifBlank { type.name }, projectId, nodeId, sessionType,
-            plannedSeconds, type, json, profileId = profileId)
+            plannedSeconds, type, gson.toJson(config), profileId = profileId)
         FocusSessionService.start(app)
     }
 
@@ -310,8 +313,21 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
  * is linked. Suspend because it is a DAO read; the Focus profile screen calls
  * it from an effect, never from composition.
  */
-    suspend fun liveDetoxProfileId(focusSessionId: Long): Long? =
-        repo.activationForFocus(focusSessionId)?.profileId
+    suspend fun liveDetoxProfileId(focusSessionId: Long): Long? {
+        val a = repo.activationForFocus(focusSessionId) ?: return null
+        // Only a live activation names a profile: a released or paused row is
+        // history, and showing it would claim protection that has already ended.
+        if (!DetoxCoordinator.isSourceLive(a, System.currentTimeMillis())) return null
+        return a.profileId
+    }
+
+    /**
+     * The linked detox profile behind [profileId], or null when the id is
+     * unknown. Pure list lookup over the already-collected StateFlow, so the
+     * profile screen can read a detox profile's duration synchronously.
+     */
+    fun detoxProfile(profileId: Long?): com.privacyhub.app.data.db.DetoxProfileEntity? =
+        detoxProfiles.value.firstOrNull { it.id == profileId }
 
     fun pause() { FocusSessionService.send(app, FocusSessionService.ACTION_PAUSE) }
     fun resume() { FocusSessionService.send(app, FocusSessionService.ACTION_RESUME) }

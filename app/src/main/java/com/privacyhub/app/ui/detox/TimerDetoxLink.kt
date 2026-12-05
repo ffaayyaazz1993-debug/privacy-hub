@@ -1,10 +1,8 @@
 package com.privacyhub.app.ui.detox
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -34,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.privacyhub.app.data.db.DetoxProfileEntity
 
 /**
@@ -59,6 +55,12 @@ fun TimerDetoxLink(
     onEnabledChange: (Boolean) -> Unit,
     onSelectProfile: (Long?) -> Unit,
     modifier: Modifier = Modifier,
+    // While a focus session is live the dial owns the detox: this row degrades
+    // to a read-only status line. The user configures the link before starting.
+    locked: Boolean = false,
+    // Minutes the linked profile defends for, shown so the user knows how long
+    // the block runs before the timer even starts.
+    durationMinutes: Int? = null,
 ) {
     val selected = profiles.firstOrNull { it.id == selectedId }
     // While a timer is running the live profile is authoritative, so the row
@@ -72,13 +74,14 @@ fun TimerDetoxLink(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Toggle pill: the same green the active detox uses elsewhere.
+            // Locked it is a status light, not a control — the dial owns it.
             val on = Color(0xFF2E7D32)
             val off = MaterialTheme.colorScheme.surfaceVariant
             Box(
                 modifier = Modifier
                     .size(width = 52.dp, height = 30.dp)
                     .background(if (enabled) on else off, CircleShape)
-                    .clickable { onEnabledChange(!enabled) }
+                    .clickable(enabled = !locked) { onEnabledChange(!enabled) }
                     .padding(3.dp),
                 contentAlignment = if (enabled) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
@@ -101,7 +104,15 @@ fun TimerDetoxLink(
                 modifier = Modifier.weight(1f),
             )
 
-            if (enabled && profiles.isNotEmpty()) {
+            // Locked: read the duration instead of offering to re-pick a profile.
+            if (locked && durationMinutes != null) {
+                Text(
+                    text = durationLabel(durationMinutes),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (enabled && profiles.isNotEmpty()) {
                 var open by remember { mutableStateOf(false) }
                 Box {
                     Row(
@@ -144,6 +155,8 @@ fun TimerDetoxLink(
                 text = when {
                     profiles.isEmpty() ->
                         "Create a profile in the Detox section to pick one."
+                    locked ->
+                        "Running with this timer — pause suspends the block."
                     liveProfileName != null ->
                         "Blocking with \"$liveProfileName\" while this timer runs."
                     selected != null ->
@@ -155,4 +168,12 @@ fun TimerDetoxLink(
             )
         }
     }
+}
+
+/** "45 min", "1 hr", "1 hr 15 min" — reads better than bare minutes once long. */
+private fun durationLabel(minutes: Int): String = when {
+    minutes <= 0 -> "No end"
+    minutes < 60 -> "$minutes min"
+    minutes % 60 == 0 -> "${minutes / 60} hr"
+    else -> "${minutes / 60} hr ${minutes % 60} min"
 }

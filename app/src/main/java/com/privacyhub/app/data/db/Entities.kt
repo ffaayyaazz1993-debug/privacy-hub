@@ -277,6 +277,11 @@ data class DetoxProfileEntity(
     val emergencyEnabled: Boolean = true,
     val autoActivate: Boolean = true,
     val projectId: Long? = null,
+    // Minutes every run of this profile defends for. The detox profile screen's
+    // timer chip used to hold this as local state, so it reset on every visit
+    // and the Focus profile screen could not read it. Now it lives here, where
+    // the focus link can see it. Legacy rows get 5 (the old default chip).
+    val durationMinutes: Int = 5,
     val createdAt: Long = System.currentTimeMillis(),
 )
 

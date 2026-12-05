@@ -372,7 +372,22 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         if (!profile.autoActivate) return null
         val now = System.currentTimeMillis()
         val existing = detox.activationForFocus(focusSessionId)
-        if (existing != null) return existing
+        if (existing != null) {
+            // A paused row is this timer's own detox waiting to be restored: the
+            // user pressed Pause, so Restart must revive it, not leave it hidden.
+            if (existing.status == "PAUSED") {
+                detox.updateActivation(existing.copy(status = "ACTIVE"))
+            }
+            return existing
+        }
+        // One profile, one live source, one clock. A standalone run started from
+        // the detox section has no owner: nothing pauses or releases it when this
+        // timer pauses, so Pause would leave the apps blocked anyway. Retire any
+        // other live source of this profile so the timer becomes the sole owner.
+        detox.currentActivations()
+            .filter { it.profileId == profile.id && DetoxCoordinator.isSourceLive(it, now) }
+            .filterNot { it.sourceType == DetoxSource.POMODORO.key && it.sourceId == focusSessionId.toString() }
+            .forEach { detox.updateActivation(it.copy(status = "RELEASED", endsAt = now)) }
         // Ascent has no planned end (plannedMillis = 0), and "now + 0" would
         // read as already expired. 0L is the entity's own "no end time"
         // sentinel, so an open-ended timer stays live until it is stopped.

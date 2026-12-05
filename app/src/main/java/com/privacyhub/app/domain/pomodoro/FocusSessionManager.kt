@@ -179,6 +179,16 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val now = System.currentTimeMillis()
         repo.sessions.update(s.copy(status = SessionStatus.RUNNING, accumulatedSeconds = 0, resumeTimestamp = now,
             startTimestamp = now, endTimestamp = null, pauseTimestamp = null, pausedSeconds = 0, activeSeconds = 0))
+        // Restart is a fresh run of the same session, and the detox that guarded
+        // it was released or paused when the previous run ended. Re-arm it for the
+        // same planned length and the same explicit profile the session was
+        // started with, so a restarted timer still blocks the right apps.
+        if (s.type == SessionType.FOCUS) runCatching {
+            val cfg = gson.fromJson(s.configJson, TimerConfig::class.java)
+            val chosen = cfg?.takeIf { it.detoxEnabled && (it.detoxProfileId ?: 0L) != 0L }?.detoxProfileId
+            repo.activateForPomodoro(s.id, s.projectId, s.nodeId,
+                s.plannedDurationSeconds * 1000L, chosen)
+        }
     }
 
     /** Abandon: record partial time invested, but do not count a completed session. */

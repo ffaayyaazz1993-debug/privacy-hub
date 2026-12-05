@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.rememberDatePickerState
@@ -82,8 +83,14 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
     val activation = activations.firstOrNull { it.profileId == profileId }
 
     var pickerOpen by remember { mutableStateOf(false) }
-        var datePickerOpen by remember { mutableStateOf(false) }
-        var selectedDuration by remember { mutableStateOf(DEFAULT_DURATION_MINUTES) }
+            var datePickerOpen by remember { mutableStateOf(false) }
+            var selectedDuration by remember { mutableStateOf(DEFAULT_DURATION_MINUTES) }
+        // The duration chip persists on the profile now: the Focus profile screen reads
+        // it to bound its Ascent dial, so the choice must outlive this screen. Room
+        // re-emits after the write, so this only adopts values from elsewhere.
+        LaunchedEffect(profileId, profile?.durationMinutes) {
+            profile?.let { if (selectedDuration != it.durationMinutes) selectedDuration = it.durationMinutes }
+        }
         // End timestamp chosen from the calendar chip. Kept separate from the
         // duration dropdown so touching the calendar never rewrites the picker.
         var calendarEndAt by remember { mutableStateOf<Long?>(null) }
@@ -189,10 +196,16 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                 // Duration chip — picks session length.
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ChipDropdown(
-                        value = durations.firstOrNull { it.first == selectedDuration }?.second
+                            value = durations.firstOrNull { it.first == selectedDuration }?.second
                             ?: "$selectedDuration min",
                         options = durations.map { it.second },
-                        onSelect = { idx -> selectedDuration = durations[idx].first },
+                        onSelect = { idx ->
+                            val minutes = durations[idx].first
+                            selectedDuration = minutes
+                            // Write through to the profile so the choice survives this
+                            // screen and the Focus profile link can read it.
+                            scope.launch { repo.saveProfile(profile.copy(durationMinutes = minutes)) }
+                        },
                         modifier = Modifier.weight(1.2f)
                     )
                     // Ends-at chip — opens the calendar dialog (reference behaviour).

@@ -746,6 +746,19 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
+                // Ascent has no setpoint of its own — the dial rests at 00:00 and counts
+                // up. When a detox profile is linked, ITS duration becomes the focus
+                // session's planned length, so the session ends when the detox ends and
+                // the countdown the user sees on the detox screen is the same clock.
+                // Only Ascent is written this way: the Short break tab's planned length
+                // stays whatever its own dial holds.
+                val detoxMinutes = if (dialTarget == "Focus" && detoxEnabled)
+                    vm.detoxProfile(detoxProfileId)?.durationMinutes else null
+                val planned = when {
+                    dialTarget == "Focus" && mode == TimerType.STOPWATCH ->
+                        (detoxMinutes ?: 0) * 60
+                    else -> focusMinutes * 60 + focusSeconds
+                }
                 // Focus <-> Detox link. Between the dial and the timer actions, so the
                 // user toggles Detox on and picks a profile BEFORE starting the clock.
                 // The Focus tab owns the link; the Short break tab has nothing to link.
@@ -755,6 +768,11 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         profiles = detoxProfiles,
                         selectedId = detoxProfileId,
                         liveProfileName = liveDetoxName,
+                        // While a session runs the dial owns the detox, so the row is
+                        // read-only: it reports what is protecting the session instead
+                        // of offering to change the link mid-run.
+                        locked = linked != null,
+                        durationMinutes = detoxMinutes,
                         onEnabledChange = { detoxEnabled = it },
                         onSelectProfile = { detoxProfileId = it },
                     )
@@ -835,7 +853,6 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                           // or FocusSessionManager has nothing to activate.
                           detoxEnabled = detoxEnabled,
                           detoxProfileId = detoxProfileId)
-                val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
                 if (profileId == 0L) {
                     // A brand-new profile has no row yet, so a session cannot
                     // attach to it — and this screen would never show it as
@@ -869,7 +886,6 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                               label = name,
                               detoxEnabled = detoxEnabled,
                               detoxProfileId = detoxProfileId)
-                    val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
                     vm.skipBreakAndResume(node?.projectId ?: 0L, node?.id ?: 0L, profileId,
                         resumeType = mode, plannedSeconds = planned, config = cfg,
                         sessionName = name)
