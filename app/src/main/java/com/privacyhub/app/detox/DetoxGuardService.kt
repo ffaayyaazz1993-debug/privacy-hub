@@ -21,15 +21,25 @@ import kotlinx.coroutines.launch
  * overridden; the Toll Gate always offers a visible way out.
  */
 class DetoxGuardService : AccessibilityService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Default, not Main.immediate: this flow reads Room and drives
+    // NotificationManager binder calls. On a 768 MHz eight-core device any
+    // main-thread binder work janks the UI the user is interacting with.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var blocked: Set<String> = emptySet()
     private var liveCount = 0
     /** In-memory mirror of live toll passes, so the check costs no DB hop. */
     private val tollPasses = mutableMapOf<String, Long>()
     /** Package the Toll Gate currently covers; reset when it leaves foreground. */
     private var lastBlockedPackage: String? = null
+    /** Last profileId set DND was applied for, so re-emissions cost nothing. */
+    private var dndAppliedFor: Long = NO_DND
 
-    override fun onServiceConnected() {
+        companion object {
+            /** Sentinel meaning "no live profile asked for DND". */
+            private const val NO_DND = -1L
+        }
+
+        override fun onServiceConnected() {
         super.onServiceConnected()
         val repo = FocusMapApplication.instance.repository
         // Blocked apps per live activation + live toll passes, kept in memory so
@@ -45,11 +55,16 @@ class DetoxGuardService : AccessibilityService() {
                 val packages = mutableSetOf<String>()
                 live.forEach { a -> packages += repo.blockedPackages(listOf(a.profileId)) }
                 blocked = packages
-                val dndWanted = live.any { l ->
+                val dndSource = live.firstOrNull { l ->
                     profiles.firstOrNull { it.id == l.profileId }?.dndEnabled == true
+                }?.profileId ?: NO_DND
+                // Apply DND only when the answer changes: every flow emission
+                // otherwise costs two NotificationManager binder calls.
+                if (dndSource != dndAppliedFor) {
+                    if (dndSource == NO_DND) DndController.restore(this@DetoxGuardService)
+                    else DndController.applyAll(this@DetoxGuardService)
+                    dndAppliedFor = dndSource
                 }
-                if (dndWanted) DndController.applyAll(this@DetoxGuardService)
-                else DndController.restore(this@DetoxGuardService)
             }
             .launchIn(scope)
 
@@ -81,14 +96,14 @@ class DetoxGuardService : AccessibilityService() {
             Log.d("DetoxGuard", "blocked window=$pkg hasPass=$hasPass last=$lastBlockedPackage")
             if (!hasPass && lastBlockedPackage != pkg) {
                 lastBlockedPackage = pkg
-                // Send the blocked app to the background first so the Toll Gate
-                // appears instantly instead of over a fully rendered app.
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                // Launch the gate itself: it covers the blocked app, and a
+                // global ACTION_BACK costs a binder round trip while making
+                // the blocked app navigate somewhere unpredictable.
                 launchTollGate(pkg)
             }
         } else {
             // The blocked app is gone; allow the Toll Gate to fire again next time.
-            if (lastBlockedPackage == pkg || lastBlockedPackage != null) lastBlockedPackage = null
+            if (lastBlockedPackage != null) lastBlockedPackage = null
         }
     }
 

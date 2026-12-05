@@ -94,8 +94,12 @@ fun FocusMapApp() {
 
     // The detox guard is a foreground poller, no Accessibility service needed.
         // One "Usage access" grant (which survives reboots and reinstalls) is enough.
+        // unsafeCheckOpNoThrow is a binder IPC to system_server, so it runs off the
+        // main thread with the app's first composition.
         LaunchedEffect(Unit) {
-            val granted = hasUsageAccess(context)
+            val granted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                hasUsageAccess(context)
+            }
             onboardingDone = granted
             if (granted) DetoxPollService.start(context)
         }

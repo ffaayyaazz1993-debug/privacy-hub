@@ -39,8 +39,14 @@ import kotlinx.coroutines.withContext
  * poll must survive while the user is inside the blocked app.
  */
 class DetoxPollService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Default, not Main.immediate: the flow below reads Room and drives
+    // NotificationManager binder calls, and this app runs on a 768 MHz eight-core
+    // device where any main-thread binder work janks the UI.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var enforcer: DetoxEnforcer
+
+    /** Last profileId set DND was applied for, so re-emissions cost nothing. */
+    private var dndAppliedFor: Long = NO_DND
 
     override fun onCreate() {
         super.onCreate()
@@ -61,10 +67,17 @@ class DetoxPollService : Service() {
                 live.forEach { a -> packages += repo.blockedPackages(listOf(a.profileId)) }
                 enforcer.setBlocked(packages)
                 enforcer.refreshBlocked(activations, now, packages)
-                val dndWanted = live.any { l ->
+
+                val dndSource = live.firstOrNull { l ->
                     profiles.firstOrNull { it.id == l.profileId }?.dndEnabled == true
+                }?.profileId ?: NO_DND
+                // Apply DND only when the answer actually changes: every flow
+                // emission otherwise costs two NotificationManager binder calls.
+                if (dndSource != dndAppliedFor) {
+                    if (dndSource == NO_DND) DndController.restore(this)
+                    else DndController.applyAll(this)
+                    dndAppliedFor = dndSource
                 }
-                if (dndWanted) DndController.applyAll(this) else DndController.restore(this)
             }
             .launchIn(scope)
         scope.launch { pollLoop() }
@@ -178,10 +191,16 @@ class DetoxPollService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "detox_guard"
-        private const val NOTIF_ID = 4301
-        private const val POLL_MS = 700L
-        private const val POLL_WINDOW_MS = 3_000L
+            private const val CHANNEL = "detox_guard"
+            private const val NOTIF_ID = 4301
+            /** Sentinel meaning "no live profile asked for DND". */
+            private const val NO_DND = -1L
+            // Cadence: the foreground query is a binder IPC to system_server.
+            // 1 s keeps launch latency invisible while halving CPU wakeups on
+            // a 768 MHz device; the window must exceed it so an app that
+            // resumed just before a tick is still seen.
+            private const val POLL_MS = 1000L
+            private const val POLL_WINDOW_MS = 2_500L
 
         fun start(context: Context) {
             val i = Intent(context, DetoxPollService::class.java)
