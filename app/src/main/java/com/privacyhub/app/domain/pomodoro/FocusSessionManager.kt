@@ -3,6 +3,7 @@ package com.privacyhub.app.domain.pomodoro
 import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
+import com.privacyhub.app.domain.detox.DetoxSource
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
@@ -30,8 +31,14 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         )
         // Existing timer owns timing; Detox is a best-effort side effect and can
         // never break the Pomodoro session if the Detox tables are unavailable.
-        if (type == SessionType.FOCUS && timerType != TimerType.STOPWATCH) runCatching {
-            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L)
+        if (type == SessionType.FOCUS) runCatching {
+            // The focus profile carries its own detox choice when the user set
+            // one on the profile screen; otherwise resolution falls back to the
+            // documented node/project/default priority order.
+            val chosen = gson.fromJson(configJson, TimerConfig::class.java)
+                ?.takeIf { it.detoxEnabled && (it.detoxProfileId ?: 0L) != 0L }
+                ?.detoxProfileId
+            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L, chosen)
         }
         return id
     }
@@ -57,8 +64,14 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
                 createdAt = now, updatedAt = now,
             )
         )
-        if (type == SessionType.FOCUS && timerType != TimerType.STOPWATCH) runCatching {
-            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L)
+        if (type == SessionType.FOCUS) runCatching {
+            // The focus profile carries its own detox choice when the user set
+            // one on the profile screen; otherwise resolution falls back to the
+            // documented node/project/default priority order.
+            val chosen = gson.fromJson(configJson, TimerConfig::class.java)
+                ?.takeIf { it.detoxEnabled && (it.detoxProfileId ?: 0L) != 0L }
+                ?.detoxProfileId
+            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L, chosen)
         }
         return id
     }
@@ -132,8 +145,13 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
             recordPauseEvent(s, banked, now)
         }
         if (s.type == SessionType.FOCUS) runCatching {
+            // Pause suspends a POMODORO-sourced activation — that is detox
+            // linked to THIS timer, so it must live and die with it. The
+            // profile's own pauseBehaviour only governs non-timer links.
             val p = repo.resolveDetoxProfile(s.projectId, s.nodeId)
-            if (p?.pauseBehaviour == "SUSPEND") repo.setPauseBehaviour(s.id, suspend = true)
+            val pausable = p?.pauseBehaviour == "SUSPEND" ||
+                repo.activationForFocus(s.id)?.sourceType == DetoxSource.POMODORO.key
+            if (pausable) repo.setPauseBehaviour(s.id, suspend = true)
         }
     }
 
@@ -148,8 +166,12 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
             recordResumeEvent(s, paused / 1000, now)
         }
         if (s.type == SessionType.FOCUS) runCatching {
+            // Pause suspended this timer's own detox, so resume restores it.
+            // A profile with pauseBehaviour KEEP was never suspended.
             val p = repo.resolveDetoxProfile(s.projectId, s.nodeId)
-            if (p?.pauseBehaviour == "SUSPEND") repo.setPauseBehaviour(s.id, suspend = false)
+            val pausable = p?.pauseBehaviour == "SUSPEND" ||
+                repo.activationForFocus(s.id)?.sourceType == DetoxSource.POMODORO.key
+            if (pausable) repo.setPauseBehaviour(s.id, suspend = false)
         }
     }
 

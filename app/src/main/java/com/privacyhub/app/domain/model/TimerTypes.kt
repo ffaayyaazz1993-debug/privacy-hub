@@ -13,7 +13,12 @@ data class TimerConfig(
     val sound: Boolean = true,
     val vibration: Boolean = true,
     val autoTransitions: Boolean = false,
+    // Explicit detox link for this focus profile: when enabled, a session
+    // started from this profile activates [detoxProfileId] instead of the
+    // auto-resolved profile, and pauses suspend it. Null/0 profile id means
+    // "no detox profile chosen yet".
     val detoxProfileId: Long? = null,
+    val detoxEnabled: Boolean = false,
     val label: String = "",
     val profileId: Long = 0L,
     // Mind-map node this profile is pinned to. Elapsed records inherit it too,

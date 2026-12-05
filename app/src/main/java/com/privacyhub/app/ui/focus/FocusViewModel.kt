@@ -127,6 +127,11 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimerUiState())
 
+    /** Detox profiles the Focus profile screen offers in its link row. */
+    val detoxProfiles: StateFlow<List<com.privacyhub.app.data.db.DetoxProfileEntity>> =
+        repo.observeProfiles()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Detox status is derived in the ViewModel, not collected by the screen. */
     val detoxSummary: StateFlow<String> = combine(
         repo.observeActivations(), repo.observeProfiles()) { acts, profiles ->
@@ -299,6 +304,14 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
             repo.sessions.update(s.copy(lapsJson = gson.toJson(list)))
         }
     }
+
+    /**
+ * Profile id the running session's detox is actually using, or null when none
+ * is linked. Suspend because it is a DAO read; the Focus profile screen calls
+ * it from an effect, never from composition.
+ */
+    suspend fun liveDetoxProfileId(focusSessionId: Long): Long? =
+        repo.activationForFocus(focusSessionId)?.profileId
 
     fun pause() { FocusSessionService.send(app, FocusSessionService.ACTION_PAUSE) }
     fun resume() { FocusSessionService.send(app, FocusSessionService.ACTION_RESUME) }

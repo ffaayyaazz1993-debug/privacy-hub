@@ -125,6 +125,7 @@ import com.privacyhub.app.domain.model.TimerType
 import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.domain.pomodoro.MultiTimerMonitor
 import com.privacyhub.app.ui.animation.IosMotion
+import com.privacyhub.app.ui.detox.TimerDetoxLink
 import com.privacyhub.app.ui.repository
 import com.privacyhub.app.util.formatClock
 import kotlinx.coroutines.flow.StateFlow
@@ -259,8 +260,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                         {
                             ProfileTimerControls(
                                 running = linked.status == "RUNNING",
-                                isStopwatch = linked.mode == TimerType.STOPWATCH,
-                                onComplete = { vm.complete() },
+                                                                isStopwatch = linked.mode == TimerType.STOPWATCH,
+                                                                onComplete = { vm.complete() },
                                 onRestart = { vm.restart() },
                                 onEnd = { vm.stop() },
                                 onLap = { vm.addLap() })
@@ -368,7 +369,8 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     val timer by vm.timer.collectAsStateWithLifecycle()
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
-    val gson = remember { Gson() }
+        val detoxProfiles by vm.detoxProfiles.collectAsStateWithLifecycle(emptyList())
+        val gson = remember { Gson() }
     var profileActivities by remember { mutableStateOf<List<Pair<CustomTimerEntity, TimerConfig>>>(emptyList()) }
         var showActivitiesDialog by remember { mutableStateOf(false) }
     var savedName by remember { mutableStateOf("") }
@@ -402,7 +404,13 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // Settings sliders (which remain the fallback for a never-saved profile).
     var focusMinutes by remember { mutableIntStateOf(25) }
         var focusSeconds by remember { mutableIntStateOf(0) }
-                var breakMinutes by remember { mutableIntStateOf(5) }
+                        var detoxEnabled by remember { mutableStateOf(false) }
+                                                var detoxProfileId by remember { mutableStateOf<Long?>(null) }
+                                                // Name of the detox profile actually guarding the running
+                                                // session — authoritative over the saved preference, which a
+                                                // resolution the domain layer made can outdate.
+                                                var liveDetoxName by remember { mutableStateOf<String?>(null) }
+                        var breakMinutes by remember { mutableIntStateOf(5) }
                 var breakSeconds by remember { mutableIntStateOf(0) }
                 // Hold a break's live seconds so the dial stays where the user stopped
                 // it. The moment Stop ends the session the live clock goes null, and
@@ -457,11 +465,15 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         focusSeconds = cfg.workSeconds % 60
                     }
                     if (cfg.restSeconds > 0) {
-                        breakMinutes = (cfg.restSeconds / 60).coerceIn(0, 60)
-                        breakSeconds = cfg.restSeconds % 60
-                    }
-                }
-            } else {
+                                            breakMinutes = (cfg.restSeconds / 60).coerceIn(0, 60)
+                                            breakSeconds = cfg.restSeconds % 60
+                                        }
+                                        // The detox link lives on the profile, so reopening the screen
+                                                            // shows the same choice. A never-saved profile starts unlinked.
+                                                            detoxEnabled = cfg.detoxEnabled
+                                                            detoxProfileId = cfg.detoxProfileId
+                                                        }
+                                                    } else {
                 loadedConfig = TimerConfig(workSeconds = settings.focusDurationSeconds,
                     restSeconds = settings.shortBreakSeconds, rounds = 1)
                 focusMinutes = (settings.focusDurationSeconds / 60).coerceIn(0, 60)
@@ -482,9 +494,20 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 // (just below the Save button in the elapsed row) instead of the
                 // top-left corner. 16px margin from right and bottom edges.
                 fabTargetX = (profileBoxSize.width - fabSize.width - 16f).toFloat()
-                fabTargetY = (profileBoxSize.height - fabSize.height - 64f).toFloat()
-            }
-        }
+                                fabTargetY = (profileBoxSize.height - fabSize.height - 64f).toFloat()
+                            }
+                        }
+
+                        // Name of the detox profile actually guarding the RUNNING session —
+                        // authoritative over the saved preference, which a resolution the
+                        // domain layer made can outdate. Outside the load effect because it
+                        // must re-read whenever the session or the profile list changes.
+                        LaunchedEffect(linked?.id, detoxProfiles.size) {
+                            val sid = linked?.id
+                            if (sid == null) { liveDetoxName = null; return@LaunchedEffect }
+                            val pid = vm.liveDetoxProfileId(sid)
+                            liveDetoxName = pid?.let { id -> detoxProfiles.firstOrNull { it.id == id }?.name }
+                        }
 
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.
@@ -723,7 +746,20 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
-        // One row of superimposed action pairs. Start/Restart/Skip share a slot (Start
+                // Focus <-> Detox link. Between the dial and the timer actions, so the
+                // user toggles Detox on and picks a profile BEFORE starting the clock.
+                // The Focus tab owns the link; the Short break tab has nothing to link.
+                if (dialTarget == "Focus") {
+                    TimerDetoxLink(
+                        enabled = detoxEnabled,
+                        profiles = detoxProfiles,
+                        selectedId = detoxProfileId,
+                        liveProfileName = liveDetoxName,
+                        onEnabledChange = { detoxEnabled = it },
+                        onSelectProfile = { detoxProfileId = it },
+                    )
+                }
+                // One row of superimposed action pairs. Start/Restart/Skip share a slot (Start
         // while idle, Restart on a running focus timer, Skip to leave a break and
         // resume focus) and Pause/Resume share a slot (Pause while running,
         // Resume while paused). There is no Stop button. A short-break button
@@ -794,7 +830,11 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                     .copy(workSeconds = focusMinutes * 60 + focusSeconds,
                           restSeconds = breakMinutes * 60 + breakSeconds,
-                          label = name)
+                          label = name,
+                          // The detox link must ride along into the session,
+                          // or FocusSessionManager has nothing to activate.
+                          detoxEnabled = detoxEnabled,
+                          detoxProfileId = detoxProfileId)
                 val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
                 if (profileId == 0L) {
                     // A brand-new profile has no row yet, so a session cannot
@@ -826,7 +866,9 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                         .copy(workSeconds = focusMinutes * 60 + focusSeconds,
                               restSeconds = breakMinutes * 60 + breakSeconds,
-                              label = name)
+                              label = name,
+                              detoxEnabled = detoxEnabled,
+                              detoxProfileId = detoxProfileId)
                     val planned = if (mode == TimerType.STOPWATCH) 0 else focusMinutes * 60 + focusSeconds
                     vm.skipBreakAndResume(node?.projectId ?: 0L, node?.id ?: 0L, profileId,
                         resumeType = mode, plannedSeconds = planned, config = cfg,
@@ -850,7 +892,9 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                           restSeconds = breakMinutes * 60 + breakSeconds,
                           label = name,
                           profileId = profileId,
-                          nodeId = node?.id)
+                          nodeId = node?.id,
+                          detoxEnabled = detoxEnabled,
+                          detoxProfileId = detoxProfileId)
                 // saveProfile (not saveCustomTimer) so a first-time save stamps
                 // the row with its real id and adopts this screen's unclaimed
                 // elapsed records instead of leaking them into other profiles.

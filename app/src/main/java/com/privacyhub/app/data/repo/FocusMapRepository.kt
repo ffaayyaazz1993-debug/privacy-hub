@@ -373,12 +373,20 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         val now = System.currentTimeMillis()
         val existing = detox.activationForFocus(focusSessionId)
         if (existing != null) return existing
+        // Ascent has no planned end (plannedMillis = 0), and "now + 0" would
+        // read as already expired. 0L is the entity's own "no end time"
+        // sentinel, so an open-ended timer stays live until it is stopped.
+        val endsAt = if (plannedMillis <= 0L) 0L else now + plannedMillis
         val id = detox.insertActivation(DetoxActivationEntity(
             sourceType = DetoxSource.POMODORO.key, sourceId = focusSessionId.toString(),
-            profileId = profile.id, startedAt = now, endsAt = now + plannedMillis,
+            profileId = profile.id, startedAt = now, endsAt = endsAt,
             status = "ACTIVE", focusSessionId = focusSessionId))
         return detox.activationFor("POMODORO", focusSessionId.toString())
     }
+
+    /** The detox activation linked to a focus session, if any. */
+    suspend fun activationForFocus(focusSessionId: Long): DetoxActivationEntity? =
+        detox.activationForFocus(focusSessionId)
 
     suspend fun releaseForPomodoro(focusSessionId: Long) {
         val a = detox.activationForFocus(focusSessionId) ?: return
