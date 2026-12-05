@@ -367,6 +367,31 @@ data class DetoxActivationEntity(
     val focusSessionId: Long? = null,
 )
 
+/** Active toll pass for a package while a detox session is live. */
+@Entity(tableName = "toll_passes",
+    indices = [Index("packageName"), Index("until")]
+)
+data class TollPassEntity(
+    @PrimaryKey val packageName: String,
+    val until: Long,
+    val tollType: String, // BREATH | RECALL | MAP
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** Log of every toll interaction (for depth metric and review). */
+@Entity(
+    tableName = "toll_events",
+    indices = [Index("packageName"), Index("timestamp"), Index("profileId")]
+)
+data class TollEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val packageName: String,
+    val profileId: Long,
+    val tollType: String, // BREATH | RECALL | MAP | OVERRIDE | DECLINE
+    val timestamp: Long = System.currentTimeMillis(),
+    val durationMinutes: Int, // pass duration granted
+)
+
 /** Template provenance and suggested settings; never overwrites the project itself. */
 @Entity(
     tableName = "project_templates",

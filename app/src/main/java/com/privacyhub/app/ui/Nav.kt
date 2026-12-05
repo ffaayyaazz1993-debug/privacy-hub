@@ -18,6 +18,8 @@ object Routes {
     const val DETOX_SETTINGS = "detox_settings"
     const val PLANNER = "planner"
     const val DETOX = "detox"
+    const val DETOX_PROFILE = "detox_profile/{profileId}"
+    fun detoxProfile(profileId: Long) = "detox_profile/$profileId"
     const val SEARCH = "search"
     const val REVIEW = "review"
     const val REVIEW_NODE = "review/node/{nodeId}"

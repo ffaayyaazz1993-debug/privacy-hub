@@ -25,6 +25,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,21 +36,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.detox.AppPickerDialog
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
 
 /**
  * Detox settings, reached from the Settings tab. Two tabs: Apps manages the
- * global restricted-app list (enforced on top of every profile while a detox
- * session is live), Web manages website rules.
+ * allowed-app list of the "main" detox profile (selected apps are persisted
+ * under that profile), Web manages website rules.
  */
 @Composable
 fun DetoxSettingsScreen(onBack: () -> Unit) {
     val repo = repository()
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
-    val globalApps by repo.observeGlobalApps().collectAsStateWithLifecycle(emptyList())
+    var mainProfileId by remember { mutableStateOf<Long?>(null) }
+    var mainProfileName by remember { mutableStateOf("main") }
+    LaunchedEffect(Unit) {
+        // One-shot lookup — never create on a not-yet-emitted Flow: that race
+        // spawned a duplicate "main" profile on every visit.
+        val mains = repo.profilesByName("main")
+        if (mains.size > 1) {
+            val counts = repo.allDetoxApps().groupingBy { it.profileId }.eachCount()
+            val keep = mains.maxByOrNull { counts[it.id] ?: 0 } ?: mains.first()
+            mains.filter { it.id != keep.id }.forEach { dup ->
+                repo.clearProfileApps(dup.id)
+                repo.deleteProfile(dup.id)
+            }
+        }
+        val existing = repo.profileByName("main")
+        mainProfileId = existing?.id
+            ?: repo.saveProfile(DetoxProfileEntity(name = "main")).takeIf { it > 0 }
+        mainProfileName = existing?.name ?: "main"
+    }
+    val allowedApps by repo.observeDetoxApps(mainProfileId ?: -1L)
+        .collectAsStateWithLifecycle(emptyList())
     val webRules by repo.observeWebRules().collectAsStateWithLifecycle(emptyList())
     var pickerOpen by remember { mutableStateOf(false) }
     var newHost by remember { mutableStateOf("") }
@@ -76,32 +98,43 @@ fun DetoxSettingsScreen(onBack: () -> Unit) {
 
         when (tab) {
             0 -> Column {
-                Text("Restricted apps",
+                // Profile header first, then its allowed-apps content nested inside.
+                Text(mainProfileName,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Blocked whenever any detox session is live — on top of what each detox " +
-                    "profile restricts. ${globalApps.size} app(s).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = { pickerOpen = true }) { Text("Add apps") }
-                Spacer(Modifier.height(10.dp))
-                if (globalApps.isEmpty()) {
-                    Text("No app is blocked globally yet.",
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text("Allowed Apps",
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Apps you allow to stay reachable while any detox session is live. " +
+                        "${allowedApps.size} app(s) selected.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    globalApps.forEach { app ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(app.label.ifBlank { app.packageName },
-                                    style = MaterialTheme.typography.bodyMedium)
-                                Text(app.packageName, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Button(enabled = mainProfileId != null,
+                        onClick = { pickerOpen = true }) { Text("Select Allowed Apps") }
+                    Spacer(Modifier.height(10.dp))
+                    if (allowedApps.isEmpty()) {
+                        Text("No allowed app selected yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        allowedApps.forEach { app ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.label.ifBlank { app.packageName },
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = {
+                                    val pid = mainProfileId
+                                    if (pid != null) {
+                                        scope.launch { repo.removeBlockedApp(pid, app.packageName) }
+                                    }
+                                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                             }
-                            TextButton(onClick = {
-                                scope.launch { repo.removeGlobalApp(app.packageName) }
-                            }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -162,13 +195,13 @@ fun DetoxSettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    if (pickerOpen) {
+    val pid = mainProfileId
+    if (pickerOpen && pid != null) {
         AppPickerDialog(
-            profileId = 0L,
+            profileId = pid,
             onDismiss = { pickerOpen = false },
-            onAdd = { pkg, label -> scope.launch { repo.addGlobalApp(pkg, label) } },
-            onRemove = { pkg -> scope.launch { repo.removeGlobalApp(pkg) } },
-            global = true
+            onAdd = { pkg, label -> scope.launch { repo.addBlockedApp(pid, pkg, label) } },
+            onRemove = { pkg -> scope.launch { repo.removeBlockedApp(pid, pkg) } }
         )
     }
 }

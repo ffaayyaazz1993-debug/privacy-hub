@@ -62,7 +62,7 @@ fun AppPickerDialog(profileId: Long, onDismiss: () -> Unit,
     val selectedPkgs = if (global) globalSelected.map { it.packageName }.toSet()
         else profileSelected.map { it.packageName }.toSet()
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Restrict apps (${selectedPkgs.size} selected)") },
+        title = { Text("Allowed apps (${selectedPkgs.size} selected)") },
         text = {
             Column {
                 OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search apps") },

@@ -254,6 +254,30 @@ val MIGRATION_18_19 = object : Migration(18, 19) {
     }
 }
 
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `toll_passes` (
+            `packageName` TEXT PRIMARY KEY NOT NULL,
+            `until` INTEGER NOT NULL,
+            `tollType` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_toll_passes_packageName` ON `toll_passes` (`packageName`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_toll_passes_until` ON `toll_passes` (`until`)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `toll_events` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `packageName` TEXT NOT NULL,
+            `profileId` INTEGER NOT NULL,
+            `tollType` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            `durationMinutes` INTEGER NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_toll_events_packageName` ON `toll_events` (`packageName`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_toll_events_timestamp` ON `toll_events` (`timestamp`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_toll_events_profileId` ON `toll_events` (`profileId`)")
+    }
+}
+
 @Database(
     entities = [ProjectEntity::class, NodeEntity::class, FocusSessionEntity::class, UserSettingsEntity::class,
     FlashcardEntity::class, ReviewLogEntity::class, SchedulerSettingsEntity::class,
@@ -261,8 +285,9 @@ val MIGRATION_18_19 = object : Migration(18, 19) {
     DetoxProfileEntity::class, DetoxAppEntity::class, NodeDetoxEntity::class,
     DetoxScheduleEntity::class, DetoxActivationEntity::class, ProjectTemplateEntity::class,
     DetoxGlobalAppEntity::class, DetoxWebRuleEntity::class,
+    TollPassEntity::class, TollEventEntity::class,
     CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class],
-    version = 20,
+    version = 21,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -279,6 +304,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
     abstract fun plannedSessionDao(): PlannedSessionDao
     abstract fun weeklyReflectionDao(): WeeklyReflectionDao
     abstract fun detoxDao(): DetoxDao
+    abstract fun tollDao(): TollDao
     abstract fun projectTemplateDao(): ProjectTemplateDao
     abstract fun customTimerDao(): CustomTimerDao
     abstract fun connectorDao(): RelationshipConnectorDao
@@ -290,7 +316,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21).build().also { instance = it }
         }
     }
 }

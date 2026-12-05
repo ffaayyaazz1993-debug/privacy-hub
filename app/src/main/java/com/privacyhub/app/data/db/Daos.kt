@@ -197,8 +197,13 @@ interface DetoxDao {
     @Insert suspend fun insertProfile(p: DetoxProfileEntity): Long
     @Update suspend fun updateProfile(p: DetoxProfileEntity)
     @Query("DELETE FROM detox_profiles WHERE id = :id") suspend fun deleteProfile(id: Long)
+    // No FK on these tables — clear them explicitly when a profile is deleted.
+    @Query("DELETE FROM detox_activations WHERE profileId = :pid") suspend fun deleteActivationsByProfile(pid: Long)
+    @Query("DELETE FROM node_detox WHERE profileId = :pid") suspend fun deleteNodeConfigsByProfile(pid: Long)
     @Query("SELECT * FROM detox_profiles ORDER BY isDefault DESC, createdAt ASC") fun observeProfiles(): Flow<List<DetoxProfileEntity>>
     @Query("SELECT * FROM detox_profiles WHERE id = :id") suspend fun profile(id: Long): DetoxProfileEntity?
+    @Query("SELECT * FROM detox_profiles WHERE name = :name LIMIT 1") suspend fun profileByName(name: String): DetoxProfileEntity?
+    @Query("SELECT * FROM detox_profiles WHERE name = :name") suspend fun profilesByName(name: String): List<DetoxProfileEntity>
     @Query("UPDATE detox_profiles SET isDefault = 0") suspend fun clearDefaults()
     @Query("SELECT * FROM detox_apps WHERE profileId = :pid ORDER BY label") fun observeApps(pid: Long): Flow<List<DetoxAppEntity>>
     @Insert suspend fun insertApp(a: DetoxAppEntity): Long
@@ -239,6 +244,20 @@ interface DetoxDao {
     @Insert suspend fun insertWebRule(r: DetoxWebRuleEntity): Long
     @Query("UPDATE detox_web_rules SET enabled = :enabled WHERE id = :id") suspend fun setWebRuleEnabled(id: Long, enabled: Boolean)
     @Query("DELETE FROM detox_web_rules WHERE id = :id") suspend fun deleteWebRule(id: Long)
+}
+
+@Dao
+interface TollDao {
+    @Query("SELECT * FROM toll_passes WHERE packageName = :pkg") suspend fun getPass(pkg: String): TollPassEntity?
+    @Query("SELECT * FROM toll_passes WHERE until > :now") fun observeLivePasses(now: Long): Flow<List<TollPassEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPass(p: TollPassEntity)
+    @Query("DELETE FROM toll_passes WHERE packageName = :pkg") suspend fun removePass(pkg: String)
+    @Query("DELETE FROM toll_passes WHERE until <= :now") suspend fun clearExpiredPasses(now: Long)
+
+    @Insert suspend fun logTollEvent(e: TollEventEntity): Long
+    @Query("SELECT * FROM toll_events WHERE packageName = :pkg ORDER BY timestamp DESC LIMIT 50") suspend fun recentEvents(pkg: String): List<TollEventEntity>
+    @Query("SELECT * FROM toll_events WHERE profileId = :pid ORDER BY timestamp DESC") suspend fun eventsForProfile(pid: Long): List<TollEventEntity>
+    @Query("SELECT COUNT(*) FROM toll_events WHERE profileId = :pid AND timestamp >= :since") suspend fun tollCountSince(pid: Long, since: Long): Int
 }
 
 @Dao

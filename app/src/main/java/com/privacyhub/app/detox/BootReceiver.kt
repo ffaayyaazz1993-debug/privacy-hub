@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
+        // The poller self-stops when no activation is live, so starting it
+        // unconditionally after boot/update is safe and cheap.
+        DetoxPollService.start(context)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try { DetoxScheduler.scheduleAll(context) } catch (_: Exception) { } finally { pending.finish() }
         }

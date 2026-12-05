@@ -11,6 +11,8 @@ import com.privacyhub.app.data.db.DetoxWebRuleEntity
 import com.privacyhub.app.data.db.FocusMapDatabase
 import com.privacyhub.app.data.db.NodeDetoxEntity
 import com.privacyhub.app.data.db.ProjectTemplateEntity
+import com.privacyhub.app.data.db.TollEventEntity
+import com.privacyhub.app.data.db.TollPassEntity
 import com.privacyhub.app.domain.detox.DetoxCoordinator
 import com.privacyhub.app.domain.detox.DetoxSource
 import com.privacyhub.app.domain.export.ExportProject
@@ -52,6 +54,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val planned = db.plannedSessionDao()
     val reflections = db.weeklyReflectionDao()
     val detox = db.detoxDao()
+    val tollDao = db.tollDao()
     val projectTemplates = db.projectTemplateDao()
     val customTimers = db.customTimerDao()
 
@@ -294,6 +297,10 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     // ---- Digital Detox ----
     fun observeProfiles() = detox.observeProfiles()
     fun observeDetoxApps(pid: Long) = detox.observeApps(pid)
+    suspend fun profileByName(name: String) = detox.profileByName(name)
+    suspend fun profilesByName(name: String) = detox.profilesByName(name)
+    suspend fun clearProfileApps(pid: Long) = detox.clearApps(pid)
+    suspend fun allDetoxApps() = detox.observeAllApps()
 
     // Settings → Detox settings: global apps and web rules.
     fun observeGlobalApps() = detox.observeGlobalApps()
@@ -314,7 +321,17 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         return if (p.id == 0L) detox.insertProfile(p) else { detox.updateProfile(p); p.id }
     }
 
-    suspend fun deleteProfile(id: Long) = detox.deleteProfile(id)
+    /**
+     * Delete a detox profile and everything that points at it. detox_apps and
+     * detox_schedules cascade through their FK; detox_activations and
+     * node_detox have no FK, so they are cleared explicitly — otherwise
+     * orphan rows would keep blocking apps after the profile is gone.
+     */
+    suspend fun deleteProfile(id: Long) = db.withTransaction {
+        detox.deleteActivationsByProfile(id)
+        detox.deleteNodeConfigsByProfile(id)
+        detox.deleteProfile(id)
+    }
 
     suspend fun addBlockedApp(profileId: Long, packageName: String, label: String) =
         detox.insertApp(DetoxAppEntity(profileId = profileId, packageName = packageName, label = label))
@@ -425,5 +442,34 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
                 summaries.update(s.copy(memberIds = remaining.joinToString(","),
                     updatedAt = System.currentTimeMillis()))
         }
+    }
+
+    // ---- Toll Gate ----
+    suspend fun getTollPass(pkg: String) = tollDao.getPass(pkg)
+    fun observeLiveTollPasses(now: Long) = tollDao.observeLivePasses(now)
+    suspend fun grantTollPass(pkg: String, minutes: Int, tollType: String) =
+        tollDao.upsertPass(TollPassEntity(pkg, System.currentTimeMillis() + minutes * 60_000L, tollType))
+    suspend fun revokeTollPass(pkg: String) = tollDao.removePass(pkg)
+    suspend fun clearExpiredTollPasses() = tollDao.clearExpiredPasses(System.currentTimeMillis())
+
+    suspend fun logTollEvent(pkg: String, profileId: Long, tollType: String, minutes: Int) =
+        tollDao.logTollEvent(TollEventEntity(
+            packageName = pkg, profileId = profileId, tollType = tollType, durationMinutes = minutes
+        ))
+    suspend fun recentTollEvents(pkg: String) = tollDao.recentEvents(pkg)
+    suspend fun tollEventsForProfile(pid: Long) = tollDao.eventsForProfile(pid)
+    suspend fun tollCountSince(pid: Long, since: Long) = tollDao.tollCountSince(pid, since)
+
+    /** Check if a package currently has an active toll pass. */
+    suspend fun hasActiveTollPass(pkg: String): Boolean {
+        val pass = tollDao.getPass(pkg)
+        return pass != null && pass.until > System.currentTimeMillis()
+    }
+
+    /** Expiry timestamp of the live toll pass for a package, or null if none. */
+    suspend fun tollPassUntil(pkg: String): Long? {
+        val pass = tollDao.getPass(pkg) ?: return null
+        val now = System.currentTimeMillis()
+        return if (pass.until > now) pass.until else null
     }
 }

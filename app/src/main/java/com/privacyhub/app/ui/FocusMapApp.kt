@@ -1,8 +1,10 @@
 package com.privacyhub.app.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
@@ -55,6 +57,7 @@ import com.privacyhub.app.ui.home.HomeScreen
 import com.privacyhub.app.ui.maps.MapsScreen
 import com.privacyhub.app.ui.planner.PlannerScreen
 import com.privacyhub.app.ui.search.SearchScreen
+import com.privacyhub.app.ui.detox.DetoxProfileScreen
 import com.privacyhub.app.ui.detox.DetoxScreen
 import com.privacyhub.app.ui.animation.IosScreenEnter
 import com.privacyhub.app.ui.review.ReviewScreen
@@ -63,7 +66,10 @@ import com.privacyhub.app.ui.settings.SettingsScreen
 import com.privacyhub.app.ui.settings.DetoxSettingsScreen
 import com.privacyhub.app.ui.timers.TimersScreen
 import com.privacyhub.app.ui.timers.TimerSelectScreen
+import com.privacyhub.app.ui.hasUsageAccess
+import com.privacyhub.app.ui.UsageAccessOnboardingScreen
 import com.privacyhub.app.ui.theme.FocusMapTheme
+import com.privacyhub.app.detox.DetoxPollService
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
@@ -75,6 +81,7 @@ fun FocusMapApp() {
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var onboardingDone by remember { mutableStateOf(false) }
     val nav = rememberNavController()
     var pickedNode by remember { mutableStateOf<NodeEntity?>(null) }
     var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
@@ -85,7 +92,21 @@ fun FocusMapApp() {
         nav.navigate(Routes.timerSelect(node.id))
     }
 
-    FocusMapTheme(themeMode = settings.theme) {
+    // The detox guard is a foreground poller, no Accessibility service needed.
+        // One "Usage access" grant (which survives reboots and reinstalls) is enough.
+        LaunchedEffect(Unit) {
+            val granted = hasUsageAccess(context)
+            onboardingDone = granted
+            if (granted) DetoxPollService.start(context)
+        }
+
+        if (!onboardingDone) {
+            UsageAccessOnboardingScreen(onGranted = {
+                onboardingDone = true
+                DetoxPollService.start(context)
+            })
+        } else {
+            FocusMapTheme(themeMode = settings.theme) {
         val backStack by nav.currentBackStackEntryAsState()
         val currentRoute = backStack?.destination?.route
         // Fixed tab order: Home, Mind maps, Focus, Detox, Planner, Settings.
@@ -177,7 +198,15 @@ fun FocusMapApp() {
                     }
                 }
                 composable(Routes.PLANNER) { IosScreenEnter { PlannerScreen() } }
-                composable(Routes.DETOX) { IosScreenEnter { DetoxScreen() } }
+                composable(Routes.DETOX) { IosScreenEnter {
+                    DetoxScreen(onOpenProfile = { nav.navigate(Routes.detoxProfile(it)) })
+                } }
+                composable(Routes.DETOX_PROFILE) { backStackEntry ->
+                    val profileId = backStackEntry.arguments?.getString("profileId")?.toLongOrNull() ?: 0L
+                    IosScreenEnter {
+                        DetoxProfileScreen(profileId = profileId, onBack = { nav.popBackStack() })
+                    }
+                }
                 composable(Routes.SEARCH) { SearchScreen(
                     onOpenProject = { nav.navigate(Routes.canvas(it)) },
                     onOpenNode = { pid, _ -> nav.navigate(Routes.canvas(pid)) },
@@ -252,11 +281,12 @@ fun FocusMapApp() {
                         onOpenPlanner = { nav.navigate(Routes.PLANNER) },
                         zenPick = true,
                         onPickZenNode = { node ->
-                            pickedNode = node
-                            nav.popBackStack(pickReturnRoute, false)
-                        })
-                }
-            }
-        }
-    }
-}
+                                                    pickedNode = node
+                                                    nav.popBackStack(pickReturnRoute, false)
+                                                })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }

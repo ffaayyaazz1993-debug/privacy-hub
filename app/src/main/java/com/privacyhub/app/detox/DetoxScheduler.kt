@@ -98,6 +98,9 @@ class DetoxScheduleReceiver : BroadcastReceiver() {
                             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
                         }
                         repo.startScheduledDetox(s.id, s.profileId, cal.timeInMillis)
+                        // Scheduled detox can fire with the app dead; the poller
+                        // self-stops when no activation is live.
+                        DetoxPollService.start(context)
                     }
                     DetoxScheduler.ACTION_END -> {
                         val a = repo.currentActivations().firstOrNull { it.sourceType == "SCHEDULED" && it.sourceId == "schedule-${s.id}" }
