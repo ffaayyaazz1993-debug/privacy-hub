@@ -227,6 +227,12 @@ data class RoutineEntity(
     val weeklyTarget: Int = 1,
     val reminderMinutes: Int = 0,
     val active: Boolean = true,
+    // Time of day (minutes since midnight) generated sessions land at. Was a
+    // hard-coded 09:00 in generatePlanned, which made every calendar block sit
+    // at the same hour; 540*60 keeps legacy rows at exactly that time.
+    val startMinute: Int = 9 * 60,
+    // Routine accent colour as ARGB (0 = auto). Roles as the calendar's colour.
+    val colorArgb: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -241,13 +247,18 @@ data class RoutineEntity(
 )
 data class PlannedSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val routineId: Long,
+    // Nullable since v24: a one-off session created from an empty calendar
+    // slot has no routine behind it. Routine-generated rows keep their id.
+    val routineId: Long?,
     val projectId: Long,
     val nodeId: Long,
     val scheduledAt: Long,
     val durationMinutes: Int = 25,
     val status: String = "PLANNED",
     val focusSessionId: Long? = null,
+    // Display title for one-off sessions; routine rows leave it blank and the
+    // calendar shows the node's title instead.
+    val title: String = "",
 )
 
 @Entity(tableName = "weekly_reflections")

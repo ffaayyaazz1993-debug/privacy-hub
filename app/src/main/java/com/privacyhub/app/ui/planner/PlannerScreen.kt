@@ -1,241 +1,753 @@
 package com.privacyhub.app.ui.planner
 
-import android.content.Context
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.PlannedSessionEntity
 import com.privacyhub.app.data.db.RoutineEntity
-import com.privacyhub.app.data.db.WeeklyReflectionEntity
-import com.privacyhub.app.domain.export.CalendarEvent
-import com.privacyhub.app.domain.export.ExportProject
-import com.privacyhub.app.domain.export.OutlineNode
-import com.privacyhub.app.domain.export.TextExports
-import com.privacyhub.app.domain.spaced.ReviewScheduler
-import com.privacyhub.app.ui.export.PdfExporter
+import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerType
+import com.privacyhub.app.domain.pomodoro.FocusSessionManager
+import com.privacyhub.app.service.FocusSessionService
 import com.privacyhub.app.ui.repository
-import com.privacyhub.app.util.formatDuration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private enum class PlannerView { MONTH, WEEK, DAY, AGENDA }
+
+private const val DAY_MS = 86_400_000L
+private const val HOUR_DP = 52f
+private const val WEEK_HOUR_DP = 15f
+
+private fun statusColor(status: String): Color = when (status) {
+    "COMPLETED" -> Color(0xFF2E7D32)
+    "MISSED" -> Color(0xFFC62828)
+    "RESCHEDULED" -> Color(0xFFEF6C00)
+    else -> Color(0xFF1976D2)
+}
+
+private fun statusRank(status: String): Int = when (status) {
+    "MISSED" -> 0
+    "PLANNED" -> 1
+    "RESCHEDULED" -> 2
+    else -> 3
+}
+
+private fun dayStartOf(ms: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = ms
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+private fun minuteOfDay(ms: Long): Int {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
+    return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+}
+
+private fun mondayIndex(ms: Long): Int {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
+    return (c.get(Calendar.DAY_OF_WEEK) + 5) % 7
+}
+
+private fun weekStartOf(ms: Long): Long = dayStartOf(ms) - mondayIndex(ms) * DAY_MS
+
+private fun shiftAnchor(anchor: Long, view: PlannerView, dir: Int): Long {
+    val c = Calendar.getInstance().apply { timeInMillis = anchor }
+    when (view) {
+        PlannerView.MONTH -> c.add(Calendar.MONTH, dir)
+        PlannerView.WEEK -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
+        PlannerView.DAY -> c.add(Calendar.DAY_OF_YEAR, dir)
+        PlannerView.AGENDA -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
+    }
+    return dayStartOf(c.timeInMillis)
+}
+
+private fun periodTitle(view: PlannerView, anchor: Long): String = when (view) {
+    PlannerView.MONTH -> SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(anchor))
+    PlannerView.WEEK -> {
+        val start = weekStartOf(anchor)
+        val end = start + 6 * DAY_MS
+        val f = SimpleDateFormat("d MMM", Locale.getDefault())
+        f.format(Date(start)) + " - " + f.format(Date(end))
+    }
+    PlannerView.DAY -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(anchor))
+    PlannerView.AGENDA -> "From " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(anchor))
+}
+
+private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>> {
+    val result = mutableMapOf<Long, Pair<Int, Int>>()
+    val sorted = day.sortedBy { it.scheduledAt }
+    var cluster = mutableListOf<PlannedSessionEntity>()
+    var clusterEnd = -1
+    fun flush() {
+        if (cluster.isEmpty()) return
+        val laneEnds = mutableListOf<Int>()
+        val assign = mutableMapOf<Long, Int>()
+        for (s in cluster) {
+            val sm = minuteOfDay(s.scheduledAt)
+            val em = sm + s.durationMinutes
+            var lane = laneEnds.indexOfFirst { it <= sm }
+            if (lane < 0) { laneEnds.add(em); lane = laneEnds.lastIndex } else laneEnds[lane] = em
+            assign[s.id] = lane
+        }
+        val n = laneEnds.size.coerceAtLeast(1)
+        cluster.forEach { result[it.id] = (assign[it.id] ?: 0) to n }
+        cluster = mutableListOf()
+    }
+    for (s in sorted) {
+        val sm = minuteOfDay(s.scheduledAt)
+        val em = sm + s.durationMinutes
+        if (cluster.isNotEmpty() && sm >= clusterEnd) { flush(); clusterEnd = -1 }
+        cluster.add(s)
+        clusterEnd = maxOf(clusterEnd, em)
+    }
+    flush()
+    return result
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlannerScreen() {
     val repo = repository()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     val routines by repo.routines.observeAll().collectAsStateWithLifecycle(emptyList())
     val planned by repo.planned.observeAll().collectAsStateWithLifecycle(emptyList())
     val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
-    val sessions by repo.sessions.observeAll().collectAsStateWithLifecycle(emptyList())
-    val refs by repo.references.observeAll().collectAsStateWithLifecycle(emptyList())
-    var section by remember { mutableStateOf("ROUTINES") }
-    var pending by remember { mutableStateOf<Pair<String, suspend (java.io.OutputStream) -> Unit>?>(null) }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            try {
-                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                TextExports.parseOpml(text).forEach { repo.importOpmlProject(it) }
-            } catch (_: Exception) { }
-        }
-    }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val p = pending ?: return@rememberLauncherForActivityResult
-        if (uri != null) scope.launch {
-            try { context.contentResolver.openOutputStream(uri)?.use { p.second(it) } } catch (_: Exception) { }
-            pending = null
-        }
-    }
-    LaunchedEffect(Unit) { repo.markMissed(System.currentTimeMillis()) }
+    val manager = remember(repo) { FocusSessionManager(repo) }
 
-    fun exportProjectTree(): List<ExportProject> = projects.map { p ->
-        val byParent = nodes.filter { it.projectId == p.id }.groupBy { it.parentId }
-        fun build(parentId: Long?): List<OutlineNode> = (byParent[parentId].orEmpty()).map { n ->
-            val extra = listOfNotNull(
-                n.description.takeIf { it.isNotBlank() },
-                n.notes.takeIf { it.isNotBlank() },
-                refs.filter { it.nodeId == n.id }.joinToString("; ") { it.title }.takeIf { it.isNotBlank() },
-                sessions.filter { it.nodeId == n.id && it.status.name == "COMPLETED" }
-                    .takeIf { it.isNotEmpty() }?.let { "Focus: ${formatDuration(it.sumOf { s -> s.actualDurationSeconds.toLong() })} · ${it.size} sessions" },
-            ).joinToString(" · ")
-            OutlineNode(n.title, extra, build(n.id))
-        }
-        ExportProject(p.title, p.description, build(null))
+    val is24 = android.text.format.DateFormat.is24HourFormat(context)
+    val timeFmt = remember(is24) { SimpleDateFormat(if (is24) "HH:mm" else "h:mm a", Locale.getDefault()) }
+
+    var view by remember { mutableStateOf(PlannerView.MONTH) }
+    var anchor by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var detailId by remember { mutableStateOf<Long?>(null) }
+    var createAt by remember { mutableStateOf<Long?>(null) }
+    var showRoutines by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        repo.markMissed(System.currentTimeMillis())
+        while (true) { delay(30_000); tick = System.currentTimeMillis() }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("Planner", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("ROUTINES" to "Routines", "PLAN" to "Plan", "WEEK" to "Weekly review", "EXPORT" to "Export").forEach { (key, label) ->
-                FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
+    val byDay = remember(planned) { planned.groupBy { dayStartOf(it.scheduledAt) } }
+    val nodeTitle = remember(nodes) { nodes.associate { it.id to it.title } }
+    fun displayTitle(p: PlannedSessionEntity): String =
+        p.title.ifBlank { nodeTitle[p.nodeId] ?: "Session" }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Planner", style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { anchor = dayStartOf(System.currentTimeMillis()) }) { Text("Today") }
+                TextButton(onClick = { showRoutines = true }) { Text("Routines") }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        if (section == "ROUTINES") {
-            RoutineEditor(projects, nodes, onAdd = { title, pid, nid, days, dur, target, rem ->
-                scope.launch {
-                    val id = repo.saveRoutine(RoutineEntity(title = title, projectId = pid, nodeId = nid,
-                        weekdays = days, durationMinutes = dur, weeklyTarget = target, reminderMinutes = rem))
-                    repo.routines.get(id)?.let { repo.generatePlanned(it, System.currentTimeMillis()) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PlannerView.values().forEach { v ->
+                    FilterChip(selected = view == v, onClick = { view = v },
+                        label = { Text(v.name.lowercase().replaceFirstChar { it.titlecase() }) })
                 }
-            })
-            Spacer(Modifier.height(10.dp))
-            routines.forEach { r ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(r.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            Switch(checked = r.active, onCheckedChange = { scope.launch { repo.saveRoutine(r.copy(active = it)) } })
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { anchor = shiftAnchor(anchor, view, -1) }) {
+                    Text("<", style = MaterialTheme.typography.titleLarge)
+                }
+                Text(periodTitle(view, anchor),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                TextButton(onClick = { anchor = shiftAnchor(anchor, view, 1) }) {
+                    Text(">", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            when (view) {
+                PlannerView.MONTH -> {
+                    MonthGrid(anchor, byDay) { day -> anchor = day }
+                    Spacer(Modifier.height(10.dp))
+                    val daySessions = byDay[anchor].orEmpty().sortedBy { it.scheduledAt }
+                    Text("Sessions - " + SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(anchor)),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (daySessions.isEmpty()) {
+                            Text("Nothing planned this day.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            daySessions.forEach { p ->
+                                AgendaRow(p, displayTitle(p), timeFmt) { detailId = p.id }
+                            }
                         }
-                        Text("${projects.firstOrNull { it.id == r.projectId }?.title ?: "?"} · ${r.weekdays} · ${r.durationMinutes}m · target ${r.weeklyTarget}/wk",
-                            style = MaterialTheme.typography.bodySmall)
-                        Row {
-                            TextButton(onClick = { scope.launch { repo.generatePlanned(r, System.currentTimeMillis()) } }) { Text("Generate") }
-                            TextButton(onClick = { scope.launch { repo.deleteRoutine(r.id) } }) { Text("Delete") }
-                        }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
+                PlannerView.WEEK -> WeekColumns(anchor, byDay, ::displayTitle) { detailId = it }
+                PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
+                    onBlock = { detailId = it.id },
+                    onSlot = { createAt = it })
+                PlannerView.AGENDA -> AgendaList(anchor, planned, ::displayTitle, timeFmt) { detailId = it }
             }
         }
 
-        if (section == "PLAN") {
-            val fmt = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
-            if (planned.isEmpty()) Text("No planned activities yet. Create a routine and generate its schedule.")
-            planned.forEach { p ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(nodes.firstOrNull { it.id == p.nodeId }?.title ?: "Node ${p.nodeId}",
-                                style = MaterialTheme.typography.titleSmall)
-                            Text("${fmt.format(Date(p.scheduledAt))} · ${p.durationMinutes}m · ${p.status}",
-                                style = MaterialTheme.typography.bodySmall)
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+
+        val detail = detailId?.let { id -> planned.firstOrNull { it.id == id } }
+        if (detail != null) {
+            val sheetState = rememberModalBottomSheetState()
+            ModalBottomSheet(onDismissRequest = { detailId = null }, sheetState = sheetState) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Text(displayTitle(detail), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    val endMs = detail.scheduledAt + detail.durationMinutes * 60_000L
+                    Text(SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(detail.scheduledAt)) + " - " +
+                        timeFmt.format(Date(detail.scheduledAt)) + " to " + timeFmt.format(Date(endMs)),
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("${detail.durationMinutes} min - ${detail.status}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = statusColor(detail.status), fontWeight = FontWeight.Bold)
+                    val routine = detail.routineId?.let { rid -> routines.firstOrNull { it.id == rid } }
+                    Text((projects.firstOrNull { it.id == detail.projectId }?.title ?: "") +
+                        (routine?.let { " - " + it.title } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(14.dp))
+                    if (detail.status != "COMPLETED") {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        val sid = manager.startTimer(
+                                            name = displayTitle(detail),
+                                            projectId = detail.projectId, nodeId = detail.nodeId,
+                                            type = SessionType.FOCUS,
+                                            plannedSeconds = detail.durationMinutes * 60,
+                                            timerType = TimerType.COUNTDOWN,
+                                            configJson = "", profileId = 0L)
+                                        repo.planned.linkToFocusSession(detail.id, sid)
+                                        FocusSessionService.start(context)
+                                    }
+                                    detailId = null
+                                    snackbar.showSnackbar("Focus started")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF2E7D32), contentColor = Color.White)
+                        ) { Text("Start focus now", fontWeight = FontWeight.Bold, color = Color.White) }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                scope.launch { repo.reschedulePlanned(detail.id, detail.scheduledAt + DAY_MS) }
+                                detailId = null
+                            }, modifier = Modifier.weight(1f)) { Text("+1 day") }
+                            TextButton(onClick = {
+                                val gone = detail
+                                scope.launch {
+                                    repo.planned.deleteById(gone.id)
+                                    detailId = null
+                                    val res = snackbar.showSnackbar("Session deleted", actionLabel = "Undo")
+                                    if (res == SnackbarResult.ActionPerformed) repo.planned.insert(gone)
+                                }
+                            }, modifier = Modifier.weight(1f)) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
                         }
-                        TextButton(onClick = { scope.launch { repo.reschedulePlanned(p.id, p.scheduledAt + ReviewScheduler.DAY_MS) } }) { Text("+1 day") }
+                    } else {
+                        Text("Done - this session was completed.", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
 
-        if (section == "WEEK") {
-            val start = repo.weekStart(System.currentTimeMillis())
-            val end = start + 7 * ReviewScheduler.DAY_MS
-            val week by repo.reflections.observe(start).collectAsStateWithLifecycle(null)
-            val actual = sessions.filter { it.status.name == "COMPLETED" && it.startTimestamp in start until end }
-            val plan = planned.filter { it.scheduledAt in start until end }
-            Text("Planned: ${plan.sumOf { it.durationMinutes }}m · Actual: ${formatDuration(actual.sumOf { it.actualDurationSeconds.toLong() })}")
-            Text("Completed sessions: ${actual.size} · Planned blocks: ${plan.size} · Unfinished: ${plan.count { it.status == "MISSED" || it.status == "PLANNED" }}")
-            Text("Projects progressed: ${actual.map { it.projectId }.toSet().size}")
-            var a by remember(start) { mutableStateOf(week?.accomplished ?: "") }
-            var i by remember(start) { mutableStateOf(week?.incomplete ?: "") }
-            var c by remember(start) { mutableStateOf(week?.concepts ?: "") }
-            var n by remember(start) { mutableStateOf(week?.priority ?: "") }
-            OutlinedTextField(value = a, onValueChange = { a = it }, label = { Text("What did I accomplish?") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = i, onValueChange = { i = it }, label = { Text("What remains incomplete?") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = c, onValueChange = { c = it }, label = { Text("Concepts needing attention") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = n, onValueChange = { n = it }, label = { Text("Next week's priority") }, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { scope.launch { repo.saveReflection(WeeklyReflectionEntity(start, a, i, c, n)) } }) { Text("Save reflection") }
+        createAt?.let { slot ->
+            var title by remember(slot) { mutableStateOf("") }
+            var proj by remember(slot) { mutableStateOf(projects.firstOrNull()?.id) }
+            var node by remember(slot) { mutableStateOf<Long?>(null) }
+            var dur by remember(slot) { mutableIntStateOf(25) }
+            AlertDialog(
+                onDismissRequest = { createAt = null },
+                title = { Text("New session") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text("At " + SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(slot)) +
+                            " - " + timeFmt.format(Date(slot)),
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(value = title, onValueChange = { title = it },
+                            label = { Text("Title (optional)") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        Text("Project", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            projects.take(3).forEach { p ->
+                                FilterChip(selected = proj == p.id, onClick = { proj = p.id; node = null },
+                                    label = { Text(p.title, maxLines = 1) })
+                            }
+                        }
+                        Text("Node", style = MaterialTheme.typography.labelMedium)
+                        nodes.filter { proj == null || it.projectId == proj }.take(6).forEach { n ->
+                            FilterChip(selected = node == n.id, onClick = { node = n.id },
+                                label = { Text(n.title, maxLines = 1) })
+                        }
+                        Text("Minutes", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(15, 25, 30, 45, 60, 90).forEach { m ->
+                                FilterChip(selected = dur == m, onClick = { dur = m }, label = { Text("$m") })
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = node != null && proj != null, onClick = {
+                        val nid = node ?: return@TextButton
+                        val pid = proj ?: return@TextButton
+                        scope.launch {
+                            repo.planned.insert(PlannedSessionEntity(
+                                routineId = null, projectId = pid, nodeId = nid,
+                                scheduledAt = slot, durationMinutes = dur, title = title))
+                        }
+                        createAt = null
+                    }) { Text("Create") }
+                },
+                dismissButton = { TextButton(onClick = { createAt = null }) { Text("Cancel") } }
+            )
         }
 
-        if (section == "EXPORT") {
-            val data = exportProjectTree()
-            Button(onClick = {
-                pending = "opml" to { out -> out.write(TextExports.toOpml(data).toByteArray()) }
-                exportLauncher.launch("focusmap-mindmaps.opml")
-            }, modifier = Modifier.fillMaxWidth()) { Text("Export mind maps as OPML") }
-            Button(onClick = {
-                pending = "md" to { out -> out.write(data.joinToString("\n\n") { TextExports.toMarkdown(it) }.toByteArray()) }
-                exportLauncher.launch("focusmap-projects.md")
-            }, modifier = Modifier.fillMaxWidth()) { Text("Export projects as Markdown") }
-            Button(onClick = {
-                pending = "pdf" to { out -> PdfExporter.write(data, out) }
-                exportLauncher.launch("focusmap-projects.pdf")
-            }, modifier = Modifier.fillMaxWidth()) { Text("Export projects as PDF") }
-            Button(onClick = {
-                val events = planned.mapIndexed { idx, p -> CalendarEvent(p.id, "FocusMap: ${nodes.firstOrNull { it.id == p.nodeId }?.title ?: "Study"}",
-                    projects.firstOrNull { it.id == p.projectId }?.title ?: "", p.scheduledAt, p.durationMinutes, 15) }
-                pending = "ics" to { out -> out.write(TextExports.toIcs(events).toByteArray()) }
-                exportLauncher.launch("focusmap-study-plan.ics")
-            }, modifier = Modifier.fillMaxWidth()) { Text("Export study plan as iCalendar (.ics)") }
-            OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import OPML") }
-            Text("JSON remains the primary full-fidelity backup in Settings. OPML keeps titles, descriptions and hierarchy only.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (showRoutines) {
+            RoutinesDialog(routines, projects, nodes, onDismiss = { showRoutines = false })
         }
     }
 }
 
 @Composable
-private fun RoutineEditor(projects: List<com.privacyhub.app.data.db.ProjectEntity>,
-                          nodes: List<com.privacyhub.app.data.db.NodeEntity>,
-                          onAdd: (String, Long, Long?, String, Int, Int, Int) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var project by remember { mutableStateOf<Long?>(null) }
-    var node by remember { mutableStateOf<Long?>(null) }
-    var days by remember { mutableStateOf(setOf(0, 2, 4)) }
-    var duration by remember { mutableStateOf("25") }
-    var target by remember { mutableStateOf("3") }
-    var reminder by remember { mutableStateOf("15") }
-    Card {
-        Column(Modifier.padding(12.dp)) {
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Routine name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(value = duration, onValueChange = { duration = it }, label = { Text("Minutes") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("Target/wk") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(value = reminder, onValueChange = { reminder = it }, label = { Text("Remind min") }, modifier = Modifier.weight(1f), singleLine = true)
+private fun AgendaRow(p: PlannedSessionEntity, title: String, timeFmt: SimpleDateFormat, onClick: () -> Unit) {
+    val endMs = p.scheduledAt + p.durationMinutes * 60_000L
+    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { onClick() }) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).background(statusColor(p.status), CircleShape))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text(timeFmt.format(Date(p.scheduledAt)) + " - " + timeFmt.format(Date(endMs)) +
+                    " - " + p.durationMinutes + "m",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Days", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { idx, d ->
-                    FilterChip(selected = idx in days, onClick = { days = if (idx in days) days - idx else days + idx }, label = { Text(d) })
-                }
-            }
-            Text("Project", style = MaterialTheme.typography.labelMedium)
-            projects.forEach { p -> FilterChip(selected = project == p.id, onClick = { project = p.id; node = null }, label = { Text(p.title) }) }
-            Text("Node", style = MaterialTheme.typography.labelMedium)
-            nodes.filter { project == null || it.projectId == project }.take(8).forEach { n ->
-                FilterChip(selected = node == n.id, onClick = { node = n.id }, label = { Text(n.title) })
-            }
-            Button(onClick = {
-                val pid = project ?: return@Button
-                onAdd(title.ifBlank { "Study" }, pid, node, days.sorted().joinToString(","),
-                    duration.toIntOrNull() ?: 25, target.toIntOrNull() ?: 3, reminder.toIntOrNull() ?: 0)
-                title = ""
-            }, enabled = project != null, modifier = Modifier.fillMaxWidth()) { Text("Create routine") }
+            Text(p.status, style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold, color = statusColor(p.status))
         }
     }
+}
+
+@Composable
+private fun AgendaList(anchor: Long, planned: List<PlannedSessionEntity>,
+                       titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
+                       onBlock: (Long) -> Unit) {
+    val upcoming = planned.filter { it.scheduledAt >= anchor }.sortedBy { it.scheduledAt }
+    val groups = upcoming.groupBy { dayStartOf(it.scheduledAt) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        if (groups.isEmpty()) {
+            Text("Nothing planned from this day.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        groups.forEach { (day, sessions) ->
+            Text(SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date(day)),
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(vertical = 8.dp))
+            sessions.forEach { p -> AgendaRow(p, titleOf(p), timeFmt) { onBlock(p.id) } }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun MonthGrid(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>, onDay: (Long) -> Unit) {
+    val anchorMonth = Calendar.getInstance().apply { timeInMillis = anchor }.get(Calendar.MONTH)
+    val firstCal = Calendar.getInstance().apply {
+        timeInMillis = anchor; set(Calendar.DAY_OF_MONTH, 1)
+    }
+    val first = dayStartOf(firstCal.timeInMillis)
+    val startDay = first - mondayIndex(first) * DAY_MS
+    val today = dayStartOf(System.currentTimeMillis())
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su").forEach { d ->
+                Text(d, Modifier.weight(1f), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        for (row in 0 until 6) {
+            Row(Modifier.fillMaxWidth()) {
+                for (col in 0 until 7) {
+                    val day = startDay + (row * 7 + col) * DAY_MS
+                    val inMonth = Calendar.getInstance().apply { timeInMillis = day }
+                        .get(Calendar.MONTH) == anchorMonth
+                    val daySessions = byDay[day].orEmpty()
+                    val dots = daySessions.sortedBy { statusRank(it.status) }.take(3)
+                    val isToday = day == today
+                    val isSelected = day == anchor
+                    Column(
+                        Modifier.weight(1f).clickable { onDay(day) }.padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier.size(30.dp)
+                                .then(if (isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                                .then(if (isToday) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape) else Modifier),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${Calendar.getInstance().apply { timeInMillis = day }.get(Calendar.DAY_OF_MONTH)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                color = when {
+                                    isToday -> MaterialTheme.colorScheme.primary
+                                    inMonth -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                })
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(6.dp)) {
+                            dots.forEach { s ->
+                                Box(Modifier.size(6.dp).background(statusColor(s.status), CircleShape))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionBlock(p: PlannedSessionEntity, title: String, timeFmt: SimpleDateFormat,
+                         modifier: Modifier = Modifier, showTime: Boolean = true, onClick: () -> Unit) {
+    val c = statusColor(p.status)
+    Column(
+        modifier.background(c.copy(alpha = 0.88f), RoundedCornerShape(6.dp))
+            .clickable { onClick() }.padding(horizontal = 6.dp, vertical = 3.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showTime) {
+            Text(timeFmt.format(Date(p.scheduledAt)) + " - " + p.durationMinutes + "m",
+                style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.9f),
+                maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
+                        titleOf: (PlannedSessionEntity) -> String, onBlock: (Long) -> Unit) {
+    val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val start = weekStartOf(anchor)
+    val today = dayStartOf(System.currentTimeMillis())
+    val totalH = (24 * WEEK_HOUR_DP).dp
+    Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        for (i in 0 until 7) {
+            val day = start + i * DAY_MS
+            val daySessions = byDay[day].orEmpty()
+            val lanes = lanesFor(daySessions)
+            Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                        .then(if (day == today) Modifier.background(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(8.dp)) else Modifier),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(SimpleDateFormat("EEE", Locale.getDefault()).format(Date(day)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${Calendar.getInstance().apply { timeInMillis = day }.get(Calendar.DAY_OF_MONTH)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal,
+                        color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
+                Box(Modifier.fillMaxWidth().height(totalH)) {
+                    for (h in 0 until 24) {
+                        Box(Modifier.fillMaxWidth().height(0.5.dp)
+                            .offset(y = (h * WEEK_HOUR_DP).dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant))
+                    }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        daySessions.forEach { p ->
+                            val (lane, laneCount) = lanes[p.id] ?: (0 to 1)
+                            val startMin = minuteOfDay(p.scheduledAt)
+                            val yDp = (startMin / 60f) * WEEK_HOUR_DP
+                            val remaining = (1440 - startMin).coerceAtLeast(0)
+                            val hDp = (minOf(p.durationMinutes, remaining) / 60f * WEEK_HOUR_DP).coerceAtLeast(18f)
+                            SessionBlock(p, titleOf(p), timeFmt,
+                                modifier = Modifier.offset(x = maxWidth * lane / laneCount, y = yDp.dp)
+                                    .width(maxWidth / laneCount - 3.dp).height(hDp.dp),
+                                showTime = false) { onBlock(p.id) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, tick: Long,
+                        titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
+                        onBlock: (PlannedSessionEntity) -> Unit, onSlot: (Long) -> Unit) {
+    val density = LocalDensity.current
+    val hourPx = with(density) { HOUR_DP.dp.roundToPx() }
+    val nowMinute = minuteOfDay(tick)
+    val initialPx = with(density) { ((nowMinute / 60 - 1).coerceAtLeast(0) * HOUR_DP).dp.roundToPx() }
+    val scroll = remember(anchor) { ScrollState(initialPx) }
+    val lanes = lanesFor(daySessions)
+    val isToday = anchor == dayStartOf(System.currentTimeMillis())
+    val totalH = (24 * HOUR_DP).dp
+
+    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        Box(
+            Modifier.fillMaxWidth().height(totalH)
+                .pointerInput(anchor) {
+                    detectTapGestures { offset ->
+                        val minute = (offset.y / hourPx * 60).toInt().coerceIn(0, 1439)
+                        val snapped = (minute / 15) * 15
+                        onSlot(anchor + snapped * 60_000L)
+                    }
+                }
+        ) {
+            for (h in 0 until 24) {
+                Box(Modifier.fillMaxWidth().height(HOUR_DP.dp).offset(y = (h * HOUR_DP).dp)) {
+                    if (h % 3 == 0) {
+                        Text(timeFmt.format(Date(anchor + h * 3_600_000L)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+                    }
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).align(Alignment.BottomCenter)
+                        .background(MaterialTheme.colorScheme.outlineVariant))
+                }
+            }
+            if (isToday) {
+                val yDp = (nowMinute / 60f) * HOUR_DP
+                Box(Modifier.fillMaxWidth().height(2.dp).offset(y = yDp.dp)
+                    .background(Color(0xFFC62828)))
+                Box(Modifier.size(8.dp).offset(y = (yDp - 3f).dp)
+                    .background(Color(0xFFC62828), CircleShape))
+            }
+            BoxWithConstraints(Modifier.fillMaxSize().padding(start = 52.dp, end = 6.dp)) {
+                daySessions.forEach { p ->
+                    val (lane, laneCount) = lanes[p.id] ?: (0 to 1)
+                    val startMin = minuteOfDay(p.scheduledAt)
+                    val yDp = (startMin / 60f) * HOUR_DP
+                    val remaining = (1440 - startMin).coerceAtLeast(0)
+                    val hDp = (minOf(p.durationMinutes, remaining) / 60f * HOUR_DP).coerceAtLeast(30f)
+                    SessionBlock(p, titleOf(p), timeFmt,
+                        modifier = Modifier.offset(x = maxWidth * lane / laneCount, y = yDp.dp)
+                            .width(maxWidth / laneCount - 4.dp).height(hDp.dp),
+                        showTime = true) { onBlock(p) }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun RoutinesDialog(routines: List<RoutineEntity>,
+                           projects: List<com.privacyhub.app.data.db.ProjectEntity>,
+                           nodes: List<com.privacyhub.app.data.db.NodeEntity>,
+                           onDismiss: () -> Unit) {
+    val repo = repository()
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var proj by remember { mutableStateOf(projects.firstOrNull()?.id) }
+    var node by remember { mutableStateOf<Long?>(null) }
+    var days by remember { mutableStateOf(setOf(0, 2, 4)) }
+    var startHour by remember { mutableIntStateOf(9) }
+    var startMin by remember { mutableIntStateOf(0) }
+    var dur by remember { mutableStateOf("25") }
+    var target by remember { mutableStateOf("3") }
+    var reminder by remember { mutableStateOf("15") }
+    var colorSel by remember { mutableIntStateOf(0) }
+    val swatches = listOf(0, 0xFF1976D2.toInt(), 0xFF2E7D32.toInt(), 0xFFC62828.toInt(),
+        0xFFEF6C00.toInt(), 0xFF6A1B9A.toInt(), 0xFF00838F.toInt())
+    val dayNames = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Routines") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                routines.forEach { r ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val dotColor = if (r.colorArgb != 0) Color(r.colorArgb) else Color(0xFF1976D2)
+                                Box(Modifier.size(12.dp).background(dotColor, CircleShape))
+                                Spacer(Modifier.width(8.dp))
+                                Text(r.title, style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f))
+                                Switch(checked = r.active, onCheckedChange = { on ->
+                                    scope.launch { repo.saveRoutine(r.copy(active = on)) }
+                                })
+                            }
+                            val h = r.startMinute / 60; val m = r.startMinute % 60
+                            Text("${projects.firstOrNull { it.id == r.projectId }?.title ?: "?"} - " +
+                                "starts %02d:%02d - ${r.durationMinutes}m - target ${r.weeklyTarget}/wk".format(h, m),
+                                style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                TextButton(onClick = { scope.launch { repo.generatePlanned(r, System.currentTimeMillis()) } }) { Text("Generate") }
+                                TextButton(onClick = { scope.launch { repo.deleteRoutine(r.id) } }) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("New routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(value = title, onValueChange = { title = it },
+                    label = { Text("Routine name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = dur, onValueChange = { dur = it },
+                        label = { Text("Minutes") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = target, onValueChange = { target = it },
+                        label = { Text("Target/wk") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = reminder, onValueChange = { reminder = it },
+                        label = { Text("Remind min") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Text("Days", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    dayNames.forEachIndexed { idx, d ->
+                        FilterChip(selected = idx in days,
+                            onClick = { days = if (idx in days) days - idx else days + idx },
+                            label = { Text(d) })
+                    }
+                }
+                Text("Starts at", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21).forEach { h ->
+                        FilterChip(selected = startHour == h, onClick = { startHour = h },
+                            label = { Text("$h") })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0, 15, 30, 45).forEach { m ->
+                        FilterChip(selected = startMin == m, onClick = { startMin = m },
+                            label = { Text("%02d".format(m)) })
+                    }
+                }
+                Text("Project", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    projects.take(3).forEach { p ->
+                        FilterChip(selected = proj == p.id, onClick = { proj = p.id; node = null },
+                            label = { Text(p.title, maxLines = 1) })
+                    }
+                }
+                Text("Node", style = MaterialTheme.typography.labelMedium)
+                nodes.filter { proj == null || it.projectId == proj }.take(8).forEach { n ->
+                    FilterChip(selected = node == n.id, onClick = { node = n.id },
+                        label = { Text(n.title, maxLines = 1) })
+                }
+                Text("Colour", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    swatches.forEach { argb ->
+                        val c = if (argb == 0) MaterialTheme.colorScheme.outlineVariant else Color(argb)
+                        Box(Modifier.size(28.dp)
+                            .then(if (colorSel == argb) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                            .background(c, CircleShape)
+                            .clickable { colorSel = argb })
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(enabled = proj != null, onClick = {
+                    val pid = proj ?: return@Button
+                    scope.launch {
+                        val id = repo.saveRoutine(RoutineEntity(
+                            title = title.ifBlank { "Study" }, projectId = pid, nodeId = node,
+                            weekdays = days.sorted().joinToString(","),
+                            durationMinutes = dur.toIntOrNull() ?: 25,
+                            weeklyTarget = target.toIntOrNull() ?: 3,
+                            reminderMinutes = reminder.toIntOrNull() ?: 0,
+                            startMinute = startHour * 60 + startMin,
+                            colorArgb = colorSel))
+                        repo.routines.get(id)?.let { repo.generatePlanned(it, System.currentTimeMillis()) }
+                    }
+                    title = ""
+                }, modifier = Modifier.fillMaxWidth()) { Text("Create routine") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }

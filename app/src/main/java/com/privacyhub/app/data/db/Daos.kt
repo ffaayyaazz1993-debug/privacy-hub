@@ -182,6 +182,13 @@ interface PlannedSessionDao {
     @Query("SELECT * FROM planned_sessions WHERE id = :id") suspend fun get(id: Long): PlannedSessionEntity?
     @Query("UPDATE planned_sessions SET status = :status WHERE status = 'PLANNED' AND scheduledAt < :now") suspend fun markMissed(now: Long, status: String = "MISSED")
     @Query("DELETE FROM planned_sessions WHERE routineId = :routineId") suspend fun deleteByRoutine(routineId: Long)
+    @Query("DELETE FROM planned_sessions WHERE id = :id") suspend fun deleteById(id: Long)
+    /** Link a planned row to the focus session started from it. */
+    @Query("UPDATE planned_sessions SET focusSessionId = :focusId WHERE id = :id")
+    suspend fun linkToFocusSession(id: Long, focusId: Long)
+    /** A finished focus session completes the planned row it was started from. */
+    @Query("UPDATE planned_sessions SET status = 'COMPLETED' WHERE focusSessionId = :focusId AND status NOT IN ('COMPLETED', 'MISSED')")
+    suspend fun completeByFocusSession(focusId: Long)
 }
 
 @Dao

@@ -190,6 +190,8 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     suspend fun completeFocusSession(session: FocusSessionEntity) {
         val now = System.currentTimeMillis()
         sessions.update(session.copy(status = com.privacyhub.app.domain.model.SessionStatus.COMPLETED, endTimestamp = now))
+        // The planned row this session was started from (if any) is done too.
+        planned.completeByFocusSession(session.id)
         val node = nodes.get(session.nodeId) ?: return
         val completed = node.completedSessions + 1
         val seconds = node.totalFocusSeconds + session.actualDurationSeconds
@@ -239,7 +241,9 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         var added = 0
         val cal = Calendar.getInstance().apply {
             timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, 9); clear(Calendar.MINUTE); clear(Calendar.SECOND); clear(Calendar.MILLISECOND)
+            set(Calendar.HOUR_OF_DAY, routine.startMinute / 60)
+            set(Calendar.MINUTE, routine.startMinute % 60)
+            clear(Calendar.SECOND); clear(Calendar.MILLISECOND)
         }
         for (offset in 0 until weeks * 7) {
             val at = (cal.timeInMillis) + offset * 86_400_000L

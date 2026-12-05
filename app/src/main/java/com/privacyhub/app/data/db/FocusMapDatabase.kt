@@ -309,6 +309,40 @@ val MIGRATION_22_23 = object : Migration(22, 23) {
     }
 }
 
+/**
+ * v23 → v24: calendar rebuild. Routines gain a start time of day and an accent
+ * colour; planned_sessions is rebuilt so one-off sessions can exist without a
+ * routine (routineId nullable) and carry their own title. Data is copied over.
+ */
+val MIGRATION_23_24 = object : Migration(23, 24) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE routines ADD COLUMN startMinute INTEGER NOT NULL DEFAULT 540")
+        db.execSQL("ALTER TABLE routines ADD COLUMN colorArgb INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `planned_sessions_new` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `routineId` INTEGER,
+            `projectId` INTEGER NOT NULL,
+            `nodeId` INTEGER NOT NULL,
+            `scheduledAt` INTEGER NOT NULL,
+            `durationMinutes` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `focusSessionId` INTEGER,
+            `title` TEXT NOT NULL,
+            FOREIGN KEY(`routineId`) REFERENCES `routines`(`id`) ON DELETE CASCADE,
+            FOREIGN KEY(`nodeId`) REFERENCES `nodes`(`id`) ON DELETE CASCADE
+        )""")
+        db.execSQL("""INSERT INTO `planned_sessions_new`
+            (`id`, `routineId`, `projectId`, `nodeId`, `scheduledAt`, `durationMinutes`, `status`, `focusSessionId`, `title`)
+            SELECT `id`, `routineId`, `projectId`, `nodeId`, `scheduledAt`, `durationMinutes`, `status`, `focusSessionId`, ''
+            FROM `planned_sessions`""")
+        db.execSQL("DROP TABLE `planned_sessions`")
+        db.execSQL("ALTER TABLE `planned_sessions_new` RENAME TO `planned_sessions`")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_sessions_routineId` ON `planned_sessions` (`routineId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_sessions_scheduledAt` ON `planned_sessions` (`scheduledAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_sessions_status` ON `planned_sessions` (`status`)")
+    }
+}
+
 @Database(
     entities = [ProjectEntity::class, NodeEntity::class, FocusSessionEntity::class, UserSettingsEntity::class,
     FlashcardEntity::class, ReviewLogEntity::class, SchedulerSettingsEntity::class,
@@ -319,7 +353,7 @@ val MIGRATION_22_23 = object : Migration(22, 23) {
     TollPassEntity::class, TollEventEntity::class,
     CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class,
     DetoxLockRunEntity::class],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -348,7 +382,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24).build().also { instance = it }
         }
     }
 }
