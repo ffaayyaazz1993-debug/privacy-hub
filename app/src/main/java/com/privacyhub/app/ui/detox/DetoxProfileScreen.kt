@@ -60,6 +60,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/** Duration the picker falls back to: a 5-minute first session. */
+private const val DEFAULT_DURATION_MINUTES = 5
+
 /**
  * Inside a detox profile — the screen a created name opens into. The console
  * card mirrors the reference "Your detox": duration chip, calendar-backed
@@ -79,10 +82,13 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
     val activation = activations.firstOrNull { it.profileId == profileId }
 
     var pickerOpen by remember { mutableStateOf(false) }
-    var datePickerOpen by remember { mutableStateOf(false) }
-    var selectedDuration by remember { mutableStateOf(30) }
-    val dateState = rememberDatePickerState(
-        initialSelectedDateMillis = System.currentTimeMillis())
+        var datePickerOpen by remember { mutableStateOf(false) }
+        var selectedDuration by remember { mutableStateOf(DEFAULT_DURATION_MINUTES) }
+        // End timestamp chosen from the calendar chip. Kept separate from the
+        // duration dropdown so touching the calendar never rewrites the picker.
+        var calendarEndAt by remember { mutableStateOf<Long?>(null) }
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = System.currentTimeMillis())
 
     if (profile == null) {
         Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -100,14 +106,41 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
         75 to "1 hour 15 min", 90 to "1 hour 30 min"
     )
     fun labelForMillis(millis: Long): String =
-        SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
+                SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
 
-    val isActive = activation != null
-    val startEnabled = isActive || apps.isNotEmpty()
-    val endsAtMillis = if (isActive) activation.endsAt
-        else System.currentTimeMillis() + selectedDuration * 60_000L
-    val endsAtLabel = if (activation != null && activation.endsAt <= 0L) "No end time"
-        else labelForMillis(endsAtMillis)
+            val isActive = activation != null
+            val startEnabled = isActive || apps.isNotEmpty()
+            val endsAtMillis = when {
+                isActive -> activation.endsAt
+                calendarEndAt != null -> calendarEndAt!!
+                else -> System.currentTimeMillis() + selectedDuration * 60_000L
+            }
+            val endsAtLabel = if (activation != null && activation.endsAt <= 0L) "No end time"
+                else labelForMillis(endsAtMillis)
+
+            /** Minutes the next Start will run: the calendar end wins if one was picked. */
+            val effectiveMinutes = if (calendarEndAt != null)
+                ((calendarEndAt!! - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(1)
+            else selectedDuration
+
+            // One shared handler for the power icon and the Start/End button, so both
+            // always agree and both tear the guard down on end.
+            fun endDetox() {
+                val active = activation ?: return
+                scope.launch {
+                    repo.endManualDetox(active.id)
+                    // Deterministic teardown: stop the guard process now, not on its
+                    // next poll tick.
+                    DetoxPollService.stop(context)
+                }
+            }
+
+            fun startDetox() {
+                scope.launch {
+                    repo.startManualDetox(profileId, effectiveMinutes)
+                    DetoxPollService.start(context)
+                }
+            }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -195,14 +228,8 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                                 if (isActive) Color(0xFF2E7D32)
                                 else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                             .clickable(enabled = startEnabled) {
-                                                                if (isActive) activation?.let { a ->
-                                                                    scope.launch { repo.endManualDetox(a.id) }
-                                                                } else scope.launch {
-                                                                    repo.startManualDetox(profileId, selectedDuration)
-                                                                    // Poller self-stops when no activation is live.
-                                                                    DetoxPollService.start(context)
-                                                                }
-                                                            },
+                                                            if (isActive) endDetox() else startDetox()
+                                                        },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.PowerSettingsNew,
@@ -251,15 +278,7 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                     }
                     val pad = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     Button(
-                        onClick = {
-                            if (isActive) activation?.let { a ->
-                                scope.launch { repo.endManualDetox(a.id) }
-                            } else scope.launch {
-                                                            repo.startManualDetox(profileId, selectedDuration)
-                                                            // Poller self-stops when no activation is live.
-                                                            DetoxPollService.start(context)
-                                                        }
-                        },
+                        onClick = { if (isActive) endDetox() else startDetox() },
                         enabled = startEnabled,
                         contentPadding = pad,
                         colors = ButtonDefaults.buttonColors(
@@ -309,10 +328,12 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                             set(y, m, d, 23, 59, 0)
                             set(Calendar.MILLISECOND, 0)
                         }
-                        val minutes = ((end.timeInMillis - System.currentTimeMillis()) / 60_000L)
-                            .toInt().coerceAtLeast(1)
-                        selectedDuration = minutes
-                    }
+                        // Store the chosen end only; never rewrite the duration dropdown with the
+                                                // derived minute count, which is what surfaced values
+                                                // like "674 min".
+                                                calendarEndAt = end.timeInMillis
+                                                selectedDuration = DEFAULT_DURATION_MINUTES
+                                            }
                 }) { Text("OK", style = MaterialTheme.typography.labelMedium) }
             },
             dismissButton = {
