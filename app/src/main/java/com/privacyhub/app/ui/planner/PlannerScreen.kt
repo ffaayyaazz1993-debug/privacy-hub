@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -646,6 +648,7 @@ private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, t
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutinesDialog(routines: List<RoutineEntity>,
                            projects: List<com.privacyhub.app.data.db.ProjectEntity>,
@@ -712,7 +715,10 @@ private fun RoutinesDialog(routines: List<RoutineEntity>,
                         label = { Text("Remind min") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
                 Text("Days", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                // FlowRow, not Row: seven day chips overflow a phone width in
+                // a plain Row, hiding Fr/Sa/Su off-screen (persona-walk find).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     dayNames.forEachIndexed { idx, d ->
                         FilterChip(selected = idx in days,
                             onClick = { days = if (idx in days) days - idx else days + idx },
@@ -720,13 +726,15 @@ private fun RoutinesDialog(routines: List<RoutineEntity>,
                     }
                 }
                 Text("Starts at", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21).forEach { h ->
                         FilterChip(selected = startHour == h, onClick = { startHour = h },
                             label = { Text("$h") })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(0, 15, 30, 45).forEach { m ->
                         FilterChip(selected = startMin == m, onClick = { startMin = m },
                             label = { Text("%02d".format(m)) })
