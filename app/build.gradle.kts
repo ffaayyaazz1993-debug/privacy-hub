@@ -32,6 +32,22 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
+    // Two installable identities from one codebase, for two testing modes:
+    //  - personal: FocusMap, the personal daily-use app (existing installs
+    //            upgrade in place; untouched applicationId).
+    //  - fftest: FocusMap FF, a fully separate copy (own applicationId, own
+    //            data) for fast-forward/aggressive testing without touching
+    //            the personal app's data. Features are identical.
+    flavorDimensions += "env"
+    productFlavors {
+        create("personal") {
+        }
+        create("fftest") {
+            applicationIdSuffix = ".fftest"
+            resValue("string", "app_name", "FocusMap FF")
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
