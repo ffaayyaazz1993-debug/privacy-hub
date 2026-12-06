@@ -30,6 +30,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -205,12 +208,23 @@ fun PlannerScreen() {
                 TextButton(onClick = { anchor = dayStartOf(System.currentTimeMillis()) }) { Text("Today") }
                 TextButton(onClick = { showRoutines = true }) { Text("Routines") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PlannerView.values().forEach { v ->
-                    FilterChip(selected = view == v, onClick = { view = v },
-                        label = { Text(v.name.lowercase().replaceFirstChar { it.titlecase() }) })
+    // Equal-width segments: the old FilterChip row squeezed the last chip
+    // ("Agenda") into two lines because the earlier chips took their full
+    // intrinsic width first, leaving it misaligned with the rest.
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        PlannerView.values().forEachIndexed { index, v ->
+            SegmentedButton(
+                selected = view == v,
+                onClick = { view = v },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = PlannerView.values().size),
+                label = {
+                    Text(v.name.lowercase().replaceFirstChar { it.titlecase() },
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            }
+            )
+        }
+    }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { anchor = shiftAnchor(anchor, view, -1) }) {
