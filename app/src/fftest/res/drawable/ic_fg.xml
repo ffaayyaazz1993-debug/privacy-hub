@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FF variant foreground: fast-forward double chevron. Same 108dp canvas
+     and safe zone as the personal timer-ring icon, different glyph. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M32,36 L56,54 L32,72 Z"
+        android:fillColor="#FFFFFF" />
+    <path android:pathData="M54,36 L78,54 L54,72 Z"
+        android:fillColor="#FFD54F" />
+</vector>
