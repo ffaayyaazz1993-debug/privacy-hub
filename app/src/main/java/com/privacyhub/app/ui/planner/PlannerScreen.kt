@@ -30,9 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -208,21 +205,35 @@ fun PlannerScreen() {
                 TextButton(onClick = { anchor = dayStartOf(System.currentTimeMillis()) }) { Text("Today") }
                 TextButton(onClick = { showRoutines = true }) { Text("Routines") }
             }
-    // Equal-width segments: the old FilterChip row squeezed the last chip
-    // ("Agenda") into two lines because the earlier chips took their full
-    // intrinsic width first, leaving it misaligned with the rest.
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        PlannerView.values().forEachIndexed { index, v ->
-            SegmentedButton(
-                selected = view == v,
-                onClick = { view = v },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = PlannerView.values().size),
-                label = {
-                    Text(v.name.lowercase().replaceFirstChar { it.titlecase() },
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            )
+    // Equal segments, label centred in its own segment. Hand-rolled because
+    // the stock SegmentedButton reserves a leading check icon when selected:
+    // "Agenda" plus icon is as wide as its segment, which shoved the text
+    // flush against the right corner instead of centring it.
+    Row(
+        Modifier.fillMaxWidth().height(36.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PlannerView.values().forEach { v ->
+            val selected = view == v
+            Box(
+                Modifier.weight(1f).fillMaxSize()
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        RoundedCornerShape(16.dp))
+                    .clickable { view = v },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    v.name.lowercase().replaceFirstChar { it.titlecase() },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
             Spacer(Modifier.height(8.dp))
