@@ -1,5 +1,8 @@
 package com.privacyhub.app.ui.detox
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,12 +47,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
+
+/** True when the accessibility guard (DetoxGuardService) is enabled in
+ *  system Accessibility settings. Only then can blocked apps be stopped
+ *  automatically without a notification tap. */
+private fun isGuardEnabled(context: Context): Boolean {
+    val enabled = Settings.Secure.getString(
+        context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    return enabled.split(':').any { it.contains("DetoxGuardService") }
+}
 
 /**
  * Detox dashboard. Green "Begin Your Detox" header, a plain list of created
@@ -60,7 +78,20 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
     val repo = repository()
     val scope = rememberCoroutineScope()
     val profiles by repo.observeProfiles().collectAsStateWithLifecycle(emptyList())
-    var showCreate by remember { mutableStateOf(false) }
+        var showCreate by remember { mutableStateOf(false) }
+
+        // Accessibility guard state, refreshed whenever the screen resumes
+        // (the user returns here right after toggling it in system settings).
+        val context = LocalContext.current
+        var guardEnabled by remember { mutableStateOf(isGuardEnabled(context)) }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) guardEnabled = isGuardEnabled(context)
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
 
     // Row menu targets — dialogs resolve the profile from the live list by id.
     var renamingId by remember { mutableStateOf<Long?>(null) }
@@ -75,7 +106,41 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             NatureHeader()
-            Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(12.dp))
+
+                        // Auto-block guard: without the accessibility service enabled,
+                        // Android stops the poller from opening the Toll Gate over other
+                        // apps and blocked apps simply open. This card is the way in.
+                        Card(
+                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Auto-block guard",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        if (guardEnabled) "On - blocked apps are stopped automatically."
+                                        else "Off - blocked apps can open freely. Turn the guard on so they are stopped automatically.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (guardEnabled) {
+                                    Text("On", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                                } else {
+                                    TextButton(onClick = {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    }) { Text("Turn on") }
+                                }
+                            }
+                        }
 
             // Profile names — tap opens, three-dot menu edits/deletes.
             profiles.forEach { p ->

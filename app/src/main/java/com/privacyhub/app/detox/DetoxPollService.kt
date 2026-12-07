@@ -59,10 +59,11 @@ class DetoxPollService : Service() {
                 val live = DetoxCoordinator.liveSources(activations, now)
                 enforcer.setLiveCount(live.size)
                 if (live.isEmpty()) {
-                    Log.d("DetoxPoll", "no live activation -> stopping")
-                    stopSelf()
-                    return@onEach
-                }
+                                    Log.d("DetoxPoll", "no live activation -> stopping")
+                                    cancelGateNotification()
+                                    stopSelf()
+                                    return@onEach
+                                }
                 val packages = mutableSetOf<String>()
                 live.forEach { a -> packages += repo.blockedPackages(listOf(a.profileId)) }
                 enforcer.setBlocked(packages)
@@ -97,23 +98,36 @@ class DetoxPollService : Service() {
                             // and never re-launch a gate for our own activity.
                             val ownApp = pkg == packageName
                             if (ownApp || pkg.contains("launcher") || pkg.contains("systemui")) {
-                                enforcer.onNonBlockedForeground(pkg)
-                            } else if (blocked) {
-                                val until = enforcer.tollPassUntil(pkg)
-                                if (enforcer.shouldTollGate(pkg, until)) {
-                                    Log.d("DetoxPoll", "blocked foreground=$pkg -> Toll Gate")
-                                    withContext(Dispatchers.Main) {
-                                        // Activity first: a Home intent would
-                                        // otherwise race and cover the gate.
-                                        enforcer.launchTollGate(pkg)
-                                    }
-                                }
-                            } else if (!blocked) {
-                                // A non-blocked app came forward; any gate is stale.
-                                com.privacyhub.app.ui.detox
-                                    .TollGateActivity.dismissIfShowing()
-                                enforcer.onNonBlockedForeground(pkg)
-                            }
+                                                            // The gate (or home) is foreground: any pending
+                                                            // gate alert has done its job.
+                                                            cancelGateNotification()
+                                                            enforcer.onNonBlockedForeground(pkg)
+                                                        } else if (blocked) {
+                                                            val until = enforcer.tollPassUntil(pkg)
+                                                            if (enforcer.shouldTollGate(pkg, until)) {
+                                                                Log.d("DetoxPoll", "blocked foreground=$pkg -> Toll Gate")
+                                                                withContext(Dispatchers.Main) {
+                                                                    // Activity first: a Home intent would
+                                                                    // otherwise race and cover the gate.
+                                                                    enforcer.launchTollGate(pkg)
+                                                                }
+                                                                // Android blocks most background activity
+                                                                // launches (allowBackgroundActivityStart=false
+                                                                // in logcat when the app has been away a
+                                                                // while), so the direct launch above often
+                                                                // never lands. A full-screen-intent
+                                                                // notification is the sanctioned way back
+                                                                // to the foreground - it surfaces the same
+                                                                // Toll Gate even from background.
+                                                                showGateNotification(pkg)
+                                                            }
+                                                        } else if (!blocked) {
+                                                            // A non-blocked app came forward; any gate is stale.
+                                                            cancelGateNotification()
+                                                            com.privacyhub.app.ui.detox
+                                                                .TollGateActivity.dismissIfShowing()
+                                                            enforcer.onNonBlockedForeground(pkg)
+                                                        }
                         }
                     }
                 } catch (e: Exception) {
@@ -144,6 +158,49 @@ class DetoxPollService : Service() {
             }
             return latest
         }
+
+    /** Full-screen-intent alert that opens the Toll Gate for [pkg]. Posted
+     *  alongside the direct launch attempt in the poll loop: when Android
+     *  blocks that background launch, this notification is what actually
+     *  brings the gate to the foreground (heads-up when unlocked, full
+     *  screen over the lock screen otherwise). */
+    private fun showGateNotification(pkg: String) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(GATE_CHANNEL, "Detox gate", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val intent = Intent(this, com.privacyhub.app.ui.detox.TollGateActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra("packageName", pkg)
+            putExtra("label", appLabel(pkg))
+        }
+        val pi = PendingIntent.getActivity(
+            this, pkg.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(this, GATE_CHANNEL)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("${appLabel(pkg)} is blocked")
+            .setContentText("Pass the toll to open it, or go back to your focus.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setFullScreenIntent(pi, true)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(GATE_NOTIF_ID, n)
+    }
+
+    private fun cancelGateNotification() {
+        getSystemService(NotificationManager::class.java)?.cancel(GATE_NOTIF_ID)
+    }
+
+    private fun appLabel(pkg: String): String = try {
+        val pm = packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
 
     fun hasUsageAccess(): Boolean {
         val ops = getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
@@ -192,7 +249,9 @@ class DetoxPollService : Service() {
 
     companion object {
             private const val CHANNEL = "detox_guard"
-            private const val NOTIF_ID = 4301
+                        private const val NOTIF_ID = 4301
+                        private const val GATE_CHANNEL = "detox_gate"
+                        private const val GATE_NOTIF_ID = 4302
             /** Sentinel meaning "no live profile asked for DND". */
             private const val NO_DND = -1L
             // Cadence: the foreground query is a binder IPC to system_server.
