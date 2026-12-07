@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.detox.DetoxPollService
+import com.privacyhub.app.domain.detox.DetoxSource
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -194,20 +195,29 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
 
                 // Duration chip — picks session length.
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ChipDropdown(
-                            value = durations.firstOrNull { it.first == selectedDuration }?.second
-                            ?: "$selectedDuration min",
-                        options = durations.map { it.second },
-                        onSelect = { idx ->
-                            val minutes = durations[idx].first
-                            selectedDuration = minutes
-                            // Write through to the profile so the choice survives this
-                            // screen and the Focus profile link can read it.
-                            scope.launch { repo.saveProfile(profile.copy(durationMinutes = minutes)) }
-                        },
-                        modifier = Modifier.weight(1.2f)
-                    )
+                                // A lock raised by a focus timer runs on that timer's clock
+                                // (activateForPomodoro endsAt = session plan), so the stored
+                                // profile duration governs standalone runs only. While a
+                                // timer-linked lock is live the chip says so and stops
+                                // offering edits that would not affect the running block.
+                                val timerLinked = activation != null &&
+                                    activation.sourceType == DetoxSource.POMODORO.key
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ChipDropdown(
+                                            value = if (timerLinked) "With timer"
+                                            else durations.firstOrNull { it.first == selectedDuration }?.second
+                                            ?: "$selectedDuration min",
+                                        options = durations.map { it.second },
+                                        onSelect = { idx ->
+                                            val minutes = durations[idx].first
+                                            selectedDuration = minutes
+                                            // Write through to the profile so the choice survives this
+                                            // screen and the Focus profile link can read it.
+                                            scope.launch { repo.saveProfile(profile.copy(durationMinutes = minutes)) }
+                                        },
+                                        modifier = Modifier.weight(1.2f),
+                                        enabled = !timerLinked
+                                    )
                     // Ends-at chip — opens the calendar dialog (reference behaviour).
                     Box(modifier = Modifier.weight(1f)) {
                         val endsPrefix = if (isActive) "Ends at " else "Phoneless till "
@@ -230,8 +240,17 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                                 modifier = Modifier.size(16.dp))
                         }
                     }
-                }
-                Spacer(Modifier.height(14.dp))
+                                    }
+                                    if (timerLinked) {
+                                        Text(
+                                            "Running with your focus timer — it ends when that session ends. " +
+                                                "This profile's own duration applies when you start it standalone.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(14.dp))
 
                 // Power row with slider bar.
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -376,14 +395,15 @@ private fun ChipDropdown(
     options: List<String>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Rounded.ExpandMore
+    icon: ImageVector = Icons.Rounded.ExpandMore,
+    enabled: Boolean = true
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
             modifier = Modifier.fillMaxWidth().height(40.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                .clickable { open = true }
+                .clickable(enabled = enabled) { open = true }
                 .padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically

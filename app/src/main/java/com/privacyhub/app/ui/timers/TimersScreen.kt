@@ -62,11 +62,8 @@ fun TimersScreen(presetNodeId: Long = 0L, onBack: () -> Unit = {}, onOpenNode: (
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val rows by MultiTimerMonitor.rows.collectAsStateWithLifecycle()
-    val projects by repo.projects.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
-    val nodes by repo.nodes.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val profiles by repo.observeCustomTimers().collectAsStateWithLifecycle(initialValue = emptyList())
-    var showAdd by remember { mutableStateOf(false) }
-    var linkingRowId by remember { mutableStateOf<Long?>(null) }
+        var linkingRowId by remember { mutableStateOf<Long?>(null) }
 
     fun op(block: suspend () -> Unit) = scope.launch {
         block()
@@ -78,7 +75,6 @@ fun TimersScreen(presetNodeId: Long = 0L, onBack: () -> Unit = {}, onOpenNode: (
             TopAppBar(
                 title = { Text("Active timers", fontWeight = FontWeight.Bold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") } },
-                actions = { TextButton(onClick = { showAdd = true }) { Text("Add timer") } },
             )
         }
     ) { padding ->
@@ -145,25 +141,6 @@ fun TimersScreen(presetNodeId: Long = 0L, onBack: () -> Unit = {}, onOpenNode: (
         }
     }
 
-    if (showAdd) {
-        AddTimerDialog(
-            projects = projects, nodes = nodes, profiles = profiles, presetNodeId = presetNodeId,
-            onDismiss = { showAdd = false },
-            onStart = { name, project, node, type, minutes, cfg, profileId ->
-                showAdd = false
-                op {
-                    val planned = when (type) {
-                        TimerType.STOPWATCH -> 0
-                        TimerType.INTERVAL -> cfg.workSeconds * cfg.rounds + cfg.restSeconds * (cfg.rounds - 1)
-                        else -> minutes * 60
-                    }
-                    MultiTimerMonitor.manager.startTimer(name, project.id, node.id, SessionType.FOCUS,
-                        planned, type, if (type == TimerType.INTERVAL || type == TimerType.CUSTOM) Gson().toJson(cfg) else "",
-                        profileId = profileId)
-                }
-            })
-    }
-
     linkingRowId?.let { rowId ->
         val currentProfileId = rows.firstOrNull { it.id == rowId }?.profileId ?: 0L
         LinkProfileDialog(
@@ -212,108 +189,3 @@ private fun LinkProfileDialog(profiles: List<CustomTimerEntity>, currentProfileI
     )
 }
 
-@Composable
-private fun AddTimerDialog(projects: List<ProjectEntity>, nodes: List<NodeEntity>,
-                           profiles: List<CustomTimerEntity>, presetNodeId: Long,
-                           onDismiss: () -> Unit,
-                           onStart: (name: String, project: ProjectEntity, node: NodeEntity,
-                                     type: TimerType, minutes: Int, config: TimerConfig, profileId: Long) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var projectId by remember { mutableStateOf(projects.firstOrNull()?.id ?: 0L) }
-    var nodeId by remember { mutableStateOf(presetNodeSafe(presetNodeId, nodes)) }
-    var profileId by remember { mutableStateOf(0L) }
-    var type by remember { mutableStateOf(TimerType.POMODORO) }
-    var minutes by remember { mutableIntStateOf(25) }
-    var work by remember { mutableIntStateOf(40) }
-    var rest by remember { mutableIntStateOf(10) }
-    var rounds by remember { mutableIntStateOf(3) }
-    val projectNodes = nodes.filter { it.projectId == projectId }
-
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("New timer") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (profiles.isNotEmpty()) {
-                    Text("Focus profile (optional)", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = profileId == 0L, onClick = { profileId = 0L }, label = { Text("None") })
-                        profiles.forEach { p ->
-                            FilterChip(selected = profileId == p.id, onClick = {
-                                profileId = p.id
-                                name = p.name
-                                type = p.timerType
-                                runCatching { Gson().fromJson(p.configJson, TimerConfig::class.java) }.getOrNull()?.let { cfg ->
-                                    minutes = (cfg.workSeconds / 60).coerceAtLeast(1)
-                                    work = (cfg.workSeconds / 60).coerceAtLeast(1)
-                                    rest = (cfg.restSeconds / 60).coerceAtLeast(0)
-                                    rounds = cfg.rounds.coerceAtLeast(1)
-                                }
-                            }, label = { Text(p.name, maxLines = 1) })
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Timer name") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Text("Project", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth().then(Modifier), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    projects.take(4).forEach { p ->
-                        FilterChip(selected = projectId == p.id, onClick = {
-                            projectId = p.id
-                            nodeId = nodes.firstOrNull { it.projectId == p.id }?.id ?: 0L
-                        }, label = { Text(p.title, maxLines = 1) })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Node", style = MaterialTheme.typography.labelLarge)
-                Column {
-                    projectNodes.take(8).forEach { n ->
-                        FilterChip(selected = nodeId == n.id, onClick = { nodeId = n.id }, label = { Text(n.title) })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Mode", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(TimerType.STOPWATCH, TimerType.COUNTDOWN, TimerType.POMODORO).forEach { t ->
-                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.name) })
-                    }
-                }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(TimerType.INTERVAL, TimerType.CUSTOM).forEach { t ->
-                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.name) })
-                    }
-                }
-                if (type != TimerType.STOPWATCH) {
-                    OutlinedTextField(value = minutes.toString(),
-                        onValueChange = { minutes = it.toIntOrNull()?.coerceIn(1, 600) ?: 1 },
-                        label = { Text(if (type == TimerType.INTERVAL) "Minutes per work block" else "Minutes") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                if (type == TimerType.INTERVAL) {
-                    OutlinedTextField(value = rest.toString(),
-                        onValueChange = { rest = it.toIntOrNull()?.coerceIn(0, 120) ?: 0 },
-                        label = { Text("Rest minutes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = rounds.toString(),
-                        onValueChange = { rounds = it.toIntOrNull()?.coerceIn(1, 12) ?: 1 },
-                        label = { Text("Rounds") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                val p = projects.firstOrNull { it.id == projectId } ?: return@Button
-                val n = nodes.firstOrNull { it.id == nodeId } ?: return@Button
-                onStart(name.ifBlank { type.name }, p, n, type, minutes,
-                    TimerConfig(workSeconds = work * 60, restSeconds = rest * 60, rounds = rounds), profileId)
-            }, enabled = projectId != 0L && nodeId != 0L) { Text("Start") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-}
-
-private fun presetNodeSafe(presetNodeId: Long, nodes: List<NodeEntity>): Long =
-    if (presetNodeId != 0L && nodes.any { it.id == presetNodeId }) presetNodeId
-    else nodes.firstOrNull()?.id ?: 0L

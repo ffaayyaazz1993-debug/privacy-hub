@@ -218,8 +218,18 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         // is the only place FocusSessionManager can read the detox link back from,
         // so a countdown or stopwatch session that dropped it would fall back to
         // auto-resolution and block the wrong profile's apps.
+        //
+        // A focus profile started with a detox link inherits that profile's
+        // timer: the block was chosen on the profile screen with the on/off
+        // toggle, and the two clocks must agree instead of racing (a 25-minute
+        // session under a 5-minute profile left the block's meaning unclear).
+        // The node sheet is the mirror image - its timer is the authority and
+        // the detox mimics it - and it never comes through here.
+        val linkedMinutes = if (config.detoxEnabled && (config.detoxProfileId ?: 0L) != 0L)
+            repo.profileById(config.detoxProfileId!!)?.durationMinutes else null
+        val effectivePlanned = linkedMinutes?.takeIf { it > 0 }?.times(60) ?: plannedSeconds
         manager.startTimer(sessionName.ifBlank { type.name }, projectId, nodeId, sessionType,
-            plannedSeconds, type, gson.toJson(config), profileId = profileId)
+            effectivePlanned, type, gson.toJson(config), profileId = profileId)
         FocusSessionService.start(app)
     }
 
