@@ -40,6 +40,11 @@ import kotlinx.coroutines.launch
 class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     private val app get() = FocusMapApplication.instance
     private val manager = FocusSessionManager(repo)
+
+    /** Live detox toggle for the running session (profile screen row). */
+    fun setSessionDetox(sessionId: Long, enabled: Boolean, profileId: Long?) {
+        viewModelScope.launch { runCatching { manager.setSessionDetox(sessionId, enabled, profileId) } }
+    }
     private val gson = Gson()
 
     val settings: StateFlow<UserSettingsEntity> = repo.observeSettings()

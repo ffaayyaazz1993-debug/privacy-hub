@@ -55,12 +55,6 @@ fun TimerDetoxLink(
     onEnabledChange: (Boolean) -> Unit,
     onSelectProfile: (Long?) -> Unit,
     modifier: Modifier = Modifier,
-    // While a focus session is live the dial owns the detox: this row degrades
-    // to a read-only status line. The user configures the link before starting.
-    locked: Boolean = false,
-    // Minutes the linked profile defends for, shown so the user knows how long
-    // the block runs before the timer even starts.
-    durationMinutes: Int? = null,
 ) {
     val selected = profiles.firstOrNull { it.id == selectedId }
     // While a timer is running the live profile is authoritative, so the row
@@ -73,15 +67,15 @@ fun TimerDetoxLink(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Toggle pill: the same green the active detox uses elsewhere.
-            // Locked it is a status light, not a control — the dial owns it.
+            // Toggle pill: the same green the active detox uses elsewhere. Always a
+                        // control - toggling applies live, running or idle.
             val on = Color(0xFF2E7D32)
             val off = MaterialTheme.colorScheme.surfaceVariant
             Box(
                 modifier = Modifier
                     .size(width = 52.dp, height = 30.dp)
                     .background(if (enabled) on else off, CircleShape)
-                    .clickable(enabled = !locked) { onEnabledChange(!enabled) }
+                    .clickable { onEnabledChange(!enabled) }
                     .padding(3.dp),
                 contentAlignment = if (enabled) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
@@ -104,15 +98,9 @@ fun TimerDetoxLink(
                 modifier = Modifier.weight(1f),
             )
 
-            // Locked: read the duration instead of offering to re-pick a profile.
-            if (locked && durationMinutes != null) {
-                Text(
-                    text = durationLabel(durationMinutes),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (enabled && profiles.isNotEmpty()) {
+            // Live or idle, the profile picker stays available while enabled:
+            // toggling mid-session applies immediately (see the call site).
+                        if (enabled && profiles.isNotEmpty()) {
                 var open by remember { mutableStateOf(false) }
                 Box {
                     Row(
@@ -155,10 +143,8 @@ fun TimerDetoxLink(
                 text = when {
                     profiles.isEmpty() ->
                         "Create a profile in the Detox section to pick one."
-                    locked ->
-                        "Running with this timer — pause suspends the block."
                     liveProfileName != null ->
-                        "Blocking with \"$liveProfileName\" while this timer runs."
+                                            "Blocking with \"$liveProfileName\" while this timer runs."
                     selected != null ->
                         "Pausing this timer suspends the block; resuming restores it."
                     else -> "Pick a profile to link."

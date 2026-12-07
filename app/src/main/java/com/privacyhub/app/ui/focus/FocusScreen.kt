@@ -784,18 +784,22 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 // The Focus tab owns the link; the Short break tab has nothing to link.
                 if (dialTarget == "Focus") {
                     TimerDetoxLink(
-                        enabled = detoxEnabled,
-                        profiles = detoxProfiles,
-                        selectedId = detoxProfileId,
-                        liveProfileName = liveDetoxName,
-                        // While a session runs the dial owns the detox, so the row is
-                        // read-only: it reports what is protecting the session instead
-                        // of offering to change the link mid-run.
-                        locked = linked != null,
-                        durationMinutes = detoxMinutes,
-                        onEnabledChange = { detoxEnabled = it },
-                        onSelectProfile = { detoxProfileId = it },
-                    )
+                                            enabled = detoxEnabled,
+                                            profiles = detoxProfiles,
+                                            selectedId = detoxProfileId,
+                                            liveProfileName = liveDetoxName,
+                                            // The detox link is live: toggling or re-picking while the
+                                            // timer runs applies immediately, independent of
+                                            // Start/Restart/Pause/Resume.
+                                            onEnabledChange = { v ->
+                                                detoxEnabled = v
+                                                linked?.let { vm.setSessionDetox(it.id, v, detoxProfileId) }
+                                            },
+                                            onSelectProfile = { id ->
+                                                detoxProfileId = id
+                                                linked?.let { vm.setSessionDetox(it.id, detoxEnabled, id) }
+                                            },
+                                        )
                 }
                 // One row of superimposed action pairs. Start/Restart/Skip share a slot (Start
         // while idle, Restart on a running focus timer, Skip to leave a break and

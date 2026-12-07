@@ -77,6 +77,31 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         return id
     }
 
+    /** Live detox toggle for a running/paused session: enable, switch or disable
+     *  the block without touching the timer's own Start/Pause/Resume state.
+     *  The choice is written into the session config so it survives the
+     *  process, and (de)activation is applied immediately. */
+    suspend fun setSessionDetox(sessionId: Long, enabled: Boolean, profileId: Long?) {
+        val s = repo.sessions.get(sessionId) ?: return
+        val cfg = runCatching {
+            if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
+        }.getOrDefault(TimerConfig())
+        repo.sessions.update(s.copy(
+            configJson = gson.toJson(cfg.copy(detoxEnabled = enabled, detoxProfileId = profileId)),
+            updatedAt = System.currentTimeMillis()))
+        if (!enabled) {
+            repo.deactivateSessionDetox(sessionId)
+            return
+        }
+        val now = System.currentTimeMillis()
+        // Ascent has no planned end: the block lives until the session stops
+        // (0L = no-end sentinel, released with the session). Countdown modes
+        // block for the time actually remaining.
+        val durationMillis = if (s.timerType == TimerType.STOPWATCH) 0L
+            else TimerMath.remainingSeconds(s, now).coerceAtLeast(0L) * 1000L
+        runCatching { repo.activateSessionDetox(sessionId, s.projectId, s.nodeId, durationMillis, profileId) }
+    }
+
     /** Link or unlink a timer instance with a saved focus profile. */
     suspend fun linkProfile(sessionId: Long, profile: com.privacyhub.app.data.db.CustomTimerEntity?) {
         val s = timer(sessionId) ?: return
