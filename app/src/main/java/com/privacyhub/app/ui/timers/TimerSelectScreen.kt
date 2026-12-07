@@ -83,11 +83,11 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
 
     var node by remember { mutableStateOf<NodeEntity?>(null) }
     var projectName by remember { mutableStateOf("") }
-    val nodeSessions by repo.sessions.observeByNode(nodeId).collectAsStateWithLifecycle(initialValue = emptyList())
-    val activeHere = nodeSessions.filter { it.status == SessionStatus.RUNNING || it.status == SessionStatus.PAUSED }
 
     var priority by remember { mutableStateOf(NodePriority.NONE) }
     var ascent by remember { mutableStateOf(false) }
+    var pomodoro by remember { mutableStateOf(false) }
+    var rounds by remember { mutableIntStateOf(1) }
     var minutes by remember { mutableIntStateOf(25) }
     val detoxProfiles by repo.observeProfiles().collectAsStateWithLifecycle(initialValue = emptyList())
     // Shield choice for this session: 0 = auto (resolve the chain at start),
@@ -134,22 +134,6 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                     Text("Working on", style = MaterialTheme.typography.labelMedium)
                     Text(node?.title ?: "…", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(projectName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            if (activeHere.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("${activeHere.size} active timer(s) on this node", fontWeight = FontWeight.Bold)
-                        activeHere.take(3).forEach { s ->
-                            Text("· ${s.name.ifBlank { s.timerType.name }} (${s.status.name})",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(onClick = onOpenTimers) { Text("View existing timers") }
-                        Text("Starting here adds another independent timer.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
             }
 
@@ -205,14 +189,19 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                             .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (ascent) "Ascent" else "Descent", fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Start)
+                            Text(when { ascent -> "Ascent"; pomodoro -> "Pomodoro"; else -> "Descent" },
+                                fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Start)
                             Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
                                 modifier = Modifier.width(20.dp).height(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-                            DropdownMenuItem(text = { Text("Ascent") }, onClick = { ascent = true; modeMenu = false })
-                            DropdownMenuItem(text = { Text("Descent") }, onClick = { ascent = false; modeMenu = false })
+                            DropdownMenuItem(text = { Text("Ascent") },
+                                onClick = { ascent = true; pomodoro = false; modeMenu = false })
+                            DropdownMenuItem(text = { Text("Descent") },
+                                onClick = { ascent = false; pomodoro = false; modeMenu = false })
+                            DropdownMenuItem(text = { Text("Pomodoro") },
+                                onClick = { ascent = false; pomodoro = true; modeMenu = false })
                         }
                     }
                 }
@@ -315,6 +304,43 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 
+            // Pomodoro count: how many focus blocks this session chains. Own row for
+            // the same reason the Shield row is its own - the three-dropdown
+            // row is already full, and a fourth control in it wraps values
+            // mid-word on a phone.
+            if (pomodoro) {
+                Spacer(Modifier.height(8.dp))
+                var countMenu by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().height(40.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                    .clickable { countMenu = true }
+                    .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Pomodoro count", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text("$rounds", fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
+                        modifier = Modifier.width(20.dp).height(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DropdownMenu(expanded = countMenu, onDismissRequest = { countMenu = false }) {
+                        (1..8).forEach { n ->
+                            DropdownMenuItem(
+                                text = { Text("$n") },
+                                onClick = { rounds = n; countMenu = false }
+                            )
+                        }
+                    }
+                }
+                Text("$rounds × $minutes min focus with 5 min breaks · " +
+                    "ends ${minutes * rounds + 5 * (rounds - 1)} min from start.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            }
+
             Spacer(Modifier.height(8.dp))
             if (ascent) {
                 Text("Counts up from 00:00:00 until you stop it. No target time needed.",
@@ -338,16 +364,30 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                     if (priority.value != n.priority) {
                         repo.nodes.update(n.copy(priority = priority.value))
                     }
-                    val mode = if (ascent) TimerType.STOPWATCH else TimerType.COUNTDOWN
-                    val planned = if (ascent) 0 else minutes * 60
-                    val autoName = "${n.title} - ${if (ascent) "Ascent" else "Descent"}"
+                    val mode = when {
+                        ascent -> TimerType.STOPWATCH
+                        pomodoro -> TimerType.POMODORO
+                        else -> TimerType.COUNTDOWN
+                    }
+                    // Pomodoro chains every round into one session clock:
+                    // planned must cover work plus the breaks between rounds,
+                    // or the timer ends while the last pomodoro is still running.
+                    val planned = when (mode) {
+                        TimerType.STOPWATCH -> 0
+                        TimerType.POMODORO -> minutes * 60 * rounds + 300 * (rounds - 1)
+                        else -> minutes * 60
+                    }
+                    val autoName = "${n.title} - ${
+                        when { ascent -> "Ascent"; pomodoro -> "Pomodoro"; else -> "Descent" }}"
                     // The shield decision rides in the session config: null
                     // profile id means "auto" (the manager re-resolves the
                     // chain), NO_SHIELD bypasses it, any other id is explicit.
                     // detoxEnabled=true is the sheet's own signal that a detox
                     // decision was made here.
                     val cfg = TimerConfig(
-                        workSeconds = planned, restSeconds = 0, rounds = 1,
+                        workSeconds = minutes * 60,
+                        restSeconds = if (mode == TimerType.POMODORO) 300 else 0,
+                        rounds = if (mode == TimerType.POMODORO) rounds else 1,
                         detoxEnabled = true,
                         detoxProfileId = if (shieldChoice == 0L) null else shieldChoice
                     )

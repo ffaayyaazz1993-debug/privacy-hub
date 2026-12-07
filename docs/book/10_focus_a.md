@@ -135,9 +135,18 @@ in the session's configuration, so a timer started here and the same timer
 started from the profile screen obey their own attachments instead of arguing.
 
 Priority carries the node's own priority - None, Low, Medium, High - and
-selecting one writes it to the node when you start. Timer Mode chooses Ascent or
-Descent. Focus sets the countdown minutes when Descent is selected, and greys
-out to a dash when Ascent is chosen, because a stopwatch has no target to set.
+selecting one writes it to the node when you start. Timer Mode chooses Ascent,
+Descent, or Pomodoro. Ascent and Descent behave as the dashboard's stopwatch and
+countdown do - the first counts up without a target, the second counts down the
+Focus length. Pomodoro chains the chosen focus length into a repeating cycle
+with five-minute breaks between, and choosing it reveals the Pomodoro count
+row: one through eight, so a 25-minute pomodoro can become a seventy-five-minute
+block of three without booking three separate timers. The summary line beneath
+the count spells out what the session will do - "3 x 25 min focus with 5 min
+breaks - ends 85 min from start" - because the arithmetic is the part people
+get wrong when they chain cycles by hand.
+ Focus sets the countdown minutes when Descent is selected, and greys
+ out to a dash when Ascent is chosen, because a stopwatch has no target to set.
 Below the row, Descent shows a custom-minutes field for lengths the chips do not
 cover; Ascent shows one line explaining that it counts up until stopped.
 
