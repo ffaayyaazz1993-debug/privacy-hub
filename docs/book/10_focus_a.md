@@ -135,20 +135,22 @@ in the session's configuration, so a timer started here and the same timer
 started from the profile screen obey their own attachments instead of arguing.
 
 Priority carries the node's own priority - None, Low, Medium, High - and
-selecting one writes it to the node when you start. Timer Mode chooses Ascent,
-Descent, or Pomodoro. Ascent and Descent behave as the dashboard's stopwatch and
-countdown do - the first counts up without a target, the second counts down the
-Focus length. Pomodoro chains the chosen focus length into a repeating cycle
-with five-minute breaks between, and choosing it reveals the Pomodoro count
-row: one through eight, so a 25-minute pomodoro can become a seventy-five-minute
-block of three without booking three separate timers. The summary line beneath
-the count spells out what the session will do - "3 x 25 min focus with 5 min
-breaks - ends 85 min from start" - because the arithmetic is the part people
-get wrong when they chain cycles by hand.
- Focus sets the countdown minutes when Descent is selected, and greys
- out to a dash when Ascent is chosen, because a stopwatch has no target to set.
-Below the row, Descent shows a custom-minutes field for lengths the chips do not
-cover; Ascent shows one line explaining that it counts up until stopped.
+selecting one writes it to the node when you start. Timer Mode keeps the two
+shapes the dashboard already knows: Ascent counts up from zero, Descent counts
+down the Focus length. Focus sets the length in either mode; in Ascent it is the
+length one block will run when the count above 1 chains them, and a plain single
+Ascent still counts up until you stop it.
+
+The Pomodoro count below is not a third mode - it multiplies whichever mode is
+selected. One is a plain Ascent or Descent session. Above one, the focus length
+repeats with five-minute breaks between, and the two shapes collapse into one
+cycling pomodoro session: an Ascent with Focus 25 and a count of three runs
+seventy-five minutes of work plus ten of breaks as a single session, whose
+summary line reads "3 x 25 min focus with 5 min breaks - ends 85 min from
+start" because chaining cycles by hand is where people lose the arithmetic. The
+count is always visible, not hidden behind a mode choice, and the sheet reopens
+at whatever was configured last, so the Pomodoro options you set yesterday are
+still there today.
 
 WHY THERE IS NO NAME FIELD
 

@@ -84,18 +84,22 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
     var node by remember { mutableStateOf<NodeEntity?>(null) }
     var projectName by remember { mutableStateOf("") }
 
+    // The sheet reopens at whatever the user configured last, not at Descent:
+    // a silent reset reads as "the Pomodoro option disappeared".
+    val saved = remember(context) { SheetPrefs.load(context) }
     var priority by remember { mutableStateOf(NodePriority.NONE) }
-    var ascent by remember { mutableStateOf(false) }
-    var pomodoro by remember { mutableStateOf(false) }
-    var rounds by remember { mutableIntStateOf(1) }
-    var minutes by remember { mutableIntStateOf(25) }
+    var ascent by remember { mutableStateOf(saved.ascent) }
+    var rounds by remember { mutableIntStateOf(saved.rounds) }
+    var minutes by remember { mutableIntStateOf(saved.minutes) }
     val detoxProfiles by repo.observeProfiles().collectAsStateWithLifecycle(initialValue = emptyList())
     // Shield choice for this session: 0 = auto (resolve the chain at start),
     // DetoxCoordinator.NO_SHIELD = no block, otherwise that profile's id.
     // Auto starts as "unknown" until the LaunchedEffect resolves what the
     // chain would actually pick, so the row names the real profile instead of
     // a vague "Auto".
-    var shieldChoice by remember { mutableStateOf(0L) }
+    var shieldChoice by remember { mutableStateOf(saved.shieldChoice) }
+    fun saveSheet() = SheetPrefs.save(context,
+        SheetPrefs.State(ascent, minutes, rounds, shieldChoice))
     var autoShieldName by remember { mutableStateOf<String?>(null) }
     val gson = remember { Gson() }
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -189,7 +193,7 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                             .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(when { ascent -> "Ascent"; pomodoro -> "Pomodoro"; else -> "Descent" },
+                            Text(if (ascent) "Ascent" else "Descent",
                                 fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Start)
                             Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
                                 modifier = Modifier.width(20.dp).height(20.dp),
@@ -197,11 +201,9 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                         }
                         DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
                             DropdownMenuItem(text = { Text("Ascent") },
-                                onClick = { ascent = true; pomodoro = false; modeMenu = false })
+                                onClick = { ascent = true; saveSheet(); modeMenu = false })
                             DropdownMenuItem(text = { Text("Descent") },
-                                onClick = { ascent = false; pomodoro = false; modeMenu = false })
-                            DropdownMenuItem(text = { Text("Pomodoro") },
-                                onClick = { ascent = false; pomodoro = true; modeMenu = false })
+                                onClick = { ascent = false; saveSheet(); modeMenu = false })
                         }
                     }
                 }
@@ -213,21 +215,14 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                         modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                     Box {
                         Row(Modifier.fillMaxWidth().height(40.dp)
-                            .border(1.dp,
-                                if (ascent) MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.outline,
-                                RoundedCornerShape(8.dp))
-                            .background(
-                                if (ascent) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.surface,
-                                RoundedCornerShape(8.dp))
-                            .clickable(enabled = !ascent) { focusMenu = true }
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                            .clickable { focusMenu = true }
                             .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (ascent) "-" else minutes.toString(),
-                                fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Start,
-                                color = if (ascent) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
+                            Text(minutes.toString(),
+                                fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Start)
                             Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
                                 modifier = Modifier.width(20.dp).height(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -236,7 +231,7 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                             listOf(1, 5, 10, 15, 25, 30, 45, 60, 90).forEach { m ->
                                 DropdownMenuItem(
                                     text = { Text("$m min") },
-                                    onClick = { minutes = m; focusMenu = false }
+                                    onClick = { minutes = m; saveSheet(); focusMenu = false }
                                 )
                             }
                         }
@@ -268,11 +263,11 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                 DropdownMenu(expanded = shieldMenu, onDismissRequest = { shieldMenu = false }) {
                     DropdownMenuItem(
                         text = { Text(if (autoShieldName != null) "Auto · $autoShieldName" else "Auto") },
-                        onClick = { shieldChoice = 0L; shieldMenu = false }
+                        onClick = { shieldChoice = 0L; saveSheet(); shieldMenu = false }
                     )
                     DropdownMenuItem(
                         text = { Text("None") },
-                        onClick = { shieldChoice = DetoxCoordinator.NO_SHIELD; shieldMenu = false }
+                        onClick = { shieldChoice = DetoxCoordinator.NO_SHIELD; saveSheet(); shieldMenu = false }
                     )
                     if (detoxProfiles.isEmpty()) {
                         DropdownMenuItem(
@@ -284,7 +279,7 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                     detoxProfiles.forEach { p ->
                         DropdownMenuItem(
                             text = { Text(p.name) },
-                            onClick = { shieldChoice = p.id; shieldMenu = false }
+                            onClick = { shieldChoice = p.id; saveSheet(); shieldMenu = false }
                         )
                     }
                 }
@@ -304,13 +299,14 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 
-            // Pomodoro count: how many focus blocks this session chains. Own row for
-            // the same reason the Shield row is its own - the three-dropdown
+            // Pomodoro count: not a mode of its own - it multiplies whichever
+            // mode is selected. One block is a plain Ascent/Descent session;
+            // above one, the focus length blocks with 5-minute breaks. Own row
+            // for the same reason the Shield row is its own - the three-dropdown
             // row is already full, and a fourth control in it wraps values
             // mid-word on a phone.
-            if (pomodoro) {
-                Spacer(Modifier.height(8.dp))
-                var countMenu by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(8.dp))
+            var countMenu by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().height(40.dp)
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
@@ -329,25 +325,32 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                         (1..8).forEach { n ->
                             DropdownMenuItem(
                                 text = { Text("$n") },
-                                onClick = { rounds = n; countMenu = false }
+                                onClick = { rounds = n; saveSheet(); countMenu = false }
                             )
                         }
                     }
                 }
-                Text("$rounds × $minutes min focus with 5 min breaks · " +
-                    "ends ${minutes * rounds + 5 * (rounds - 1)} min from start.",
+                Text(when {
+                        rounds > 1 ->
+                            "$rounds × $minutes min focus with 5 min breaks · " +
+                                "ends ${minutes * rounds + 5 * (rounds - 1)} min from start."
+                        ascent ->
+                            "One open stopwatch. A count above 1 chains $minutes min " +
+                                "blocks with 5 min breaks."
+                        else -> "One $minutes min countdown. A count above 1 chains blocks."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-            }
 
             Spacer(Modifier.height(8.dp))
-            if (ascent) {
-                Text("Counts up from 00:00:00 until you stop it. No target time needed.",
+            if (ascent && rounds == 1) {
+                Text("Counts up from 00:00:00 until you stop it — or until a count above 1 " +
+                    "chains it into $minutes min blocks.",
                     style = MaterialTheme.typography.bodyMedium)
             } else {
                 OutlinedTextField(value = minutes.toString(),
-                    onValueChange = { minutes = (it.toIntOrNull() ?: minutes).coerceIn(1, 600) },
+                    onValueChange = { minutes = (it.toIntOrNull() ?: minutes).coerceIn(1, 600); saveSheet() },
                     label = { Text("Custom minutes") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             }
@@ -364,21 +367,25 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                     if (priority.value != n.priority) {
                         repo.nodes.update(n.copy(priority = priority.value))
                     }
+                    // The count multiplies the mode, it is not a mode itself: one round is
+                    // a plain Ascent/Descent session, more rounds chain focus
+                    // blocks with breaks into one pomodoro session.
                     val mode = when {
+                        rounds > 1 -> TimerType.POMODORO
                         ascent -> TimerType.STOPWATCH
-                        pomodoro -> TimerType.POMODORO
                         else -> TimerType.COUNTDOWN
                     }
-                    // Pomodoro chains every round into one session clock:
-                    // planned must cover work plus the breaks between rounds,
-                    // or the timer ends while the last pomodoro is still running.
+                    // The chain's clock must cover work plus the breaks between
+                    // rounds, or the timer ends while the last block is running.
                     val planned = when (mode) {
                         TimerType.STOPWATCH -> 0
                         TimerType.POMODORO -> minutes * 60 * rounds + 300 * (rounds - 1)
                         else -> minutes * 60
                     }
-                    val autoName = "${n.title} - ${
-                        when { ascent -> "Ascent"; pomodoro -> "Pomodoro"; else -> "Descent" }}"
+                    val autoName = when (mode) {
+                        TimerType.POMODORO -> "${n.title} - Pomodoro ×$rounds"
+                        else -> "${n.title} - ${if (ascent) "Ascent" else "Descent"}"
+                    }
                     // The shield decision rides in the session config: null
                     // profile id means "auto" (the manager re-resolves the
                     // chain), NO_SHIELD bypasses it, any other id is explicit.
