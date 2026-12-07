@@ -29,7 +29,7 @@ ORDER = [
     "40_planner_a.md", "41_planner_b.md", "42_planner_c.md", "43_planner_d.md",
     "44_planner_e.md", "45_planner_f.md",
     "50_rest_a.md", "51_rest_b.md",
-    "90_appendix.md", "91_appendix2.md", "92_index.md",
+    "90_appendix.md", "91_appendix2.md", "93_prompt_log.md", "92_index.md",
 ]
 OUT_DEFAULT = os.path.join(HERE, "FocusMap_Book.pdf")
 INK = "#12305a"
