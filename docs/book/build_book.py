@@ -3,15 +3,15 @@
 
 Usage:  <venv python> build_book.py [output.pdf]
 
-Layout: A5 portrait, chapter headings on fresh pages, contents page generated
+Layout: B5 portrait, chapter headings on fresh pages, contents page generated
 from heading flowables, running footer with page numbers.
 """
 import os
 import re
 import sys
 
-from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import A5
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
+from reportlab.lib.pagesizes import B5
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (BaseDocTemplate, Frame, NextPageTemplate,
@@ -36,18 +36,18 @@ INK = "#12305a"
 
 
 def styles():
-    body = ParagraphStyle("body", fontName="Times-Roman", fontSize=10.2,
-                          leading=13.2, spaceAfter=5.5)
-    h1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=16.5,
-                        leading=21, spaceBefore=4, spaceAfter=12,
+    body = ParagraphStyle("body", fontName="Times-Roman", fontSize=12,
+                          leading=14.5, spaceAfter=1.5, alignment=TA_JUSTIFY)
+    h1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=15,
+                        leading=18.5, spaceBefore=2, spaceAfter=8,
                         textColor=INK)
-    h2 = ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=12.2,
-                        leading=15, spaceBefore=13, spaceAfter=6,
+    h2 = ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=12.5,
+                        leading=15.5, spaceBefore=8, spaceAfter=3,
                         textColor=INK)
-    h3 = ParagraphStyle("h3", fontName="Helvetica-BoldOblique", fontSize=10.6,
-                        leading=13.5, spaceBefore=10, spaceAfter=4,
+    h3 = ParagraphStyle("h3", fontName="Helvetica-BoldOblique", fontSize=11,
+                        leading=14, spaceBefore=6, spaceAfter=2,
                         textColor="#33507a")
-    small = ParagraphStyle("small", parent=body, fontSize=9.2, leading=12,
+    small = ParagraphStyle("small", parent=body, fontSize=10, leading=13,
                            textColor="#333333")
     center = ParagraphStyle("center", parent=h1, alignment=TA_CENTER)
     subtitle = ParagraphStyle("subtitle", fontName="Times-Italic", fontSize=12,
@@ -117,7 +117,7 @@ def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont("Times-Roman", 7.6)
     canvas.setFillColor("#666666")
-    canvas.drawCentredString(A5[0] / 2.0, 8 * mm,
+    canvas.drawCentredString(B5[0] / 2.0, 8 * mm,
                               "FocusMap - The Complete User's Guide   |   %d"
                               % doc.page)
     canvas.restoreState()
@@ -126,11 +126,11 @@ def footer(canvas, doc):
 def cover_page(canvas, doc):
     canvas.saveState()
     canvas.setFillColor(INK)
-    canvas.rect(0, A5[1] - 26 * mm, A5[0], 26 * mm, stroke=0, fill=1)
+    canvas.rect(0, B5[1] - 26 * mm, B5[0], 26 * mm, stroke=0, fill=1)
     canvas.setFillColor("#f2b134")
-    canvas.rect(0, A5[1] - 28 * mm, A5[0], 2 * mm, stroke=0, fill=1)
+    canvas.rect(0, B5[1] - 28 * mm, B5[0], 2 * mm, stroke=0, fill=1)
     canvas.setFillColor("#f2b134")
-    canvas.rect(0, 0, A5[0], 4 * mm, stroke=0, fill=1)
+    canvas.rect(0, 0, B5[0], 4 * mm, stroke=0, fill=1)
     canvas.restoreState()
 
 
@@ -138,9 +138,9 @@ def build(out):
     S = styles()
     M = read_meta()
 
-    doc = BookDoc(out, pagesize=A5,
-                  leftMargin=13 * mm, rightMargin=13 * mm,
-                  topMargin=15 * mm, bottomMargin=15 * mm,
+    doc = BookDoc(out, pagesize=B5,
+                  leftMargin=10 * mm, rightMargin=10 * mm,
+                  topMargin=12 * mm, bottomMargin=12 * mm,
                   title=M.get("TITLE", "FocusMap"),
                   author="FocusMap")
 
