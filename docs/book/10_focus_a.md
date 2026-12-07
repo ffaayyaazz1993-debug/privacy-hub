@@ -118,10 +118,21 @@ The primary way to start focus in FocusMap is not the Focus tab - it is the
 mind map. Long-press any node on the canvas and a compact sheet slides up with
 three dropdowns in a single row: Priority, Timer Mode, and Focus.
 
-The sheet opens with a short header showing which node you are starting on
+The long-press sheet opens with a short header showing which node you are starting on
 ("Working on", its title, and the project it belongs to), because starting a
 timer against the wrong node is the easiest mistake in the app to make and the
 hardest to notice afterwards.
+
+Below the three dropdowns sits the Shield row - the detox profile this session
+will run under. The app can attach a block to the same subject from two
+directions at once: the focus profile's own link, stored on the profile, and the
+node's own binding, which the auto chain consults only when no explicit choice
+exists. Started silently in the past, that coincidence now announces itself. The
+row names what Auto would actually pick - the node's binding first, then its
+project, then the default - and offers Auto, None, or any single profile. None
+bypasses the whole chain: a picked None must not leave a block. The choice rides
+in the session's configuration, so a timer started here and the same timer
+started from the profile screen obey their own attachments instead of arguing.
 
 Priority carries the node's own priority - None, Low, Medium, High - and
 selecting one writes it to the node when you start. Timer Mode chooses Ascent or
