@@ -9,7 +9,7 @@ from today onwards carry the full time as well.
 
 FO - FOCUS SECTION
 
-FO.PT-001.07.12.2026
+FO.PT/001.10.56.56.07.12.2026
 
 Prompt:
 "ab Pomodoro counter is separated from timer mode and it is dependent
@@ -45,7 +45,7 @@ How it works:
   Descent      5-min breaks)
     (sheet prefs persist: last setup reopens as-is)
 
-FO.PT-002.07.12.2026
+FO.PT/002.12.18.43.07.12.2026
 
 Prompt:
 "main dekh pa raha hoon ki FocusMap related teen app hain: ek personal
@@ -72,7 +72,7 @@ How it works:
             v
     remove the duplicate shortcut -> Personal (navy) + FF (orange)
 
-FO.PT-003.07.12.2026
+FO.PT/003.12.47.06.07.12.2026
 
 Prompt:
 "jo humne Pomodoro count banaya tha, feature, ab usko kya karo ki
@@ -117,7 +117,7 @@ How it works:
     dashboard card line "N Pomodoros finished"
     + FAB badge shows N
 
-FO.PT-004.07.12.2026
+FO.PT/004.12.54.13.07.12.2026
 
 Prompt:
 "maine is 'active timers' wale window ko completely delete kar dene ke
@@ -140,7 +140,7 @@ How it works:
     dashboard profile rows + session card
     (Start / Pause / Resume / Stop live there)
 
-FO.PT-005.07.12.2026
+FO.PT/005.13.27.04.07.12.2026
 
 Prompt:
 "Pomodoro counter develop karo bhai, focus profile pe."
@@ -175,7 +175,7 @@ How it works:
             v
     card line + FAB badge + profile-screen line
 
-FO.PT-006.07.12.2026
+FO.PT/006.13.45.28.07.12.2026
 
 Prompt:
 "Focus profile ke andar dialer ke neeche jo detox button hai, wo sirf
