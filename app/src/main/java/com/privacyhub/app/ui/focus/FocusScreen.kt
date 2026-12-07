@@ -381,6 +381,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     val activeProfile by vm.active.collectAsStateWithLifecycle()
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     val timer by vm.timer.collectAsStateWithLifecycle()
+    val livePomodoros by vm.activePomodoros.collectAsStateWithLifecycle(0)
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
         val detoxProfiles by vm.detoxProfiles.collectAsStateWithLifecycle(emptyList())
         val gson = remember { Gson() }
@@ -756,8 +757,14 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         dialSize = 280.dp)
         Spacer(Modifier.height(2.dp))
         Text("Save keeps these numbers on this profile.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (livePomodoros > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (livePomodoros == 1) "1 Pomodoro finished" else "$livePomodoros Pomodoros finished",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
         Spacer(Modifier.height(6.dp))
                 // Ascent has no setpoint of its own — the dial rests at 00:00 and counts
                 // up. When a detox profile is linked, ITS duration becomes the focus

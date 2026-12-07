@@ -2,6 +2,7 @@ package com.privacyhub.app.domain.pomodoro
 
 import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.FocusSessionEntity
+import com.privacyhub.app.data.db.PomodoroMarkEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.detox.DetoxSource
 import com.privacyhub.app.domain.model.NodeStatus
@@ -221,6 +222,28 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         val actual = if (ranToEnd) s.plannedDurationSeconds else Pomodoro.elapsedSeconds(s, now).toInt()
         val finished = s.copy(status = SessionStatus.COMPLETED, endTimestamp = now, actualDurationSeconds = actual,
             accumulatedSeconds = actual.toLong(), resumeTimestamp = null, pauseTimestamp = null, activeSeconds = actual.toLong())
+        // Pomodoro counter: a session ending exactly on a block boundary can
+        // complete between two monitor ticks, so the final blocks are written
+        // here as well. INSERT OR IGNORE keeps this idempotent with live ticks.
+        if (s.timerType != TimerType.POMODORO && s.timerType != TimerType.INTERVAL) {
+            val cfg = runCatching {
+                if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
+            }.getOrDefault(TimerConfig())
+            val block = PomodoroCounter.resolveBlockSeconds(cfg.workSeconds, s.plannedDurationSeconds)
+            if (block > 0) {
+                val done = PomodoroCounter.completedBlocks(actual.toLong(), block)
+                if (done > 0) {
+                    val marks = (1..done).map { i ->
+                        PomodoroMarkEntity(
+                            sessionId = s.id, blockIndex = i,
+                            completedAt = now - (actual - i * block) * 1000L,
+                            blockSeconds = block,
+                        )
+                    }
+                    runCatching { repo.pomodoroMarks.insertAll(marks) }
+                }
+            }
+        }
         // Auto-record completion event (only when timer ran to end naturally)
         if (s.type == SessionType.FOCUS && s.profileId != 0L && ranToEnd) {
             recordCompletionEvent(s, actual.toLong(), now)
