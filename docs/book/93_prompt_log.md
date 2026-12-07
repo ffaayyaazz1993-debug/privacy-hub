@@ -264,3 +264,41 @@ How it works:
     v                    v                  v
   endsAt = start + P   same end,        Resume ->
   (blocks P-E mins)    starts PAUSED    ACTIVE again
+
+FO.PT/008.21.09.30.07.12.2026
+
+Prompt:
+"Focus profile ke andar: Ascent start, detox ON + profile select,
+5 minutes blocking worked (Calendar locked). But on returning to the
+Branch 2 focus profile, the detox button shows automatically OFF -
+yet the block still works. Switching it ON again and opening
+Calendar: detox no longer blocks."
+
+Changes:
+- Root cause: the toggle state was loaded from the saved profile
+  template (still detox off), not from the running session. Re-entry
+  showed OFF while the block was live; flipping it on passed a null
+  profile id, which re-resolved through the fallback chain to a
+  DIFFERENT detox profile and silently unblocked the chosen apps.
+- The screen now syncs the toggle from the running session: the live
+  activation's profile when one is guarding, otherwise the session's
+  own stored choice.
+- setSessionDetox falls back to the session's stored profile when
+  called with null, so a missing argument can never rebind a session
+  to a guessed profile mid-run.
+- Verified on device (FF): enable mid-run, leave and re-enter (toggle
+  now correctly shows on), toggle off/on again (still the same
+  profile in the database), Calendar still Toll-Gated after a 12s
+  background gap. Same build installed on the personal app, guard
+  card reading On there too.
+
+How it works:
+    session running, detox ON (profile P)
+          |
+    leave screen, come back
+          |
+    toggle now syncs from LIVE session (was: from template -> OFF)
+          |
+    toggle OFF -> ON again
+          |
+    still profile P (was: null -> guessed profile -> unblocked)
