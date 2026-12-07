@@ -33,14 +33,15 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         // Existing timer owns timing; Detox is a best-effort side effect and can
         // never break the Pomodoro session if the Detox tables are unavailable.
         if (type == SessionType.FOCUS) runCatching {
-            // The focus profile carries its own detox choice when the user set
-            // one on the profile screen; otherwise resolution falls back to the
-            // documented node/project/default priority order.
-            val chosen = gson.fromJson(configJson, TimerConfig::class.java)
-                ?.takeIf { it.detoxEnabled && (it.detoxProfileId ?: 0L) != 0L }
-                ?.detoxProfileId
-            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L, chosen)
-        }
+                    // Detox arms at start only when the user switched it on (profile
+                    // toggle or the sheet shield choice). OFF means no block at all -
+                    // never resolve a chain the user did not ask for.
+                    val cfg = gson.fromJson(configJson, TimerConfig::class.java)
+                    if (cfg?.detoxEnabled == true) {
+                        val chosen = cfg.detoxProfileId?.takeIf { it != 0L }
+                        repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L, chosen)
+                    }
+                }
         return id
     }
 
@@ -66,41 +67,58 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
             )
         )
         if (type == SessionType.FOCUS) runCatching {
-            // The focus profile carries its own detox choice when the user set
-            // one on the profile screen; otherwise resolution falls back to the
-            // documented node/project/default priority order.
-            val chosen = gson.fromJson(configJson, TimerConfig::class.java)
-                ?.takeIf { it.detoxEnabled && (it.detoxProfileId ?: 0L) != 0L }
-                ?.detoxProfileId
-            repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L, chosen)
-        }
+                    // Detox arms at start only when the user switched it on (profile
+                    // toggle or the sheet shield choice). OFF means no block at all -
+                    // never resolve a chain the user did not ask for.
+                    val cfg = gson.fromJson(configJson, TimerConfig::class.java)
+                    if (cfg?.detoxEnabled == true) {
+                        val chosen = cfg.detoxProfileId?.takeIf { it != 0L }
+                        repo.activateForPomodoro(id, projectId, nodeId, plannedSeconds * 1000L, chosen)
+                    }
+                }
         return id
     }
 
-    /** Live detox toggle for a running/paused session: enable, switch or disable
-     *  the block without touching the timer's own Start/Pause/Resume state.
-     *  The choice is written into the session config so it survives the
-     *  process, and (de)activation is applied immediately. */
-    suspend fun setSessionDetox(sessionId: Long, enabled: Boolean, profileId: Long?) {
-        val s = repo.sessions.get(sessionId) ?: return
-        val cfg = runCatching {
-            if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
-        }.getOrDefault(TimerConfig())
-        repo.sessions.update(s.copy(
-            configJson = gson.toJson(cfg.copy(detoxEnabled = enabled, detoxProfileId = profileId)),
-            updatedAt = System.currentTimeMillis()))
-        if (!enabled) {
-            repo.deactivateSessionDetox(sessionId)
-            return
+    /** End timestamp for a mid-session detox activation. The timer is the
+         *  master clock: the block ends at (session effective start + profile
+         *  duration), so switching detox on after 5 elapsed minutes of a
+         *  25-minute profile blocks for 20 minutes, not 25. Elapsed is
+         *  pause-aware. 0 = no resolvable profile / window already passed. */
+        private suspend fun alignedDetoxEndsAt(s: FocusSessionEntity, explicitId: Long?, now: Long): Long {
+            val minutes = repo.resolveDetoxProfile(s.projectId, s.nodeId, explicitId)?.durationMinutes ?: 0
+            if (minutes <= 0) return 0L
+            val elapsed = TimerMath.elapsedSeconds(s, now)
+            return now - elapsed * 1000L + minutes * 60_000L
         }
-        val now = System.currentTimeMillis()
-        // Ascent has no planned end: the block lives until the session stops
-        // (0L = no-end sentinel, released with the session). Countdown modes
-        // block for the time actually remaining.
-        val durationMillis = if (s.timerType == TimerType.STOPWATCH) 0L
-            else TimerMath.remainingSeconds(s, now).coerceAtLeast(0L) * 1000L
-        runCatching { repo.activateSessionDetox(sessionId, s.projectId, s.nodeId, durationMillis, profileId) }
-    }
+
+        /** Live detox toggle for a running/paused session: enable, switch or disable
+         *  the block without touching the timer's own Start/Pause/Resume state.
+         *  The choice is written into the session config so it survives the
+         *  process, and (de)activation is applied immediately. */
+        suspend fun setSessionDetox(sessionId: Long, enabled: Boolean, profileId: Long?) {
+            val s = repo.sessions.get(sessionId) ?: return
+            val cfg = runCatching {
+                if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
+            }.getOrDefault(TimerConfig())
+            repo.sessions.update(s.copy(
+                configJson = gson.toJson(cfg.copy(detoxEnabled = enabled, detoxProfileId = profileId)),
+                updatedAt = System.currentTimeMillis()))
+            if (!enabled) {
+                repo.deactivateSessionDetox(sessionId)
+                return
+            }
+            val now = System.currentTimeMillis()
+            val endsAt = alignedDetoxEndsAt(s, profileId, now)
+            // Window already passed (elapsed beyond the profile length): the
+            // toggle is recorded but no block arms - nothing to block for.
+            if (endsAt <= now) return
+            runCatching {
+                repo.activateSessionDetox(sessionId, s.projectId, s.nodeId, endsAt, profileId)
+                // Toggled on while paused: the block starts suspended and is
+                // restored by Resume through the normal pause behaviour.
+                if (s.status == SessionStatus.PAUSED) repo.setPauseBehaviour(sessionId, true)
+            }
+        }
 
     /** Link or unlink a timer instance with a saved focus profile. */
     suspend fun linkProfile(sessionId: Long, profile: com.privacyhub.app.data.db.CustomTimerEntity?) {
@@ -210,11 +228,16 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         // same planned length and the same explicit profile the session was
         // started with, so a restarted timer still blocks the right apps.
         if (s.type == SessionType.FOCUS) runCatching {
-            val cfg = gson.fromJson(s.configJson, TimerConfig::class.java)
-            val chosen = cfg?.takeIf { it.detoxEnabled && (it.detoxProfileId ?: 0L) != 0L }?.detoxProfileId
-            repo.activateForPomodoro(s.id, s.projectId, s.nodeId,
-                s.plannedDurationSeconds * 1000L, chosen)
-        }
+                    val cfg = gson.fromJson(s.configJson, TimerConfig::class.java)
+                    if (cfg?.detoxEnabled == true) {
+                        val chosen = cfg.detoxProfileId?.takeIf { it != 0L }
+                        // Restart zeroes the clock above, so the aligned end is a
+                        // full profile length from now for the restarted run.
+                        val fresh = s.copy(startTimestamp = now, accumulatedSeconds = 0, resumeTimestamp = now)
+                        val endsAt = alignedDetoxEndsAt(fresh, chosen, now)
+                        if (endsAt > now) repo.activateSessionDetox(s.id, s.projectId, s.nodeId, endsAt, chosen)
+                    }
+                }
     }
 
     /** Abandon: record partial time invested, but do not count a completed session. */

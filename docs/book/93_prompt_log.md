@@ -215,3 +215,52 @@ How it works:
       |
       v
     Start/Pause/Resume state unchanged throughout
+
+FO.PT/007.18.52.47.07.12.2026
+
+Prompt:
+"Number one, focus inside the focus profile. Ascent mode, user starts
+the timer without switching the detox button - the timer still starts
+and runs. Second: Ascent running, after 5 minutes elapsed the user
+switches detox on with a 25-minute profile - the timer is the master
+clock, so detox blocks only 20 minutes (25 minus elapsed). Switch at
+10 minutes gives 15, at 20 minutes gives 5. Third: Ascent running,
+after 5 minutes the user pauses and switches detox on (25-minute
+profile) - profile is selected, detox stays on for 20 minutes, and on
+Resume the dialer resumes normally."
+
+Changes:
+- Case 1 (start with detox OFF): no block arms at all. Both start
+  paths and Restart now activate detox only when the user actually
+  switched it on (profile toggle or sheet shield choice); the old
+  silent fallback to node/project/default resolution at start is
+  gone - an unasked-for block can no longer appear.
+- Case 2 (switch on mid-run): the timer is the master clock. The
+  activation end is aligned to (session effective start + profile
+  duration), pause-aware, so switching on at elapsed E of a P-minute
+  profile blocks for P - E minutes. If E already exceeds P, the toggle
+  is recorded but no block arms.
+- Case 3 (switch on while paused): the same alignment uses the frozen
+  elapsed, so paused time never consumes the block; the activation
+  starts suspended (PAUSED) and Resume restores it through the normal
+  pause behaviour. All three verified on the device (5-minute profile:
+  endsAt minus session start = exactly 300s when toggled at ~65s;
+  pause excluded 23s).
+- Bug found and fixed while verifying: Resume never actually restored
+  a paused block (the lookup only saw ACTIVE rows, so PAUSED-to-ACTIVE
+  was dead code). Pause/resume lookup now sees the latest row in any
+  status; release and live-toggle paths were fixed the same way.
+
+How it works:
+    Start (detox OFF)        Start (detox ON)
+          |                        |
+          v                        v
+    timer runs, no block     block armed for profile length
+          |
+    +-----+--------------+----------------+
+    |                    |                |
+  ON while running   ON/ OFF while     (any time)
+    |                paused                 |
+    v                    v                  v
+  endsAt = start + P   same end,        Resume ->
+  (blocks P-E mins)    starts PAUSED    ACTIVE again

@@ -246,6 +246,7 @@ interface DetoxDao {
     @Update suspend fun updateLockRun(r: DetoxLockRunEntity)
     @Query("SELECT * FROM detox_activations WHERE sourceType = :type AND sourceId = :sid ORDER BY startedAt DESC LIMIT 1") suspend fun activationFor(type: String, sid: String): DetoxActivationEntity?
     @Query("SELECT * FROM detox_activations WHERE focusSessionId = :focusId AND status = 'ACTIVE'") suspend fun activationForFocus(focusId: Long): DetoxActivationEntity?
+    @Query("SELECT * FROM detox_activations WHERE focusSessionId = :focusId ORDER BY startedAt DESC LIMIT 1") suspend fun activationForFocusAny(focusId: Long): DetoxActivationEntity?
     @Query("SELECT * FROM detox_activations ORDER BY startedAt DESC") fun observeHistory(): Flow<List<DetoxActivationEntity>>
     @Query("SELECT COUNT(*) FROM detox_activations WHERE sourceType = 'POMODORO' AND status = 'RELEASED'") fun releasedCount(): Flow<Int>
 

@@ -393,8 +393,8 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         val profile = resolveDetoxProfile(projectId, nodeId, explicitProfileId) ?: return null
         if (!profile.autoActivate) return null
         val now = System.currentTimeMillis()
-        val existing = detox.activationForFocus(focusSessionId)
-        if (existing != null) {
+        val existing = detox.activationForFocusAny(focusSessionId)
+        if (existing != null && existing.status != "RELEASED") {
             // A paused row is this timer's own detox waiting to be restored: the
             // user pressed Pause, so Restart must revive it, not leave it hidden.
             if (existing.status == "PAUSED") {
@@ -426,8 +426,8 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         detox.activationForFocus(focusSessionId)
 
     suspend fun releaseForPomodoro(focusSessionId: Long) {
-        val a = detox.activationForFocus(focusSessionId) ?: return
-        if (a.status == "ACTIVE") detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
+        val a = detox.activationForFocusAny(focusSessionId) ?: return
+        if (a.status == "ACTIVE" || a.status == "PAUSED") detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
     }
 
     /**
@@ -437,7 +437,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
      * revived in place with the new profile/clock, or created fresh.
      */
     suspend fun activateSessionDetox(focusSessionId: Long, projectId: Long, nodeId: Long,
-                                     durationMillis: Long, explicitProfileId: Long? = null): DetoxActivationEntity? {
+                                     endsAt: Long, explicitProfileId: Long? = null): DetoxActivationEntity? {
         val profile = resolveDetoxProfile(projectId, nodeId, explicitProfileId) ?: return null
         if (!profile.autoActivate) return null
         val now = System.currentTimeMillis()
@@ -445,16 +445,16 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         detox.currentActivations()
             .filter { it.profileId == profile.id && DetoxCoordinator.isSourceLive(it, now) }
             .forEach { detox.updateActivation(it.copy(status = "RELEASED", endsAt = now)) }
-        val endsAt = if (durationMillis <= 0L) 0L else now + durationMillis
-        val existing = detox.activationForFocus(focusSessionId)
+        val effectiveEndsAt = if (endsAt <= 0L) 0L else endsAt
+        val existing = detox.activationForFocusAny(focusSessionId)
         return if (existing != null) {
-            val revived = existing.copy(profileId = profile.id, startedAt = now, endsAt = endsAt, status = "ACTIVE")
+            val revived = existing.copy(profileId = profile.id, startedAt = now, endsAt = effectiveEndsAt, status = "ACTIVE")
             detox.updateActivation(revived)
             revived
         } else {
             detox.insertActivation(DetoxActivationEntity(
                 sourceType = DetoxSource.POMODORO.key, sourceId = focusSessionId.toString(),
-                profileId = profile.id, startedAt = now, endsAt = endsAt,
+                profileId = profile.id, startedAt = now, endsAt = effectiveEndsAt,
                 status = "ACTIVE", focusSessionId = focusSessionId))
             detox.activationFor("POMODORO", focusSessionId.toString())
         }
@@ -462,16 +462,19 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
 
     /** Live deactivation: releases the session's block even from PAUSED. */
     suspend fun deactivateSessionDetox(focusSessionId: Long) {
-        val a = detox.activationForFocus(focusSessionId) ?: return
+        val a = detox.activationForFocusAny(focusSessionId) ?: return
         if (a.status == "ACTIVE" || a.status == "PAUSED") {
             detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
         }
     }
 
     suspend fun setPauseBehaviour(focusSessionId: Long, suspend: Boolean) {
-        val a = detox.activationForFocus(focusSessionId) ?: return
-        if (a.status != "ACTIVE") return
-        detox.updateActivation(if (suspend) a.copy(status = "PAUSED") else a.copy(status = "ACTIVE"))
+        val a = detox.activationForFocusAny(focusSessionId) ?: return
+        val target = if (suspend) "PAUSED" else "ACTIVE"
+        if (a.status == target) return
+        if (target == "PAUSED" && a.status != "ACTIVE") return
+        if (target == "ACTIVE" && a.status != "PAUSED") return
+        detox.updateActivation(a.copy(status = target))
     }
 
     suspend fun startManualDetox(profileId: Long, durationMinutes: Int): DetoxActivationEntity {
