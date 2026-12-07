@@ -329,3 +329,23 @@ interface MindMapSummaryDao {
     fun observeByProject(projectId: Long): Flow<List<MindMapSummary>>
     @Query("SELECT * FROM mindmap_summaries WHERE id = :id") suspend fun get(id: Long): MindMapSummary?
 }
+
+@Dao
+interface PomodoroMarkDao {
+    /** INSERT OR IGNORE so re-evaluating a tick (every second) never
+     *  double-records a block; the unique index is the arbiter. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(marks: List<PomodoroMarkEntity>)
+
+    @Query("SELECT * FROM pomodoro_marks WHERE sessionId = :sessionId ORDER BY blockIndex")
+    fun observeForSession(sessionId: Long): Flow<List<PomodoroMarkEntity>>
+
+    @Query("SELECT * FROM pomodoro_marks WHERE sessionId = :sessionId ORDER BY blockIndex")
+    suspend fun forSession(sessionId: Long): List<PomodoroMarkEntity>
+
+    @Query("SELECT COUNT(*) FROM pomodoro_marks WHERE sessionId = :sessionId")
+    fun observeCountForSession(sessionId: Long): Flow<Int>
+
+    @Query("SELECT COALESCE(MAX(blockIndex), 0) FROM pomodoro_marks WHERE sessionId = :sessionId")
+    suspend fun lastBlockIndex(sessionId: Long): Int
+}

@@ -104,6 +104,27 @@ data class CustomTimerEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+@Entity(
+    tableName = "pomodoro_marks",
+    indices = [Index(value = ["sessionId", "blockIndex"], unique = true)],
+    foreignKeys = [ForeignKey(
+        entity = FocusSessionEntity::class,
+        parentColumns = ["id"],
+        childColumns = ["sessionId"],
+        onDelete = ForeignKey.CASCADE
+    )]
+)
+data class PomodoroMarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    /** 1-based: the first completed focus block of the session. */
+    val blockIndex: Int,
+    /** Wall clock when this block completed. */
+    val completedAt: Long,
+    /** The block length this tick completed, in seconds. */
+    val blockSeconds: Int,
+)
+
 @Entity(tableName = "user_settings")
 data class UserSettingsEntity(
     @PrimaryKey val id: Int = 1,

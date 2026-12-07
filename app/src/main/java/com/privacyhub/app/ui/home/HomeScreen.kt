@@ -38,7 +38,7 @@ import com.privacyhub.app.util.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenProject: (Long) -> Unit, onGoMaps: () -> Unit, onGoFocus: () -> Unit, onGoSearch: () -> Unit, onGoTimers: () -> Unit = {}) {
+fun HomeScreen(onOpenProject: (Long) -> Unit, onGoMaps: () -> Unit, onGoFocus: () -> Unit, onGoSearch: () -> Unit) {
     val repo = repository()
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(repo) } })
     val recent by vm.recentProjects.collectAsStateWithLifecycle()

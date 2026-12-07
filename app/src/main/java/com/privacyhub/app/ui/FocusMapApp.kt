@@ -64,7 +64,6 @@ import com.privacyhub.app.ui.review.ReviewScreen
 import com.privacyhub.app.ui.template.TemplateDashboardScreen
 import com.privacyhub.app.ui.settings.SettingsScreen
 import com.privacyhub.app.ui.settings.DetoxSettingsScreen
-import com.privacyhub.app.ui.timers.TimersScreen
 import com.privacyhub.app.ui.timers.TimerSelectScreen
 import com.privacyhub.app.ui.hasUsageAccess
 import com.privacyhub.app.ui.UsageAccessOnboardingScreen
@@ -152,7 +151,6 @@ fun FocusMapApp() {
                         onGoMaps = { nav.navigate(Routes.MAPS) },
                         onGoFocus = { nav.navigate(Routes.FOCUS) },
                         onGoSearch = { nav.navigate(Routes.SEARCH) },
-                        onGoTimers = { nav.navigate(Routes.timers()) },
                     ) } }
                 // Canvas screen excluded from enter animation: animating a fully rendered
                 // map on this low-end device measurably increased janky frames.
@@ -161,7 +159,6 @@ fun FocusMapApp() {
                 composable(Routes.MAPS_MOVE) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvasPick(it)) }) }
                 composable(Routes.FOCUS) { IosScreenEnter {
                     FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) },
-                        onGoTimers = { nav.navigate(Routes.timers()) },
                         onChooseNode = {
                             pickReturnRoute = Routes.FOCUS
                             nav.navigate(Routes.MAPS_PICK)
@@ -232,25 +229,11 @@ fun FocusMapApp() {
                     )
                 }
                 composable(
-                    Routes.TIMERS,
-                    arguments = listOf(navArgument("nodeId") { type = NavType.LongType; defaultValue = 0L }),
-                ) { entry ->
-                    val nodeId = entry.arguments?.getLong("nodeId") ?: 0L
-                    TimersScreen(presetNodeId = nodeId, onBack = { nav.popBackStack() },
-                        onOpenNode = { nodeId ->
-                            scope.launch {
-                                val n = repo.nodes.get(nodeId)
-                                if (n != null) nav.navigate(Routes.canvas(n.projectId))
-                            }
-                        })
-                }
-                composable(
-                    Routes.TIMER_SELECT,
+                                    Routes.TIMER_SELECT,
                     arguments = listOf(navArgument("nodeId") { type = NavType.LongType }),
                 ) { entry ->
                     val nodeId = entry.arguments?.getLong("nodeId") ?: 0L
-                    TimerSelectScreen(nodeId = nodeId, onBack = { nav.popBackStack() },
-                        onOpenTimers = { nav.navigate(Routes.timers(nodeId)) })
+                    TimerSelectScreen(nodeId = nodeId, onBack = { nav.popBackStack() })
                 }
                 composable(Routes.ANALYTICS) { AnalyticsScreen() }
                 composable(Routes.SETTINGS) { IosScreenEnter { SettingsScreen(
@@ -268,8 +251,7 @@ fun FocusMapApp() {
                         onRecall = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onReviewNode = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) },
-                        onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) },
-                        onOpenPlanner = { nav.navigate(Routes.PLANNER) })
+                                                onOpenPlanner = { nav.navigate(Routes.PLANNER) })
                 }
                 composable(
                     Routes.CANVAS_PICK,
@@ -281,8 +263,7 @@ fun FocusMapApp() {
                         onRecall = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onReviewNode = { node -> nav.navigate(Routes.reviewNode(node.id)) },
                         onOpenDashboard = { nav.navigate(Routes.projectDashboard(pid)) },
-                        onAddTimer = { node -> nav.navigate(Routes.timers(node.id)) },
-                        onOpenPlanner = { nav.navigate(Routes.PLANNER) },
+                                                onOpenPlanner = { nav.navigate(Routes.PLANNER) },
                         zenPick = true,
                         onPickZenNode = { node ->
                                                     pickedNode = node

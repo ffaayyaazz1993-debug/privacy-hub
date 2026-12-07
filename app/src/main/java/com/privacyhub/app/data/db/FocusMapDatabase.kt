@@ -314,6 +314,25 @@ val MIGRATION_22_23 = object : Migration(22, 23) {
  * colour; planned_sessions is rebuilt so one-off sessions can exist without a
  * routine (routineId nullable) and carry their own title. Data is copied over.
  */
+val MIGRATION_24_25 = object : Migration(24, 25) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `pomodoro_marks` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `sessionId` INTEGER NOT NULL,
+                `blockIndex` INTEGER NOT NULL,
+                `completedAt` INTEGER NOT NULL,
+                `blockSeconds` INTEGER NOT NULL,
+                FOREIGN KEY(`sessionId`) REFERENCES `sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )"""
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_pomodoro_marks_sessionId_blockIndex` " +
+                "ON `pomodoro_marks` (`sessionId`, `blockIndex`)"
+        )
+    }
+}
+
 val MIGRATION_23_24 = object : Migration(23, 24) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE routines ADD COLUMN startMinute INTEGER NOT NULL DEFAULT 540")
@@ -352,13 +371,14 @@ val MIGRATION_23_24 = object : Migration(23, 24) {
     DetoxGlobalAppEntity::class, DetoxWebRuleEntity::class,
     TollPassEntity::class, TollEventEntity::class,
     CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class,
-    DetoxLockRunEntity::class],
-    version = 24,
+    DetoxLockRunEntity::class, PomodoroMarkEntity::class],
+    version = 25,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class FocusMapDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
+    abstract fun pomodoroMarkDao(): PomodoroMarkDao
     abstract fun nodeDao(): NodeDao
     abstract fun sessionDao(): SessionDao
     abstract fun settingsDao(): SettingsDao
@@ -382,7 +402,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25).build().also { instance = it }
         }
     }
 }

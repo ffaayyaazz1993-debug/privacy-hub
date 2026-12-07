@@ -3,6 +3,7 @@ package com.privacyhub.app.domain.pomodoro
 import com.privacyhub.app.FocusMapApplication
 import com.privacyhub.app.data.db.CustomTimerEntity
 import com.privacyhub.app.data.db.FocusSessionEntity
+import com.privacyhub.app.data.db.PomodoroMarkEntity
 import com.privacyhub.app.data.repo.FocusMapRepository
 import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerConfig
@@ -56,12 +57,58 @@ object MultiTimerMonitor {
 
     private val tick = MutableStateFlow(System.currentTimeMillis())
 
+    // Sessions the marks writer evaluates each tick. Kept warm from the same
+    // observeActiveTimers flow the rows use, so the writer never polls Room.
+    @Volatile private var activeForMarks: List<FocusSessionEntity> = emptyList()
+    // Last block index already handed to the DAO per session. A hint only -
+    // the unique index in the table is what actually prevents duplicates
+    // after a process restart mid-session.
+    private val marksRecorded = mutableMapOf<Long, Int>()
+
     init {
+        scope.launch {
+            repo.sessions.observeActiveTimers().collect { activeForMarks = it }
+        }
         scope.launch {
             while (isActive) {
                 delay(1000)
-                tick.value = System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                tick.value = now
+                recordPomodoroMarks(now)
             }
+        }
+    }
+
+    /**
+     * The live counter: every time a running Ascent/Descent session crosses
+     * another full focus block, that block is recorded as a finished
+     * Pomodoro (1 finished at 25 min, 2 at 50, ...). POMODORO chains and
+     * INTERVAL sessions cycle on their own phases and are skipped - their
+     * rounds already are the counter.
+     */
+    private suspend fun recordPomodoroMarks(now: Long) {
+        for (s in activeForMarks) {
+            if (s.timerType == TimerType.POMODORO || s.timerType == TimerType.INTERVAL) continue
+            val cfg = runCatching {
+                if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
+            }.getOrNull() ?: TimerConfig()
+            val block = PomodoroCounter.resolveBlockSeconds(cfg.workSeconds, s.plannedDurationSeconds)
+            if (block <= 0) continue
+            val elapsed = TimerMath.elapsedSeconds(s, now)
+            val done = PomodoroCounter.completedBlocks(elapsed, block)
+            val known = marksRecorded[s.id] ?: 0
+            if (done <= known) continue
+            val effectiveStart = now - elapsed * 1000L
+            val fresh = (known + 1..done).map { i ->
+                PomodoroMarkEntity(
+                    sessionId = s.id,
+                    blockIndex = i,
+                    completedAt = effectiveStart + i.toLong() * block * 1000L,
+                    blockSeconds = block,
+                )
+            }
+            runCatching { repo.pomodoroMarks.insertAll(fresh) }
+            marksRecorded[s.id] = done
         }
     }
 

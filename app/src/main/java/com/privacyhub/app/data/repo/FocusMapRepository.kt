@@ -58,6 +58,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val tollDao = db.tollDao()
     val projectTemplates = db.projectTemplateDao()
     val customTimers = db.customTimerDao()
+    val pomodoroMarks = db.pomodoroMarkDao()
 
     fun observeSchedulerSettings(): Flow<SchedulerSettingsEntity> =
         schedulerSettings.observe().map { it ?: SchedulerSettingsEntity() }

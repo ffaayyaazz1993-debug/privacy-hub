@@ -143,6 +143,19 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val activePomodoros: StateFlow<Int> = active.flatMapLatest { s ->
+        if (s != null) repo.pomodoroMarks.observeCountForSession(s.id) else flowOf(0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val pomodoroSummary: StateFlow<String> = activePomodoros.map { n ->
+        when {
+            n <= 0 -> ""
+            n == 1 -> "1 Pomodoro finished"
+            else -> "$n Pomodoros finished"
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val activeProject: StateFlow<ProjectEntity?> = active.flatMapLatest { s ->
         if (s != null) repo.projects.observe(s.projectId) else flowOf(null)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)

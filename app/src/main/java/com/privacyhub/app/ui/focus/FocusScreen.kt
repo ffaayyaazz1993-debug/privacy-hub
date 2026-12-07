@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
@@ -147,9 +148,9 @@ private fun modeLabel(t: TimerType): String = when (t) {
 }
 
 @Composable
-fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
+fun FocusScreen(onGoMaps: () -> Unit,
                 onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null,
-                onNewProfile: () -> Unit = onGoTimers,
+                onNewProfile: () -> Unit = {},
                 onOpenProfile: (Long) -> Unit = {}) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
@@ -158,6 +159,8 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
     val node by vm.activeNode.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val detoxSummary by vm.detoxSummary.collectAsStateWithLifecycle("")
+    val activePomodoros by vm.activePomodoros.collectAsStateWithLifecycle(0)
+    val pomodoroSummary by vm.pomodoroSummary.collectAsStateWithLifecycle("")
     // latestCompletedFocus is no longer observed: its learning-review card was removed.
     val intervalInfo by vm.intervalInfo.collectAsStateWithLifecycle("")
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
@@ -289,10 +292,13 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
                 val shownNode = node ?: pickedNode
                 if (customTimers.isEmpty() && (s != null || shownNode != null)) {
             Spacer(Modifier.height(16.dp))
-            TaskCard(node = if (s == null || isFocus) shownNode else null, projectTitle = project?.title, session = s,
-                onToggleDone = { n -> vm.toggleNodeDone(n) },
-                onDismiss = { if (s != null) vm.stop() else onGoMaps() },
-                onPick = onChooseNode)
+                        // The running session lives here on the dashboard: its card carries the
+                                    // pomodoro counter line, and the dismiss button stops it.
+                        TaskCard(node = if (s == null || isFocus) shownNode else null, projectTitle = project?.title, session = s,
+                                                    pomodoroLabel = pomodoroSummary,
+                            onToggleDone = { n -> vm.toggleNodeDone(n) },
+                            onDismiss = { if (s != null) vm.stop() else onGoMaps() },
+                            onPick = onChooseNode)
         }
 
         if (detoxSummary.isNotBlank()) {
@@ -316,14 +322,21 @@ fun FocusScreen(onGoMaps: () -> Unit, onGoTimers: () -> Unit = {},
         // was removed from the dashboard: no post-session card, no tabs at the
         // bottom of this screen.
         }
-        FloatingActionButton(
-            onClick = onNewProfile,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = "New focus profile")
-        }
+        Box(Modifier.align(Alignment.BottomEnd)) {
+                    FloatingActionButton(
+                        onClick = onNewProfile,
+                        modifier = Modifier.padding(16.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "New focus profile")
+                    }
+                    if (activePomodoros > 0) {
+                        Badge(modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                            Text("$activePomodoros")
+                        }
+                    }
+                }
         // Destructive action is confirmed at screen level so it cannot be
         // triggered by a stray tap inside the scrolling dashboard list.
         pendingDelete?.let { delId ->
@@ -1548,8 +1561,9 @@ private fun ProfileNodeTag(e: FocusStartEntry) {
 
 @Composable
 private fun TaskCard(node: NodeEntity?, projectTitle: String?, session: FocusSessionEntity?,
-                     onToggleDone: (NodeEntity) -> Unit, onDismiss: () -> Unit, onPick: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                     onToggleDone: (NodeEntity) -> Unit, onDismiss: () -> Unit, onPick: () -> Unit,
+                     modifier: Modifier = Modifier, pomodoroLabel: String = "") {
+    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (node != null) {
@@ -1582,6 +1596,11 @@ private fun TaskCard(node: NodeEntity?, projectTitle: String?, session: FocusSes
                         }
                     }
                 }
+            }
+                        if (pomodoroLabel.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(pomodoroLabel, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (node == null) TextButton(onClick = onPick) { Text("Choose a node") }
         }

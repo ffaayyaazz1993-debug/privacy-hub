@@ -91,7 +91,7 @@ import com.privacyhub.app.ui.detox.NodeDetoxDialog
 fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity) -> Unit,
                   onRecall: (NodeEntity) -> Unit, onReviewNode: (NodeEntity) -> Unit,
                   onDetoxNode: (NodeEntity) -> Unit = {}, onOpenDashboard: () -> Unit = {},
-                  onAddTimer: (NodeEntity) -> Unit = {}, onOpenPlanner: () -> Unit = {},
+                  onOpenPlanner: () -> Unit = {},
                   zenPick: Boolean = false, onPickZenNode: (NodeEntity) -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current

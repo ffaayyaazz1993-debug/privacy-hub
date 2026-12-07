@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit = {}) {
+fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
     val repo = repository()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
