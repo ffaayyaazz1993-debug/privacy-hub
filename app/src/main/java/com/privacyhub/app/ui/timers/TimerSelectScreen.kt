@@ -52,10 +52,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.gson.Gson
+import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.domain.detox.DetoxCoordinator
 import com.privacyhub.app.domain.model.NodePriority
 import com.privacyhub.app.domain.model.SessionStatus
 import com.privacyhub.app.domain.model.SessionType
+import com.privacyhub.app.domain.model.TimerConfig
 import com.privacyhub.app.domain.model.TimerType
 import com.privacyhub.app.domain.pomodoro.MultiTimerMonitor
 import com.privacyhub.app.service.FocusSessionService
@@ -85,6 +89,15 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
     var priority by remember { mutableStateOf(NodePriority.NONE) }
     var ascent by remember { mutableStateOf(false) }
     var minutes by remember { mutableIntStateOf(25) }
+    val detoxProfiles by repo.observeProfiles().collectAsStateWithLifecycle(initialValue = emptyList())
+    // Shield choice for this session: 0 = auto (resolve the chain at start),
+    // DetoxCoordinator.NO_SHIELD = no block, otherwise that profile's id.
+    // Auto starts as "unknown" until the LaunchedEffect resolves what the
+    // chain would actually pick, so the row names the real profile instead of
+    // a vague "Auto".
+    var shieldChoice by remember { mutableStateOf(0L) }
+    var autoShieldName by remember { mutableStateOf<String?>(null) }
+    val gson = remember { Gson() }
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
@@ -93,6 +106,17 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
         node = n
         projectName = repo.projects.get(n.projectId)?.title ?: ""
         priority = NodePriority.from(n.priority)
+        // What no-override resolution would pick: the node's own binding
+        // first, then project and global defaults. Shown beside "Auto" so the
+        // user sees the shield they are actually accepting.
+        autoShieldName = repo.resolveDetoxProfile(n.projectId, n.id, null)?.name
+    }
+
+    fun shieldLabel(): String = when {
+        shieldChoice == DetoxCoordinator.NO_SHIELD -> "None"
+        shieldChoice != 0L -> detoxProfiles.firstOrNull { it.id == shieldChoice }?.name ?: "None"
+        autoShieldName != null -> "Auto · $autoShieldName"
+        else -> "Auto"
     }
 
     Scaffold(
@@ -231,6 +255,66 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                 }
             }
 
+            // Shield row: the detox profile this session will run under. A
+            // focus profile's own link, a node binding and project/global
+            // defaults can all point at different profiles; the sheet now
+            // names the resolved one and lets the session override it, so
+            // the coincidence is visible instead of silent.
+            Spacer(Modifier.height(12.dp))
+            var shieldMenu by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().height(40.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                .clickable { shieldMenu = true }
+                .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Shield", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(shieldLabel(), fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp))
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
+                    modifier = Modifier.width(20.dp).height(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                DropdownMenu(expanded = shieldMenu, onDismissRequest = { shieldMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (autoShieldName != null) "Auto · $autoShieldName" else "Auto") },
+                        onClick = { shieldChoice = 0L; shieldMenu = false }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("None") },
+                        onClick = { shieldChoice = DetoxCoordinator.NO_SHIELD; shieldMenu = false }
+                    )
+                    if (detoxProfiles.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("No profiles yet — create one in Detox",
+                                style = MaterialTheme.typography.labelMedium) },
+                            onClick = { shieldMenu = false }
+                        )
+                    }
+                    detoxProfiles.forEach { p ->
+                        DropdownMenuItem(
+                            text = { Text(p.name) },
+                            onClick = { shieldChoice = p.id; shieldMenu = false }
+                        )
+                    }
+                }
+            }
+            Text(
+                text = when {
+                    shieldChoice == DetoxCoordinator.NO_SHIELD ->
+                        "No block while this timer runs."
+                    shieldChoice != 0L ->
+                        "Blocking with this profile while this timer runs."
+                    autoShieldName != null ->
+                        "Auto uses this node's binding, then its project, then the default."
+                    else ->
+                        "Auto found no profile — this timer runs unblocked."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+
             Spacer(Modifier.height(8.dp))
             if (ascent) {
                 Text("Counts up from 00:00:00 until you stop it. No target time needed.",
@@ -257,8 +341,18 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit, onOpenTimers: () -> Unit
                     val mode = if (ascent) TimerType.STOPWATCH else TimerType.COUNTDOWN
                     val planned = if (ascent) 0 else minutes * 60
                     val autoName = "${n.title} - ${if (ascent) "Ascent" else "Descent"}"
+                    // The shield decision rides in the session config: null
+                    // profile id means "auto" (the manager re-resolves the
+                    // chain), NO_SHIELD bypasses it, any other id is explicit.
+                    // detoxEnabled=true is the sheet's own signal that a detox
+                    // decision was made here.
+                    val cfg = TimerConfig(
+                        workSeconds = planned, restSeconds = 0, rounds = 1,
+                        detoxEnabled = true,
+                        detoxProfileId = if (shieldChoice == 0L) null else shieldChoice
+                    )
                     MultiTimerMonitor.manager.startTimer(autoName, n.projectId, n.id,
-                        SessionType.FOCUS, planned, mode, "")
+                        SessionType.FOCUS, planned, mode, gson.toJson(cfg))
                     FocusSessionService.start(context)
                     onBack()
                 }

@@ -12,6 +12,14 @@ enum class DetoxSource(val key: String) { POMODORO("POMODORO"), SCHEDULED("SCHED
  * emergency override window. Releasing one source never touches another.
  */
 object DetoxCoordinator {
+    /**
+     * Sentinel for "this session runs with no shield on purpose". The start
+     * sheet lets the user override the auto resolution, and the override has
+     * to bypass the whole chain - node binding, project default and global
+     * default included - otherwise picking None would still leave a block.
+     */
+    const val NO_SHIELD = -1L
+
     fun isSourceLive(a: DetoxActivationEntity, now: Long): Boolean =
         a.status == "ACTIVE" &&
             (a.endsAt == 0L || a.endsAt > now) &&
@@ -39,6 +47,7 @@ object DetoxCoordinator {
     fun resolveProfile(explicitId: Long?, nodeId: Long?, projectId: Long?,
                        profiles: List<DetoxProfileEntity>,
                        nodeOverrides: Map<Long, Long?>): DetoxProfileEntity? {
+        if (explicitId == NO_SHIELD) return null
         explicitId?.let { id -> profiles.firstOrNull { it.id == id }?.let { return it } }
         nodeId?.let { n -> nodeOverrides[n]?.let { pid -> profiles.firstOrNull { it.id == pid }?.let { return it } } }
         projectId?.let { p -> profiles.firstOrNull { it.projectId == p && !it.isDefault }?.let { return it } }
