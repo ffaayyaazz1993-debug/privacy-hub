@@ -4,8 +4,7 @@ Every development prompt is recorded here in the order it arrived: the
 prompt exactly as given, what was changed in the app, and how the
 result works, drawn as a flow. Entries are coded by section - FO for
 Focus, MM for Mind Map - then PT for prompt, with the date the prompt
-arrived. Prompts before this log existed carry the date only; prompts
-from today onwards carry the full time as well.
+arrived, as HH.MM.SS on DD.MM.YYYY.
 
 FO - FOCUS SECTION
 
