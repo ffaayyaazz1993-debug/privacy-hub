@@ -517,11 +517,29 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         // domain layer made can outdate. Outside the load effect because it
                         // must re-read whenever the session or the profile list changes.
                         LaunchedEffect(linked?.id, detoxProfiles.size) {
-                            val sid = linked?.id
-                            if (sid == null) { liveDetoxName = null; return@LaunchedEffect }
-                            val pid = vm.liveDetoxProfileId(sid)
-                            liveDetoxName = pid?.let { id -> detoxProfiles.firstOrNull { it.id == id }?.name }
-                        }
+                                                    val sid = linked?.id
+                                                    if (sid == null) { liveDetoxName = null; return@LaunchedEffect }
+                                                    val pid = vm.liveDetoxProfileId(sid)
+                                                    liveDetoxName = pid?.let { id -> detoxProfiles.firstOrNull { it.id == id }?.name }
+                                                    // The toggle must reflect the RUNNING session, not the saved
+                                                    // template config: re-entering this screen after enabling
+                                                    // detox mid-run used to show OFF (template still off) while
+                                                    // the block was live, and flipping it back on passed a null
+                                                    // profile that re-resolved to a different profile and
+                                                    // silently unblocked the originally chosen apps.
+                                                    if (pid != null) {
+                                                        detoxEnabled = true
+                                                        detoxProfileId = pid
+                                                    } else {
+                                                        val scfg = runCatching {
+                                                            gson.fromJson(linked!!.configJson, TimerConfig::class.java)
+                                                        }.getOrNull()
+                                                        if (scfg != null) {
+                                                            detoxEnabled = scfg.detoxEnabled
+                                                            if ((scfg.detoxProfileId ?: 0L) != 0L) detoxProfileId = scfg.detoxProfileId
+                                                        }
+                                                    }
+                                                }
 
     // The profile name IS the linked node's title — there is no name field.
     // A freshly picked node renames the profile; otherwise the saved name stays.

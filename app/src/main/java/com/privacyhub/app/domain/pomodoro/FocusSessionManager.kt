@@ -98,22 +98,26 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
         suspend fun setSessionDetox(sessionId: Long, enabled: Boolean, profileId: Long?) {
             val s = repo.sessions.get(sessionId) ?: return
             val cfg = runCatching {
-                if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
-            }.getOrDefault(TimerConfig())
-            repo.sessions.update(s.copy(
-                configJson = gson.toJson(cfg.copy(detoxEnabled = enabled, detoxProfileId = profileId)),
-                updatedAt = System.currentTimeMillis()))
-            if (!enabled) {
-                repo.deactivateSessionDetox(sessionId)
-                return
-            }
-            val now = System.currentTimeMillis()
-            val endsAt = alignedDetoxEndsAt(s, profileId, now)
+                            if (s.configJson.isBlank()) TimerConfig() else gson.fromJson(s.configJson, TimerConfig::class.java)
+                        }.getOrDefault(TimerConfig())
+                        // A null here must never silently rebind the session to whatever the
+                        // resolution chain guesses (that unblocked the user's chosen apps):
+                        // the session's own stored choice wins over a missing argument.
+                        val effectiveProfileId = profileId ?: cfg.detoxProfileId?.takeIf { it != 0L }
+                        repo.sessions.update(s.copy(
+                            configJson = gson.toJson(cfg.copy(detoxEnabled = enabled, detoxProfileId = effectiveProfileId)),
+                            updatedAt = System.currentTimeMillis()))
+                        if (!enabled) {
+                            repo.deactivateSessionDetox(sessionId)
+                            return
+                        }
+                        val now = System.currentTimeMillis()
+                        val endsAt = alignedDetoxEndsAt(s, effectiveProfileId, now)
             // Window already passed (elapsed beyond the profile length): the
             // toggle is recorded but no block arms - nothing to block for.
             if (endsAt <= now) return
             runCatching {
-                repo.activateSessionDetox(sessionId, s.projectId, s.nodeId, endsAt, profileId)
+                repo.activateSessionDetox(sessionId, s.projectId, s.nodeId, endsAt, effectiveProfileId)
                 // Toggled on while paused: the block starts suspended and is
                 // restored by Resume through the normal pause behaviour.
                 if (s.status == SessionStatus.PAUSED) repo.setPauseBehaviour(sessionId, true)
