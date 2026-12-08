@@ -152,7 +152,7 @@ fun FocusScreen(onGoMaps: () -> Unit,
                 onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null,
                 onNewProfile: () -> Unit = {},
                 onOpenProfile: (Long) -> Unit = {},
-                onOpenSession: (Long, NodeEntity?) -> Unit = { _, _ -> }) {
+                onOpenSession: (Long) -> Unit = {}) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val active by vm.active.collectAsStateWithLifecycle()
@@ -291,7 +291,15 @@ fun FocusScreen(onGoMaps: () -> Unit,
         // The topic context now lives inside each profile row (ProfileNodeTag), so the
         // standalone card only appears when there is no profile row to host it.
                 val shownNode = node ?: pickedNode
-                if (profileEntries.isEmpty() && (s != null || shownNode != null)) {
+                // Node-started (unlinked) sessions are independent clocks: each one
+                // gets its own dashboard card whenever it runs, whether or not any
+                // focus profile exists. Profile rows above never hide them.
+                val unlinkedRows = timerRows.filter { it.profileId == 0L }
+                unlinkedRows.forEach { row ->
+                    Spacer(Modifier.height(10.dp))
+                    UnlinkedSessionCard(row = row, onClick = { onOpenSession(row.id) })
+                }
+                if (profileEntries.isEmpty() && unlinkedRows.isEmpty() && s == null && shownNode != null) {
             Spacer(Modifier.height(16.dp))
                         // The running session lives here on the dashboard: its card carries the
                                     // pomodoro counter line, and the dismiss button stops it.
@@ -300,7 +308,7 @@ fun FocusScreen(onGoMaps: () -> Unit,
                             onToggleDone = { n -> vm.toggleNodeDone(n) },
                             onDismiss = { if (s != null) vm.stop() else onGoMaps() },
                             onPick = onChooseNode,
-                            onClick = { s?.let { onOpenSession(it.id, shownNode) } })
+                            onClick = { s?.let { onOpenSession(it.id) } })
         }
 
         if (detoxSummary.isNotBlank()) {
@@ -381,7 +389,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val activeProfile by vm.active.collectAsStateWithLifecycle()
+    val activeTimers by vm.activeTimers.collectAsStateWithLifecycle()
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     val timer by vm.timer.collectAsStateWithLifecycle()
     val livePomodoros by vm.activePomodoros.collectAsStateWithLifecycle(0)
@@ -413,17 +421,20 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // The active profile row for this screen's profileId — used by the dial,
     // the action buttons and the paused row (which is pinned at Box level,
     // outside the scrollable Column, so it must be declared outside the Column).
-    val linked = activeProfile?.takeIf {
+    val linked = activeTimers.firstOrNull {
         (boundSessionId != 0L && it.id == boundSessionId) ||
         (boundSessionId == 0L && profileId != 0L && it.profileId == profileId)
     }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
     // A session-bound dial (dashboard running-card tap) follows the session's own
     // mode — the mind-map sheet's Ascent/Descent choice — not a profile default.
-    LaunchedEffect(boundSessionId, activeProfile?.id) {
-        val a = activeProfile
-        if (boundSessionId != 0L && a != null && a.id == boundSessionId) mode = a.timerType
+    LaunchedEffect(boundSessionId, linked?.id) {
+        val l = linked
+        if (boundSessionId != 0L && l != null) mode = l.timerType
     }
+    // The dial clock follows THIS screen's session, so an independent timer
+    // (node or profile) running alongside never drives the wrong dial.
+    LaunchedEffect(linked?.id) { vm.bindClock(linked?.id ?: 0L) }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
     // they are saved into this profile's own config, independent of the global
@@ -1596,6 +1607,39 @@ private fun ProfileNodeTag(e: FocusStartEntry) {
                 Icon(Icons.Rounded.Close, contentDescription = "Dismiss",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Dashboard card for a mind-map-started (unlinked, profileId == 0) session.
+ * Node timers are independent clocks from focus-profile timers: this card
+ * renders whenever such a session runs, regardless of saved profiles.
+ */
+@Composable
+private fun UnlinkedSessionCard(row: MultiTimerMonitor.TimerRow, onClick: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val secs = if (row.mode == TimerType.STOPWATCH) row.elapsedSeconds else row.remainingSeconds
+            RotaryDurationDial(
+                minutes = ((secs / 60L) % 60L).toInt(),
+                seconds = (secs % 60L).toInt(),
+                onMinutes = {}, onSeconds = {},
+                ascent = row.mode == TimerType.STOPWATCH,
+                dialSize = 64.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.nodeTitle, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                if (row.projectName.isNotBlank()) Text(row.projectName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${modeLabel(row.mode)} · ${row.status} · ${row.display}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
             }
         }
     }

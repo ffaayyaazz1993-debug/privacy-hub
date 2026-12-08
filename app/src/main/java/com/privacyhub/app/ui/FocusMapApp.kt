@@ -172,9 +172,11 @@ fun FocusMapApp() {
                         onOpenProfile = { id -> pickedNode = null; nav.navigate(Routes.focusProfileEdit(id)) },
                         // Dashboard running-session card: open the dial bound to that
                         // exact session (mind-map starts carry no profile id to edit).
-                        onOpenSession = { sid, node ->
-                            pickedNode = node
-                            nav.navigate(Routes.focusSessionDial(sid))
+                        onOpenSession = { sid ->
+                            scope.launch {
+                                pickedNode = repo.sessions.get(sid)?.let { repo.nodes.get(it.nodeId) }
+                                nav.navigate(Routes.focusSessionDial(sid))
+                            }
                         })
                 } }
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {

@@ -26,6 +26,7 @@ import com.privacyhub.app.service.FocusSessionService
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -54,6 +55,16 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
 
     val active: StateFlow<FocusSessionEntity?> = repo.sessions.observeActive()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Every live (RUNNING/PAUSED) session, profile-linked or node-started. */
+    val activeTimers: StateFlow<List<FocusSessionEntity>> = repo.sessions.observeActiveTimers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Which session the dial clock follows. 0 = newest active (the legacy
+    // single-timer assumption). The profile screen binds this to its own linked
+    // session so two independent timers (node + profile) never drive one dial.
+    private val clockSessionId = MutableStateFlow(0L)
+    fun bindClock(sessionId: Long) { clockSessionId.value = sessionId }
 
     data class TimerUiState(val remainingSeconds: Long = 0L, val progress: Float = 0f,
                             // Seconds since the session started, for every mode: the
@@ -112,7 +123,8 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     private val ticker: Flow<Long> = flow {
         while (currentCoroutineContext().isActive) { emit(System.currentTimeMillis()); delay(1000) }
     }
-    val timer: StateFlow<TimerUiState> = combine(active, ticker) { s, now ->
+    val timer: StateFlow<TimerUiState> = combine(activeTimers, ticker, clockSessionId) { list, now, sid ->
+        val s = if (sid != 0L) list.firstOrNull { it.id == sid } else list.lastOrNull()
         if (s == null) TimerUiState()
         else when (s.timerType) {
             TimerType.STOPWATCH -> TimerUiState(TimerMath.elapsedSeconds(s, now), 0f,

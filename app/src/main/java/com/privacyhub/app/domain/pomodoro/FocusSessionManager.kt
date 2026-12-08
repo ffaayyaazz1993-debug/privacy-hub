@@ -56,10 +56,11 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
             repo.sessions.getActiveTimersForProfile(profileId).forEach { stop(it) }
         }
         // Mind-map starts carry no profile, so the retire above never ran and each
-        // Start tap on the node sheet leaked another RUNNING row for the same node.
-        // Retire this node's previous unlinked timers so only the newest stays live.
+        // Start tap on the node sheet leaked another RUNNING row for the node.
+        // Retire this node's previous UNLINKED timers only: a profile timer on the
+        // same node is an independent clock and must never be stopped from here.
         if (profileId == 0L) {
-            activeTimers().filter { it.nodeId == nodeId }.forEach { stop(it) }
+            activeTimers().filter { it.nodeId == nodeId && it.profileId == 0L }.forEach { stop(it) }
         }
         val now = System.currentTimeMillis()
         val id = repo.sessions.insert(
