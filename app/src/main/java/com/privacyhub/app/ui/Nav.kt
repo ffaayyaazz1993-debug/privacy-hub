@@ -9,6 +9,8 @@ object Routes {
     const val FOCUS_PROFILE = "focus_profile"
     const val FOCUS_PROFILE_EDIT = "focus_profile_edit/{profileId}"
     fun focusProfileEdit(id: Long) = "focus_profile_edit/$id"
+    const val FOCUS_SESSION_DIAL = "focus_session/{sessionId}"
+    fun focusSessionDial(id: Long) = "focus_session/$id"
     const val ANALYTICS = "analytics"
     const val TIMER_SELECT = "timerselect/{nodeId}"
     fun timerSelect(nodeId: Long) = "timerselect/$nodeId"

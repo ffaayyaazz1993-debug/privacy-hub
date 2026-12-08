@@ -169,7 +169,13 @@ fun FocusMapApp() {
                         // asked for it), so clear it on entry. A node picked while this
                         // profile is open is set afterwards and still lands correctly.
                         onNewProfile = { pickedNode = null; nav.navigate(Routes.FOCUS_PROFILE) },
-                        onOpenProfile = { id -> pickedNode = null; nav.navigate(Routes.focusProfileEdit(id)) })
+                        onOpenProfile = { id -> pickedNode = null; nav.navigate(Routes.focusProfileEdit(id)) },
+                        // Dashboard running-session card: open the dial bound to that
+                        // exact session (mind-map starts carry no profile id to edit).
+                        onOpenSession = { sid, node ->
+                            pickedNode = node
+                            nav.navigate(Routes.focusSessionDial(sid))
+                        })
                 } }
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
                     FocusProfileScreen(
@@ -193,6 +199,23 @@ fun FocusMapApp() {
                             onStarted = { nav.popBackStack(Routes.FOCUS, false) },
                             onChooseNode = {
                                 pickReturnRoute = Routes.focusProfileEdit(id)
+                                nav.navigate(Routes.MAPS_MOVE)
+                            },
+                            pickedNode = pickedNode)
+                    }
+                }
+                composable(
+                    route = Routes.FOCUS_SESSION_DIAL,
+                    arguments = listOf(navArgument("sessionId") { type = NavType.LongType })
+                ) { entry ->
+                    val sid = entry.arguments?.getLong("sessionId") ?: 0L
+                    IosScreenEnter {
+                        FocusProfileScreen(
+                            boundSessionId = sid,
+                            onBack = { nav.popBackStack() },
+                            onStarted = { nav.popBackStack(Routes.FOCUS, false) },
+                            onChooseNode = {
+                                pickReturnRoute = Routes.focusSessionDial(sid)
                                 nav.navigate(Routes.MAPS_MOVE)
                             },
                             pickedNode = pickedNode)

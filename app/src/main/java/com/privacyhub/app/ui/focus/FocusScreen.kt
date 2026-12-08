@@ -151,7 +151,8 @@ private fun modeLabel(t: TimerType): String = when (t) {
 fun FocusScreen(onGoMaps: () -> Unit,
                 onChooseNode: () -> Unit = onGoMaps, pickedNode: NodeEntity? = null,
                 onNewProfile: () -> Unit = {},
-                onOpenProfile: (Long) -> Unit = {}) {
+                onOpenProfile: (Long) -> Unit = {},
+                onOpenSession: (Long, NodeEntity?) -> Unit = { _, _ -> }) {
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val active by vm.active.collectAsStateWithLifecycle()
@@ -298,7 +299,8 @@ fun FocusScreen(onGoMaps: () -> Unit,
                                                     pomodoroLabel = pomodoroSummary,
                             onToggleDone = { n -> vm.toggleNodeDone(n) },
                             onDismiss = { if (s != null) vm.stop() else onGoMaps() },
-                            onPick = onChooseNode)
+                            onPick = onChooseNode,
+                            onClick = { s?.let { onOpenSession(it.id, shownNode) } })
         }
 
         if (detoxSummary.isNotBlank()) {
@@ -370,7 +372,8 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
 @Composable
 fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                        onStarted: () -> Unit = onBack,
-                       onChooseNode: () -> Unit, pickedNode: NodeEntity?) {
+                       onChooseNode: () -> Unit, pickedNode: NodeEntity?,
+                       boundSessionId: Long = 0L) {
     // The id this screen acts on. Starts as the route argument (0 for a brand-new
     // profile) and is replaced by the real id as soon as an auto-save creates the
     // row, so the screen keeps showing the live timer instead of a dead one.
@@ -410,8 +413,17 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // The active profile row for this screen's profileId — used by the dial,
     // the action buttons and the paused row (which is pinned at Box level,
     // outside the scrollable Column, so it must be declared outside the Column).
-    val linked = activeProfile?.takeIf { profileId != 0L && it.profileId == profileId }
+    val linked = activeProfile?.takeIf {
+        (boundSessionId != 0L && it.id == boundSessionId) ||
+        (boundSessionId == 0L && profileId != 0L && it.profileId == profileId)
+    }
     var mode by remember { mutableStateOf(TimerType.STOPWATCH) }
+    // A session-bound dial (dashboard running-card tap) follows the session's own
+    // mode — the mind-map sheet's Ascent/Descent choice — not a profile default.
+    LaunchedEffect(boundSessionId, activeProfile?.id) {
+        val a = activeProfile
+        if (boundSessionId != 0L && a != null && a.id == boundSessionId) mode = a.timerType
+    }
     var loadedConfig by remember { mutableStateOf<TimerConfig?>(null) }
     // Per-profile durations: the user picks the focus and break lengths here and
     // they are saved into this profile's own config, independent of the global
@@ -618,7 +630,8 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                             modifier = Modifier.size(16.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(if (profileId == 0L) "New focus profile" else "Edit focus profile",
+                    Text(if (boundSessionId != 0L) name.ifBlank { "Timer" }
+                         else if (profileId == 0L) "New focus profile" else "Edit focus profile",
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
                 // The node picker, its title and the priority pill share one compact row
@@ -1591,8 +1604,9 @@ private fun ProfileNodeTag(e: FocusStartEntry) {
 @Composable
 private fun TaskCard(node: NodeEntity?, projectTitle: String?, session: FocusSessionEntity?,
                      onToggleDone: (NodeEntity) -> Unit, onDismiss: () -> Unit, onPick: () -> Unit,
+                     onClick: () -> Unit = {},
                      modifier: Modifier = Modifier, pomodoroLabel: String = "") {
-    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(modifier.clickable { onClick() }.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (node != null) {
