@@ -38,6 +38,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -53,6 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.PlannedSessionEntity
+import com.privacyhub.app.data.db.TodoItemEntity
 import com.privacyhub.app.data.db.RoutineEntity
 import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerType
@@ -74,7 +83,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class PlannerView { MONTH, WEEK, DAY, AGENDA }
+private enum class PlannerView { MONTH, WEEK, DAY, AGENDA, TODO }
 
 private const val DAY_MS = 86_400_000L
 private const val HOUR_DP = 52f
@@ -119,6 +128,7 @@ private fun shiftAnchor(anchor: Long, view: PlannerView, dir: Int): Long {
         PlannerView.WEEK -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
         PlannerView.DAY -> c.add(Calendar.DAY_OF_YEAR, dir)
         PlannerView.AGENDA -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
+        PlannerView.TODO -> c.add(Calendar.DAY_OF_YEAR, dir)
     }
     return dayStartOf(c.timeInMillis)
 }
@@ -133,6 +143,7 @@ private fun periodTitle(view: PlannerView, anchor: Long): String = when (view) {
     }
     PlannerView.DAY -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(anchor))
     PlannerView.AGENDA -> "From " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(anchor))
+    PlannerView.TODO -> "To-do"
 }
 
 private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>> {
@@ -278,6 +289,7 @@ fun PlannerScreen() {
                     onBlock = { detailId = it.id },
                     onSlot = { createAt = it })
                 PlannerView.AGENDA -> AgendaList(anchor, planned, ::displayTitle, timeFmt) { detailId = it }
+                PlannerView.TODO -> TodoSection(repo, scope, snackbar)
             }
         }
 
@@ -783,4 +795,84 @@ private fun RoutinesDialog(routines: List<RoutineEntity>,
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
+}
+
+/** To-do list: add / check off / delete (with undo) / clear completed. */
+@Composable
+private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
+                        scope: kotlinx.coroutines.CoroutineScope,
+                        snackbar: SnackbarHostState) {
+    val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
+    var draft by remember { mutableStateOf("") }
+    fun add() {
+        val t = draft.trim()
+        if (t.isEmpty()) return
+        draft = ""
+        scope.launch { repo.todos.insert(TodoItemEntity(title = t)) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                placeholder = { Text("Add a to-do…") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { add() }) { Text("Add") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (todos.isEmpty()) {
+                Text("No to-dos yet. Add your first task above.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                val open = todos.filter { !it.done }
+                val done = todos.filter { it.done }
+                (open + done).forEach { item ->
+                    TodoRow(item,
+                        onToggle = {
+                            scope.launch {
+                                repo.todos.update(item.copy(
+                                    done = !item.done,
+                                    completedAt = if (!item.done) System.currentTimeMillis() else 0L))
+                            }
+                        },
+                        onDelete = {
+                            scope.launch {
+                                repo.todos.deleteById(item.id)
+                                val res = snackbar.showSnackbar("Task deleted", actionLabel = "Undo")
+                                if (res == SnackbarResult.ActionPerformed) repo.todos.insert(item)
+                            }
+                        })
+                }
+                if (done.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { scope.launch { repo.todos.deleteDone() } }) {
+                        Text("Clear completed (${done.size})")
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodoRow(item: TodoItemEntity, onToggle: () -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = item.done, onCheckedChange = { onToggle() })
+        Text(item.title,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                textDecoration = if (item.done) androidx.compose.ui.text.style.TextDecoration.LineThrough
+                else androidx.compose.ui.text.style.TextDecoration.None),
+            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f))
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Filled.Delete, contentDescription = "Delete task")
+        }
+    }
 }

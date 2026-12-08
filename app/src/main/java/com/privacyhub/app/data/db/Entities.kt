@@ -532,3 +532,12 @@ data class MindMapSummary(
 ) {
     val members: List<Long> get() = memberIds.split(',').filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }
 }
+
+@Entity(tableName = "todo_items")
+data class TodoItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val done: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val completedAt: Long = 0L,
+)

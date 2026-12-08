@@ -173,6 +173,16 @@ interface RoutineDao {
 }
 
 @Dao
+interface TodoItemDao {
+    @Query("SELECT * FROM todo_items ORDER BY createdAt ASC") fun observeAll(): Flow<List<TodoItemEntity>>
+    @Insert suspend fun insert(t: TodoItemEntity): Long
+    @Update suspend fun update(t: TodoItemEntity)
+    @Delete suspend fun delete(t: TodoItemEntity)
+    @Query("DELETE FROM todo_items WHERE id = :id") suspend fun deleteById(id: Long)
+    @Query("DELETE FROM todo_items WHERE done = 1") suspend fun deleteDone()
+}
+
+@Dao
 interface PlannedSessionDao {
     @Insert suspend fun insert(p: PlannedSessionEntity): Long
     @Update suspend fun update(p: PlannedSessionEntity)

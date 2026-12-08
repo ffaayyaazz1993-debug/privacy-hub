@@ -53,6 +53,7 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val references = db.referenceDao()
     val routines = db.routineDao()
     val planned = db.plannedSessionDao()
+    val todos = db.todoItemDao()
     val reflections = db.weeklyReflectionDao()
     val detox = db.detoxDao()
     val tollDao = db.tollDao()
