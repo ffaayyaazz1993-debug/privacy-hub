@@ -181,7 +181,7 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: () -> Unit = {},
+fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                   onConsumePickedNode: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
@@ -293,7 +293,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: () -> Unit = {},
                     onBlock = { detailId = it.id },
                     onSlot = { createAt = it })
                 PlannerView.AGENDA -> AgendaList(anchor, planned, ::displayTitle, timeFmt) { detailId = it }
-                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onPickNode, onConsumePickedNode)
+                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode)
             }
         }
 
@@ -806,24 +806,31 @@ private fun RoutinesDialog(routines: List<RoutineEntity>,
 private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         scope: kotlinx.coroutines.CoroutineScope,
                         snackbar: SnackbarHostState,
-                        pickedNode: NodeEntity?, onPickNode: () -> Unit,
+                        pickedNode: NodeEntity?, onAddTask: () -> Unit,
                         onConsumePickedNode: () -> Unit) {
     val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
     val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
     var draft by rememberSaveable { mutableStateOf("") }
-    var draftNodeId by rememberSaveable { mutableStateOf(0L) }
-    val draftNode = allNodes.firstOrNull { it.id == draftNodeId }
+    // Add tap stashes the title, then opens the zen node picker; the pick
+    // lands back here and completes the insert. Cancelling keeps the draft.
+    var pendingTitle by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(pickedNode?.id) {
-        pickedNode?.let { draftNodeId = it.id; onConsumePickedNode() }
+        pickedNode?.let { node ->
+            val t = pendingTitle
+            if (t.isNotBlank()) {
+                scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = node.id)) }
+                pendingTitle = ""
+                draft = ""
+            }
+            onConsumePickedNode()
+        }
     }
     fun add() {
         val t = draft.trim()
         if (t.isEmpty()) return
-        draft = ""
-        val linkId = draftNodeId.takeIf { it > 0 }
-        scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = linkId)) }
-        draftNodeId = 0L
+        pendingTitle = t
+        onAddTask()
     }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -835,15 +842,6 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Button(onClick = { add() }) { Text("Add") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onPickNode) { Text("Link node") }
-            val dn = draftNode
-            if (dn != null) {
-                Text("Node: ${dn.title}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = { draftNodeId = 0L }) { Text("×") }
-            }
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.verticalScroll(rememberScrollState())) {

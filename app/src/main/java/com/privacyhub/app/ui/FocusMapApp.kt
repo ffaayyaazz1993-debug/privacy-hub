@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.Icons
@@ -226,9 +227,16 @@ fun FocusMapApp() {
                 composable(Routes.PLANNER) { IosScreenEnter {
                     PlannerScreen(
                         pickedNode = pickedNode,
-                        onPickNode = {
+                        onAddTask = {
                             pickReturnRoute = Routes.PLANNER
-                            nav.navigate(Routes.MAPS_PICK)
+                            scope.launch {
+                                val projects = repo.projects.observeAll().first()
+                                if (projects.size == 1) {
+                                    nav.navigate(Routes.canvasPick(projects[0].id))
+                                } else {
+                                    nav.navigate(Routes.MAPS_PICK)
+                                }
+                            }
                         },
                         onConsumePickedNode = { pickedNode = null })
                 } }
