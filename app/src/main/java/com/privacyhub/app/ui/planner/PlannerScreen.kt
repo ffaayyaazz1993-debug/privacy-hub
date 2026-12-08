@@ -812,9 +812,13 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
     val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
     var draft by rememberSaveable { mutableStateOf("") }
-    // Add tap stashes the title, then opens the zen node picker; the pick
-    // lands back here and completes the insert. Cancelling keeps the draft.
+    // Add always responds: with a title it stashes it and opens the zen
+    // picker (insert completes on pick); with no title it opens the picker
+    // first and remembers the node, so the next Add (with a title) inserts
+    // directly. Cancelling the picker keeps draft + pending state.
     var pendingTitle by rememberSaveable { mutableStateOf("") }
+    var pendingNodeId by rememberSaveable { mutableStateOf(0L) }
+    val pendingNode = allNodes.firstOrNull { it.id == pendingNodeId }
     LaunchedEffect(pickedNode?.id) {
         pickedNode?.let { node ->
             val t = pendingTitle
@@ -822,14 +826,23 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = node.id)) }
                 pendingTitle = ""
                 draft = ""
+                pendingNodeId = 0L
+            } else {
+                pendingNodeId = node.id
             }
             onConsumePickedNode()
         }
     }
     fun add() {
         val t = draft.trim()
-        if (t.isEmpty()) return
-        pendingTitle = t
+        if (pendingNodeId != 0L && t.isNotEmpty()) {
+            val linkId = pendingNodeId
+            scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = linkId)) }
+            draft = ""
+            pendingNodeId = 0L
+            return
+        }
+        if (t.isNotEmpty()) pendingTitle = t
         onAddTask()
     }
     Column(Modifier.fillMaxSize()) {
@@ -842,6 +855,14 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Button(onClick = { add() }) { Text("Add") }
+        }
+        val pn = pendingNode
+        if (pn != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Node: ${pn.title}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { pendingNodeId = 0L }) { Text("×") }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.verticalScroll(rememberScrollState())) {
