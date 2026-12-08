@@ -290,7 +290,7 @@ fun FocusScreen(onGoMaps: () -> Unit,
         // The topic context now lives inside each profile row (ProfileNodeTag), so the
         // standalone card only appears when there is no profile row to host it.
                 val shownNode = node ?: pickedNode
-                if (customTimers.isEmpty() && (s != null || shownNode != null)) {
+                if (profileEntries.isEmpty() && (s != null || shownNode != null)) {
             Spacer(Modifier.height(16.dp))
                         // The running session lives here on the dashboard: its card carries the
                                     // pomodoro counter line, and the dismiss button stops it.
