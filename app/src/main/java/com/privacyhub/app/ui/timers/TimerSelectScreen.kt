@@ -33,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +68,9 @@ import com.privacyhub.app.domain.pomodoro.MultiTimerMonitor
 import com.privacyhub.app.service.FocusSessionService
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Node-first timer start. One row of three dropdowns does the configuring:
@@ -102,6 +108,32 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
         SheetPrefs.State(ascent, minutes, rounds, shieldChoice))
     var autoShieldName by remember { mutableStateOf<String?>(null) }
     val gson = remember { Gson() }
+    // Collapsible interoperability sections below. Saved focus profiles and
+    // planned sessions are pick-one shortcuts, not the full editors.
+    val savedProfiles by repo.observeCustomTimers().collectAsStateWithLifecycle(initialValue = emptyList())
+    var focusProfile by remember { mutableStateOf<com.privacyhub.app.data.db.CustomTimerEntity?>(null) }
+    val plannedSessions by repo.planned.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+    var linkedPlannedId by remember { mutableStateOf(0L) }
+    var lastShieldChoice by remember { mutableStateOf(0L) }
+    var focusOpen by remember { mutableStateOf(true) }
+    var detoxOpen by remember { mutableStateOf(true) }
+    var plannerOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(shieldChoice) {
+        if (shieldChoice != DetoxCoordinator.NO_SHIELD) lastShieldChoice = shieldChoice
+    }
+    fun isElapsedRecord(t: com.privacyhub.app.data.db.CustomTimerEntity): Boolean {
+        if (t.configJson.isBlank()) return false
+        val cfg = runCatching { gson.fromJson(t.configJson, TimerConfig::class.java) }.getOrNull() ?: return false
+        return cfg.elapsedRecord || (cfg.profileId != 0L && cfg.profileId != t.id)
+    }
+    fun applyProfile(p: com.privacyhub.app.data.db.CustomTimerEntity) {
+        val cfg = runCatching { gson.fromJson(p.configJson, TimerConfig::class.java) }.getOrNull() ?: TimerConfig()
+        focusProfile = p
+        ascent = p.timerType == TimerType.STOPWATCH
+        if (cfg.workSeconds > 0) minutes = (cfg.workSeconds / 60).coerceIn(1, 600)
+        rounds = cfg.rounds.coerceIn(1, 8)
+        saveSheet()
+    }
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
@@ -142,6 +174,10 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(12.dp))
+            SectionHeader(title = "Focus profile",
+                summary = focusProfile?.name ?: "Custom timer",
+                expanded = focusOpen) { focusOpen = !focusOpen }
+            if (focusOpen) {
             // One row of three dropdowns. Hand-rolled instead of
             // ExposedDropdownMenuBox: the outlined-field label notch eats
             // vertical space, and on a narrow phone the default font wrapped
@@ -239,65 +275,37 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
                 }
             }
 
-            // Shield row: the detox profile this session will run under. A
-            // focus profile's own link, a node binding and project/global
-            // defaults can all point at different profiles; the sheet now
-            // names the resolved one and lets the session override it, so
-            // the coincidence is visible instead of silent.
-            Spacer(Modifier.height(12.dp))
-            var shieldMenu by remember { mutableStateOf(false) }
+            // Focus-profile shortcut row: inherit a saved profile's timer
+            // settings (interoperability only — the full editor stays in Focus).
+            Spacer(Modifier.height(10.dp))
+            var profileMenu by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().height(40.dp)
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-                .clickable { shieldMenu = true }
+                .clickable { profileMenu = true }
                 .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Shield", style = MaterialTheme.typography.labelSmall,
+                Text("Focus profile", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                Text(shieldLabel(), fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
+                Text(focusProfile?.name ?: "Custom (none)", fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f).padding(start = 8.dp))
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
                     modifier = Modifier.width(20.dp).height(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                DropdownMenu(expanded = shieldMenu, onDismissRequest = { shieldMenu = false }) {
+                DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (autoShieldName != null) "Auto · $autoShieldName" else "Auto") },
-                        onClick = { shieldChoice = 0L; saveSheet(); shieldMenu = false }
+                        text = { Text("Custom (none)") },
+                        onClick = { focusProfile = null; profileMenu = false }
                     )
-                    DropdownMenuItem(
-                        text = { Text("None") },
-                        onClick = { shieldChoice = DetoxCoordinator.NO_SHIELD; saveSheet(); shieldMenu = false }
-                    )
-                    if (detoxProfiles.isEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("No profiles yet — create one in Detox",
-                                style = MaterialTheme.typography.labelMedium) },
-                            onClick = { shieldMenu = false }
-                        )
-                    }
-                    detoxProfiles.forEach { p ->
+                    savedProfiles.filterNot { isElapsedRecord(it) }.forEach { p ->
                         DropdownMenuItem(
                             text = { Text(p.name) },
-                            onClick = { shieldChoice = p.id; saveSheet(); shieldMenu = false }
+                            onClick = { applyProfile(p); profileMenu = false }
                         )
                     }
                 }
             }
-            Text(
-                text = when {
-                    shieldChoice == DetoxCoordinator.NO_SHIELD ->
-                        "No block while this timer runs."
-                    shieldChoice != 0L ->
-                        "Blocking with this profile while this timer runs."
-                    autoShieldName != null ->
-                        "Auto uses this node's binding, then its project, then the default."
-                    else ->
-                        "Auto found no profile — this timer runs unblocked."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 
             // Pomodoro count: not a mode of its own - it multiplies whichever
             // mode is selected. One block is a plain Ascent/Descent session;
@@ -354,6 +362,133 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
                     label = { Text("Custom minutes") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            SectionHeader(title = "Detox",
+                summary = if (shieldChoice == DetoxCoordinator.NO_SHIELD) "Off" else shieldLabel(),
+                expanded = detoxOpen) { detoxOpen = !detoxOpen }
+            if (detoxOpen) {
+                Row(Modifier.fillMaxWidth().height(44.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Detox block", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Switch(
+                        checked = shieldChoice != DetoxCoordinator.NO_SHIELD,
+                        onCheckedChange = { on ->
+                            if (on) shieldChoice = lastShieldChoice
+                            else shieldChoice = DetoxCoordinator.NO_SHIELD
+                            saveSheet()
+                        })
+                }
+                if (shieldChoice != DetoxCoordinator.NO_SHIELD) {
+                    Spacer(Modifier.height(8.dp))
+                    var shieldMenu by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().height(40.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                        .clickable { shieldMenu = true }
+                        .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Shield", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(shieldLabel(), fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
+                            modifier = Modifier.width(20.dp).height(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DropdownMenu(expanded = shieldMenu, onDismissRequest = { shieldMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (autoShieldName != null) "Auto · $autoShieldName" else "Auto") },
+                                onClick = { shieldChoice = 0L; saveSheet(); shieldMenu = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = { shieldChoice = DetoxCoordinator.NO_SHIELD; saveSheet(); shieldMenu = false }
+                            )
+                            if (detoxProfiles.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("No profiles yet — create one in Detox",
+                                        style = MaterialTheme.typography.labelMedium) },
+                                    onClick = { shieldMenu = false }
+                                )
+                            }
+                            detoxProfiles.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text(p.name) },
+                                    onClick = { shieldChoice = p.id; saveSheet(); shieldMenu = false }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = when {
+                            shieldChoice == DetoxCoordinator.NO_SHIELD ->
+                                "No block while this timer runs."
+                            shieldChoice != 0L ->
+                                "Blocking with this profile while this timer runs."
+                            autoShieldName != null ->
+                                "Auto uses this node's binding, then its project, then the default."
+                            else ->
+                                "Auto found no profile — this timer runs unblocked."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            SectionHeader(title = "Planner",
+                summary = plannedSessions.firstOrNull { it.id == linkedPlannedId }
+                    ?.let { "Linked" } ?: "Not linked",
+                expanded = plannerOpen) { plannerOpen = !plannerOpen }
+            if (plannerOpen) {
+                val plannedLabel: (com.privacyhub.app.data.db.PlannedSessionEntity) -> String = { ps ->
+                    val date = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(ps.scheduledAt))
+                    "${ps.title.ifBlank { "Planned session" }} · $date · ${ps.durationMinutes} min"
+                }
+                val upcoming = plannedSessions.filter { it.scheduledAt >= System.currentTimeMillis() }
+                var planMenu by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().height(40.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                    .clickable { planMenu = true }
+                    .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Planned session", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(plannedSessions.firstOrNull { it.id == linkedPlannedId }
+                        ?.let { plannedLabel(it) } ?: "None",
+                        fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null,
+                        modifier = Modifier.width(20.dp).height(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DropdownMenu(expanded = planMenu, onDismissRequest = { planMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("None") },
+                            onClick = { linkedPlannedId = 0L; planMenu = false }
+                        )
+                        upcoming.forEach { ps ->
+                            DropdownMenuItem(
+                                text = { Text(plannedLabel(ps)) },
+                                onClick = { linkedPlannedId = ps.id; planMenu = false }
+                            )
+                        }
+                    }
+                }
+                Text("Starting the timer links it to the planned session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            }
 
             Spacer(Modifier.height(16.dp))
             Button(onClick = {
@@ -396,10 +531,15 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
                         restSeconds = if (mode == TimerType.POMODORO) 300 else 0,
                         rounds = if (mode == TimerType.POMODORO) rounds else 1,
                         detoxEnabled = true,
-                        detoxProfileId = if (shieldChoice == 0L) null else shieldChoice
+                        detoxProfileId = if (shieldChoice == 0L) null else shieldChoice,
+                        profileId = focusProfile?.id ?: 0L
                     )
-                    MultiTimerMonitor.manager.startTimer(autoName, n.projectId, n.id,
-                        SessionType.FOCUS, planned, mode, gson.toJson(cfg))
+                    val sid = MultiTimerMonitor.manager.startTimer(autoName, n.projectId, n.id,
+                        SessionType.FOCUS, planned, mode, gson.toJson(cfg),
+                        profileId = focusProfile?.id ?: 0L)
+                    if (linkedPlannedId != 0L) {
+                        runCatching { repo.planned.linkToFocusSession(linkedPlannedId, sid) }
+                    }
                     FocusSessionService.start(context)
                     onBack()
                 }
@@ -407,4 +547,21 @@ fun TimerSelectScreen(nodeId: Long, onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/** Collapsible section header for the node-start sheet's interop panels. */
+@Composable
+private fun SectionHeader(title: String, summary: String?, expanded: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle() }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f))
+        if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.Filled.ArrowDropDown,
+            contentDescription = if (expanded) "Collapse" else "Expand",
+            modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f })
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
