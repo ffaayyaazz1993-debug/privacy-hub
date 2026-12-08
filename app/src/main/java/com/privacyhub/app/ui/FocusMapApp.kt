@@ -223,7 +223,15 @@ fun FocusMapApp() {
                             pickedNode = pickedNode)
                     }
                 }
-                composable(Routes.PLANNER) { IosScreenEnter { PlannerScreen() } }
+                composable(Routes.PLANNER) { IosScreenEnter {
+                    PlannerScreen(
+                        pickedNode = pickedNode,
+                        onPickNode = {
+                            pickReturnRoute = Routes.PLANNER
+                            nav.navigate(Routes.MAPS_PICK)
+                        },
+                        onConsumePickedNode = { pickedNode = null })
+                } }
                 composable(Routes.DETOX) { IosScreenEnter {
                     DetoxScreen(onOpenProfile = { nav.navigate(Routes.detoxProfile(it)) })
                 } }

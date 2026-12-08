@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.PlannedSessionEntity
 import com.privacyhub.app.data.db.TodoItemEntity
+import com.privacyhub.app.data.db.NodeEntity
 import com.privacyhub.app.data.db.RoutineEntity
 import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerType
@@ -179,7 +181,8 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlannerScreen() {
+fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: () -> Unit = {},
+                  onConsumePickedNode: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -193,7 +196,8 @@ fun PlannerScreen() {
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     val timeFmt = remember(is24) { SimpleDateFormat(if (is24) "HH:mm" else "h:mm a", Locale.getDefault()) }
 
-    var view by remember { mutableStateOf(PlannerView.MONTH) }
+    var viewOrdinal by rememberSaveable { mutableIntStateOf(PlannerView.MONTH.ordinal) }
+    val view = PlannerView.values()[viewOrdinal]
     var anchor by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var detailId by remember { mutableStateOf<Long?>(null) }
@@ -235,7 +239,7 @@ fun PlannerScreen() {
                     .background(
                         if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                         RoundedCornerShape(16.dp))
-                    .clickable { view = v },
+                    .clickable { viewOrdinal = v.ordinal },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -289,7 +293,7 @@ fun PlannerScreen() {
                     onBlock = { detailId = it.id },
                     onSlot = { createAt = it })
                 PlannerView.AGENDA -> AgendaList(anchor, planned, ::displayTitle, timeFmt) { detailId = it }
-                PlannerView.TODO -> TodoSection(repo, scope, snackbar)
+                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onPickNode, onConsumePickedNode)
             }
         }
 
@@ -801,14 +805,25 @@ private fun RoutinesDialog(routines: List<RoutineEntity>,
 @Composable
 private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         scope: kotlinx.coroutines.CoroutineScope,
-                        snackbar: SnackbarHostState) {
+                        snackbar: SnackbarHostState,
+                        pickedNode: NodeEntity?, onPickNode: () -> Unit,
+                        onConsumePickedNode: () -> Unit) {
     val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
-    var draft by remember { mutableStateOf("") }
+    val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
+    val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var draftNodeId by rememberSaveable { mutableStateOf(0L) }
+    val draftNode = allNodes.firstOrNull { it.id == draftNodeId }
+    LaunchedEffect(pickedNode?.id) {
+        pickedNode?.let { draftNodeId = it.id; onConsumePickedNode() }
+    }
     fun add() {
         val t = draft.trim()
         if (t.isEmpty()) return
         draft = ""
-        scope.launch { repo.todos.insert(TodoItemEntity(title = t)) }
+        val linkId = draftNodeId.takeIf { it > 0 }
+        scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = linkId)) }
+        draftNodeId = 0L
     }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -821,6 +836,15 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             Spacer(Modifier.width(8.dp))
             Button(onClick = { add() }) { Text("Add") }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onPickNode) { Text("Link node") }
+            val dn = draftNode
+            if (dn != null) {
+                Text("Node: ${dn.title}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { draftNodeId = 0L }) { Text("×") }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (todos.isEmpty()) {
@@ -831,7 +855,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 val open = todos.filter { !it.done }
                 val done = todos.filter { it.done }
                 (open + done).forEach { item ->
-                    TodoRow(item,
+                    TodoRow(item, nodeTitle = item.nodeId?.let { nodeTitles[it] },
                         onToggle = {
                             scope.launch {
                                 repo.todos.update(item.copy(
@@ -860,17 +884,22 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
 }
 
 @Composable
-private fun TodoRow(item: TodoItemEntity, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
+                    onToggle: () -> Unit, onDelete: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = item.done, onCheckedChange = { onToggle() })
-        Text(item.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                textDecoration = if (item.done) androidx.compose.ui.text.style.TextDecoration.LineThrough
-                else androidx.compose.ui.text.style.TextDecoration.None),
-            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(item.title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    textDecoration = if (item.done) androidx.compose.ui.text.style.TextDecoration.LineThrough
+                    else androidx.compose.ui.text.style.TextDecoration.None),
+                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface)
+            if (nodeTitle != null) Text(nodeTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         IconButton(onClick = onDelete) {
             Icon(Icons.Filled.Delete, contentDescription = "Delete task")
         }

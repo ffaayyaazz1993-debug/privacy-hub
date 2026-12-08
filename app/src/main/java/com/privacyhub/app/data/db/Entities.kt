@@ -540,4 +540,5 @@ data class TodoItemEntity(
     val done: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long = 0L,
+    val nodeId: Long? = null,
 )
