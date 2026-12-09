@@ -431,7 +431,6 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
 
         createTaskAt?.let { slot ->
             var title by remember(slot) { mutableStateOf("") }
-            var taskType by remember(slot) { mutableStateOf("Task") }
             var allDay by remember(slot) { mutableStateOf(true) }
             val slotDateText = SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(slot))
             val saveEnabled = title.isNotBlank()
@@ -475,16 +474,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                         placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Event", "Task", "Birthday").forEach { type ->
-                            val selected = taskType == type
-                            FilterChip(
-                                selected = selected,
-                                onClick = { taskType = type },
-                                label = { Text(type) })
-                        }
-                    }
+                    // Task-only creation sheet: Event/Birthday chips removed.
                     Spacer(Modifier.height(16.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(12.dp))
