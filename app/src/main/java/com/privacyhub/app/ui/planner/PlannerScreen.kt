@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Card
@@ -468,10 +469,10 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 day = sheetDay,
                 withDate = sheetWithDate,
                 initialTitle = sheetInitialTitle,
-                onSave = { title, allDay ->
-                    val start = if (sheetWithDate) {
-                        if (allDay) dayStartOf(sheetDay) else dayStartOf(sheetDay) + 9L * 60L * 60_000L
-                    } else null
+                onSave = { title, day, allDay ->
+                                    val start = if (sheetWithDate) {
+                                        if (allDay) dayStartOf(day) else dayStartOf(day) + 9L * 60L * 60_000L
+                                    } else null
                     scope.launch {
                         repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start, durationMinutes = 0))
                     }
@@ -1118,19 +1119,21 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
 
 /**
  * Task-only creation sheet (Google Calendar Tasks style): X close + Save on
- * top, "Add title" placeholder, All-day toggle + date (hidden when launched
- * from the Todo list - those stay unscheduled), then descriptive rows.
+ * top, "Add title" placeholder, All-day toggle + editable inline calendar
+ * (expands when toggled on, collapses after a date is picked), a repeat row
+ * that opens a "Does not repeat" options window, then the descriptive rows.
  * `withDate=false` => Save stores the task without a schedule.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Boolean) -> Unit, onDismiss: () -> Unit) {
+                            onSave: (String, Long, Boolean) -> Unit, onDismiss: () -> Unit) {
     var title by remember { mutableStateOf(initialTitle) }
+    var selectedDay by remember { mutableLongStateOf(day) }
     var allDay by remember { mutableStateOf(true) }
-    val dateText = remember(day) {
-        SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(day))
-    }
+    var showMiniCal by remember { mutableStateOf(false) }
+    var repeatChoice by remember { mutableStateOf("Does not repeat") }
+    var showRepeatPicker by remember { mutableStateOf(false) }
     val saveEnabled = title.isNotBlank()
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -1142,7 +1145,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 }
                 Button(
                     enabled = saveEnabled,
-                    onClick = { onSave(title.trim(), allDay) },
+                    onClick = { onSave(title.trim(), selectedDay, allDay) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
@@ -1165,28 +1168,53 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable {
+                        allDay = !allDay
+                        showMiniCal = allDay
+                    }) {
                     Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("All-day", style = MaterialTheme.typography.bodyMedium)
-                        Text(dateText, style = MaterialTheme.typography.labelSmall,
+                        Text(SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedDay)),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = allDay, onCheckedChange = { allDay = it })
+                    Switch(
+                        checked = allDay,
+                        onCheckedChange = {
+                            allDay = it
+                            showMiniCal = it
+                        })
+                }
+                // All-day ON -> inline editable month calendar; picking a date
+                // updates the selection and collapses the calendar again.
+                if (allDay && showMiniCal) {
+                    Spacer(Modifier.height(12.dp))
+                    InlineMonthCalendar(
+                        selectedDay = selectedDay,
+                        onSelect = { picked ->
+                            selectedDay = picked
+                            showMiniCal = false
+                        })
                 }
             }
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showRepeatPicker = true }) {
                 Icon(Icons.Outlined.Event, contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
-                Text("Does not repeat", style = MaterialTheme.typography.bodyMedium)
+                Text(repeatChoice, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f))
+                Text("▾", style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
@@ -1218,6 +1246,107 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("My Tasks", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+
+    if (showRepeatPicker) {
+        val options = listOf("Does not repeat", "Every day", "Every week", "Every month", "Every year", "Custom")
+        AlertDialog(
+            onDismissRequest = { showRepeatPicker = false },
+            title = { Text("Repeat", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    options.forEach { opt ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            repeatChoice = opt
+                            showRepeatPicker = false
+                        }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = repeatChoice == opt, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(opt, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRepeatPicker = false }) { Text("Close") }
+            })
+    }
+}
+
+/**
+ * Compact month calendar used inside the task creation sheet: month/year
+ * header with arrows, Mo..Su grid, selected day circled. Tapping a day
+ * selects it and collapses back into the sheet row.
+ */
+@Composable
+private fun InlineMonthCalendar(selectedDay: Long, onSelect: (Long) -> Unit) {
+    var anchor by remember { mutableLongStateOf(selectedDay) }
+    val cal = Calendar.getInstance()
+    Column(Modifier.fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+        .padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = {
+                cal.timeInMillis = anchor
+                cal.add(Calendar.MONTH, -1)
+                anchor = dayStartOf(cal.timeInMillis)
+            }) { Text("<", style = MaterialTheme.typography.titleLarge) }
+            Text(SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(anchor)),
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            IconButton(onClick = {
+                cal.timeInMillis = anchor
+                cal.add(Calendar.MONTH, 1)
+                anchor = dayStartOf(cal.timeInMillis)
+            }) { Text(">", style = MaterialTheme.typography.titleLarge) }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su").forEach { d ->
+                Text(d, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            }
+        }
+        val monthStart = Calendar.getInstance().apply { timeInMillis = anchor }
+        monthStart.set(Calendar.DAY_OF_MONTH, 1)
+        val firstWeekdayMondayIndex = mondayIndex(monthStart.timeInMillis)
+        val daysInMonth = monthStart.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val today = dayStartOf(System.currentTimeMillis())
+        var dayNum = 1
+        for (row in 0 until 6) {
+            Row(Modifier.fillMaxWidth()) {
+                for (col in 0 until 7) {
+                    val cellIndex = row * 7 + col
+                    if (cellIndex >= firstWeekdayMondayIndex && dayNum <= daysInMonth) {
+                        val dayTs = Calendar.getInstance().apply {
+                            timeInMillis = monthStart.timeInMillis
+                            set(Calendar.DAY_OF_MONTH, dayNum)
+                        }.timeInMillis
+                        val isSelected = dayStartOf(dayTs) == dayStartOf(selectedDay)
+                        val isToday = dayStartOf(dayTs) == today
+                        Box(Modifier.weight(1f).padding(2.dp)
+                            .size(32.dp)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                else Color.Transparent,
+                                CircleShape)
+                            .clickable { onSelect(dayStartOf(dayTs)) },
+                            contentAlignment = Alignment.Center) {
+                            Text("$dayNum",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface)
+                        }
+                        dayNum++
+                    } else {
+                        Spacer(Modifier.weight(1f).size(32.dp))
+                    }
                 }
             }
         }
