@@ -1168,28 +1168,23 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable {
-                        allDay = !allDay
-                        showMiniCal = allDay
-                    }) {
-                    Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("All-day", style = MaterialTheme.typography.bodyMedium)
-                        Text(SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedDay)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = allDay,
-                        onCheckedChange = {
-                            allDay = it
-                            showMiniCal = it
-                        })
-                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("All-day", style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedDay)),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.clickable { showMiniCal = true })
+                                    }
+                                    Switch(
+                                        checked = allDay,
+                                        onCheckedChange = { allDay = it })
+                                }
                 // All-day ON -> inline editable month calendar; picking a date
                 // updates the selection and collapses the calendar again.
                 if (allDay && showMiniCal) {
