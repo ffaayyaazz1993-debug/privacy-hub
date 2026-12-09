@@ -1134,6 +1134,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
     var selectedDay by remember { mutableLongStateOf(day) }
     var allDay by remember { mutableStateOf(true) }
     var showMiniCal by remember { mutableStateOf(false) }
+    var showAllDayCalDialog by remember { mutableStateOf(false) }
     var repeatChoice by remember { mutableStateOf("Does not repeat") }
     var showRepeatPicker by remember { mutableStateOf(false) }
     var showCustomRecurrence by remember { mutableStateOf(false) }
@@ -1193,20 +1194,29 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                             SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedDay)),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.clickable { showMiniCal = true })
+                                            modifier = Modifier.clickable { showAllDayCalDialog = true })
                                     }
                                     Switch(
                                         checked = allDay,
                                         onCheckedChange = { allDay = it })
                                 }
-            // Calendar opens only on date-text tap (independent of switch state).
-            if (showMiniCal) {
-                Spacer(Modifier.height(12.dp))
-                InlineMonthCalendar(
-                    selectedDay = selectedDay,
-                    onSelect = { picked ->
-                        selectedDay = picked
-                        showMiniCal = false
+            // Calendar popup on date-text tap (independent of switch state).
+            if (showAllDayCalDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAllDayCalDialog = false },
+                    title = { Text("Select date", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            InlineMonthCalendar(
+                                selectedDay = selectedDay,
+                                onSelect = { picked ->
+                                    selectedDay = picked
+                                    showAllDayCalDialog = false
+                                })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showAllDayCalDialog = false }) { Text("Close") }
                     })
             }
             Spacer(Modifier.height(16.dp))
