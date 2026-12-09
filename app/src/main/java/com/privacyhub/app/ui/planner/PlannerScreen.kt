@@ -469,12 +469,14 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 day = sheetDay,
                 withDate = sheetWithDate,
                 initialTitle = sheetInitialTitle,
-                onSave = { title, day, allDay ->
-                                    val start = if (sheetWithDate) {
-                                        if (allDay) dayStartOf(day) else dayStartOf(day) + 9L * 60L * 60_000L
-                                    } else null
+                onSave = { title, day, allDay, deadlineDay, hasDeadline, details ->
+                    val start = if (sheetWithDate) {
+                        if (allDay) dayStartOf(day) else dayStartOf(day) + 9L * 60L * 60_000L
+                    } else null
+                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
                     scope.launch {
-                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start, durationMinutes = 0))
+                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
+                            durationMinutes = 0, deadlineAt = deadline, details = details))
                     }
                     sheetOpen = false
                 },
@@ -1127,7 +1129,7 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long, Boolean) -> Unit, onDismiss: () -> Unit) {
+                            onSave: (String, Long, Boolean, Long, Boolean, String) -> Unit, onDismiss: () -> Unit) {
     var title by remember { mutableStateOf(initialTitle) }
     var selectedDay by remember { mutableLongStateOf(day) }
     var allDay by remember { mutableStateOf(true) }
@@ -1141,10 +1143,16 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
     var repeatEndType by remember { mutableStateOf("Never") }
     var repeatEndDate by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
     var repeatOccurrences by remember { mutableStateOf(1) }
+    var hasDeadline by remember { mutableStateOf(false) }
+    var showDeadlineDialog by remember { mutableStateOf(false) }
+    var deadlineDay by remember { mutableLongStateOf(day) }
+    var deadlineLabel by remember { mutableStateOf("") }
+    var showDetailsDialog by remember { mutableStateOf(false) }
+    var detailsText by remember { mutableStateOf("") }
     val saveEnabled = title.isNotBlank()
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)
             .verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = onDismiss) {
@@ -1152,7 +1160,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 }
                 Button(
                     enabled = saveEnabled,
-                    onClick = { onSave(title.trim(), selectedDay, allDay) },
+                    onClick = { onSave(title.trim(), selectedDay, allDay, deadlineDay, hasDeadline, detailsText) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
@@ -1163,7 +1171,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     Text("Save")
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -1171,9 +1179,9 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth())
             // Task-only creation sheet: Event/Birthday chips removed.
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
             Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
                                         modifier = Modifier.size(20.dp),
@@ -1215,29 +1223,88 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 Text("▾", style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(6.dp))
             HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showDeadlineDialog = true }) {
                 Icon(Icons.Outlined.Schedule, contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
-                Text("Add deadline", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f)) {
+                    Text("Add deadline", style = MaterialTheme.typography.bodyMedium)
+                    Text(deadlineLabel.ifEmpty { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(deadlineDay)) },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Outlined.Event, contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(16.dp))
+            // Deadline date picker popup window.
+            if (showDeadlineDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeadlineDialog = false },
+                    title = { Text("Select date", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            InlineMonthCalendar(
+                                selectedDay = deadlineDay,
+                                onSelect = { picked ->
+                                    deadlineDay = picked
+                                    deadlineLabel = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(picked))
+                                    hasDeadline = true
+                                    showDeadlineDialog = false
+                                })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showDeadlineDialog = false }) { Text("Close") }
+                    })
+            }
+            Spacer(Modifier.height(6.dp))
             HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showDetailsDialog = true }) {
                 Icon(Icons.Outlined.Details, contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
-                Text("Add details", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f)) {
+                    Text("Add details", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (detailsText.isNotBlank()) detailsText else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Outlined.Event, contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(16.dp))
+            // Details text input dialog.
+            if (showDetailsDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDetailsDialog = false },
+                    title = { Text("Details", fontWeight = FontWeight.Bold) },
+                    text = {
+                        OutlinedTextField(
+                            value = detailsText,
+                            onValueChange = { detailsText = it },
+                            singleLine = false,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth().height(120.dp))
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showDetailsDialog = false }) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDetailsDialog = false }) { Text("Cancel") }
+                    })
+            }
+            Spacer(Modifier.height(6.dp))
             HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ListAlt, contentDescription = null,
                     modifier = Modifier.size(20.dp),

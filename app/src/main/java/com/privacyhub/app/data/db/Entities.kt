@@ -545,4 +545,6 @@ data class TodoItemEntity(
     val nodeId: Long? = null,
     val scheduledAt: Long? = null,
     val durationMinutes: Int = 25,
+    val deadlineAt: Long? = null,
+    val details: String = "",
 )
