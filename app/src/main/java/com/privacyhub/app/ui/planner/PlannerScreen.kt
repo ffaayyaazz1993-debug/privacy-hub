@@ -27,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -94,7 +96,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class PlannerView { MONTH, WEEK, DAY, AGENDA, TODO }
+private enum class PlannerView { MONTH, WEEK, DAY, TODO }
 
 private const val DAY_MS = 86_400_000L
 private const val HOUR_DP = 52f
@@ -138,7 +140,6 @@ private fun shiftAnchor(anchor: Long, view: PlannerView, dir: Int): Long {
         PlannerView.MONTH -> c.add(Calendar.MONTH, dir)
         PlannerView.WEEK -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
         PlannerView.DAY -> c.add(Calendar.DAY_OF_YEAR, dir)
-        PlannerView.AGENDA -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
         PlannerView.TODO -> c.add(Calendar.DAY_OF_YEAR, dir)
     }
     return dayStartOf(c.timeInMillis)
@@ -153,7 +154,6 @@ private fun periodTitle(view: PlannerView, anchor: Long): String = when (view) {
         f.format(Date(start)) + " - " + f.format(Date(end))
     }
     PlannerView.DAY -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(anchor))
-    PlannerView.AGENDA -> "From " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(anchor))
     PlannerView.TODO -> "To-do"
 }
 
@@ -247,35 +247,60 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 TextButton(onClick = { anchor = dayStartOf(System.currentTimeMillis()) }) { Text("Today") }
                 TextButton(onClick = { showRoutines = true }) { Text("Routines") }
             }
-    // Equal segments, label centred in its own segment. Hand-rolled because
-    // the stock SegmentedButton reserves a leading check icon when selected:
-    // "Agenda" plus icon is as wide as its segment, which shoved the text
-    // flush against the right corner instead of centring it.
+    // Calendar (Month/Week/Day) via dropdown; Todo stays a plain segment next to it.
+    var calExpanded by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().height(36.dp)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PlannerView.values().forEach { v ->
-            val selected = view == v
-            Box(
-                Modifier.weight(1f).fillMaxSize()
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        RoundedCornerShape(16.dp))
-                    .clickable { viewOrdinal = v.ordinal },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    v.name.lowercase().replaceFirstChar { it.titlecase() },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
+        val calSelected = view != PlannerView.TODO
+        Box(
+            Modifier.weight(if (calSelected) 1f else 1.4f).fillMaxSize()
+                .background(
+                    if (calSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(16.dp))
+                .clickable { calExpanded = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "Calendar ▾",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (calSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            DropdownMenu(expanded = calExpanded, onDismissRequest = { calExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Month") },
+                    onClick = { viewOrdinal = PlannerView.MONTH.ordinal; calExpanded = false })
+                DropdownMenuItem(
+                    text = { Text("Week") },
+                    onClick = { viewOrdinal = PlannerView.WEEK.ordinal; calExpanded = false })
+                DropdownMenuItem(
+                    text = { Text("Day") },
+                    onClick = { viewOrdinal = PlannerView.DAY.ordinal; calExpanded = false })
             }
+        }
+        val todoSelected = view == PlannerView.TODO
+        Box(
+            Modifier.weight(if (todoSelected) 1f else 0.7f).fillMaxSize()
+                .background(
+                    if (todoSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    RoundedCornerShape(16.dp))
+                .clickable { viewOrdinal = PlannerView.TODO.ordinal },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "Todo",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (todoSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
             Spacer(Modifier.height(8.dp))
@@ -350,7 +375,6 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
                     onBlock = { detailId = it.id },
                     onSlot = { if (intraEnabled) createTaskAt = it })
-                PlannerView.AGENDA -> AgendaList(anchor, planned, ::displayTitle, timeFmt) { detailId = it }
                 PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled)
             }
         }
@@ -617,27 +641,7 @@ private fun AgendaRow(p: PlannedSessionEntity, title: String, timeFmt: SimpleDat
     }
 }
 
-@Composable
-private fun AgendaList(anchor: Long, planned: List<PlannedSessionEntity>,
-                       titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
-                       onBlock: (Long) -> Unit) {
-    val upcoming = planned.filter { it.scheduledAt >= anchor }.sortedBy { it.scheduledAt }
-    val groups = upcoming.groupBy { dayStartOf(it.scheduledAt) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        if (groups.isEmpty()) {
-            Text("Nothing planned from this day.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        groups.forEach { (day, sessions) ->
-            Text(SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date(day)),
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(vertical = 8.dp))
-            sessions.forEach { p -> AgendaRow(p, titleOf(p), timeFmt) { onBlock(p.id) } }
-        }
-        Spacer(Modifier.height(16.dp))
-    }
-}
+
 
 @Composable
 private fun MonthGrid(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
