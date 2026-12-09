@@ -1164,11 +1164,10 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth())
             // Task-only creation sheet: Event/Birthday chips removed.
-            if (withDate) {
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
                                         modifier = Modifier.size(20.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1185,16 +1184,15 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                         checked = allDay,
                                         onCheckedChange = { allDay = it })
                                 }
-                // Calendar opens only on date-text tap (independent of switch state).
-                if (showMiniCal) {
-                    Spacer(Modifier.height(12.dp))
-                    InlineMonthCalendar(
-                        selectedDay = selectedDay,
-                        onSelect = { picked ->
-                            selectedDay = picked
-                            showMiniCal = false
-                        })
-                }
+            // Calendar opens only on date-text tap (independent of switch state).
+            if (showMiniCal) {
+                Spacer(Modifier.height(12.dp))
+                InlineMonthCalendar(
+                    selectedDay = selectedDay,
+                    onSelect = { picked ->
+                        selectedDay = picked
+                        showMiniCal = false
+                    })
             }
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
