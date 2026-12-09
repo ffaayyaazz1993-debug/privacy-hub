@@ -1134,6 +1134,13 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
     var showMiniCal by remember { mutableStateOf(false) }
     var repeatChoice by remember { mutableStateOf("Does not repeat") }
     var showRepeatPicker by remember { mutableStateOf(false) }
+    var showCustomRecurrence by remember { mutableStateOf(false) }
+    var repeatEvery by remember { mutableStateOf(1) }
+    var repeatUnit by remember { mutableStateOf("Week") }
+    var selectedWeekdays by remember { mutableStateOf(booleanArrayOf(false, false, false, true, false, false, false)) }
+    var repeatEndType by remember { mutableStateOf("Never") }
+    var repeatEndDate by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
+    var repeatOccurrences by remember { mutableStateOf(1) }
     val saveEnabled = title.isNotBlank()
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -1243,7 +1250,26 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
         }
     }
 
-    if (showRepeatPicker) {
+    if (showCustomRecurrence) {
+        CustomRecurrencePicker(
+            onDone = { every, unit, weekdays, endType, endDate, occurrences ->
+                repeatEvery = every
+                repeatUnit = unit
+                selectedWeekdays = weekdays
+                repeatEndType = endType
+                repeatEndDate = endDate
+                repeatOccurrences = occurrences
+                repeatChoice = buildCustomLabel(every, unit, weekdays, endType, endDate, occurrences)
+                showCustomRecurrence = false
+            },
+            onCancel = { showCustomRecurrence = false },
+            initialEvery = repeatEvery,
+            initialUnit = repeatUnit,
+            initialWeekdays = selectedWeekdays,
+            initialEndType = repeatEndType,
+            initialEndDate = repeatEndDate,
+            initialOccurrences = repeatOccurrences)
+    } else if (showRepeatPicker) {
         val options = listOf("Does not repeat", "Every day", "Every week", "Every month", "Every year", "Custom")
         AlertDialog(
             onDismissRequest = { showRepeatPicker = false },
@@ -1252,8 +1278,13 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     options.forEach { opt ->
                         Row(Modifier.fillMaxWidth().clickable {
-                            repeatChoice = opt
-                            showRepeatPicker = false
+                            if (opt == "Custom") {
+                                showRepeatPicker = false
+                                showCustomRecurrence = true
+                            } else {
+                                repeatChoice = opt
+                                showRepeatPicker = false
+                            }
                         }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = repeatChoice == opt, onClick = null)
@@ -1267,6 +1298,167 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 TextButton(onClick = { showRepeatPicker = false }) { Text("Close") }
             })
     }
+}
+
+/**
+ * Builds a human-readable label for a custom repeat rule.
+ */
+private fun buildCustomLabel(every: Int, unit: String, weekdays: BooleanArray,
+                             endType: String, endDate: Long, occurrences: Int): String {
+    val dayNames = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    val chosen = dayNames.indices.filter { weekdays[it] }.joinToString { dayNames[it] }
+    val base = "Every $every $unit" + (if (chosen.isNotBlank()) " on $chosen" else "")
+    val end = if (endType == "On") " until ${SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(endDate))}"
+        else if (endType == "After") " ($occurrences occurrence${if (occurrences > 1) "s" else ""})"
+        else ""
+    return base + end
+}
+
+/**
+ * Full-featured custom recurrence picker (Google Calendar style): repeats-every
+ * number + unit, weekday selection, and end-condition (Never / On date / After N).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomRecurrencePicker(initialEvery: Int, initialUnit: String, initialWeekdays: BooleanArray,
+                                   initialEndType: String, initialEndDate: Long, initialOccurrences: Int,
+                                   onDone: (Int, String, BooleanArray, String, Long, Int) -> Unit,
+                                   onCancel: () -> Unit) {
+    var every by remember { mutableStateOf(initialEvery) }
+    var unit by remember { mutableStateOf(initialUnit) }
+    var weekdays by remember { mutableStateOf(initialWeekdays.copyOf()) }
+    var endType by remember { mutableStateOf(initialEndType) }
+    var endDate by remember { mutableLongStateOf(initialEndDate) }
+    var occurrences by remember { mutableStateOf(initialOccurrences) }
+    var showEndCal by remember { mutableStateOf(false) }
+    val unitOptions = listOf("Day", "Week", "Month", "Year")
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("←", style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.clickable { onCancel() })
+                Text("Custom recurrence", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.height(16.dp))
+                // Repeats every
+                Text("Repeats every", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = every.toString(),
+                        onValueChange = { it.toIntOrNull()?.let { every = it.coerceAtLeast(1) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                // Inline unit selector (chips)
+                Row(Modifier.fillMaxWidth()) {
+                    unitOptions.forEach { u ->
+                        val selected = unit == u
+                        Box(Modifier.weight(1f)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                RoundedCornerShape(8.dp))
+                            .clickable { unit = u },
+                            contentAlignment = Alignment.Center) {
+                            Text(u, style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center)
+                        }
+                        if (u != unitOptions.last()) Spacer(Modifier.width(4.dp))
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                // Repeats on
+                Text("Repeats on", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    val dayLabels = listOf("S", "M", "T", "W", "T", "F", "S")
+                    dayLabels.indices.forEach { i ->
+                        val sel = weekdays[i]
+                        Box(Modifier.weight(1f).size(36.dp)
+                            .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                CircleShape)
+                            .clickable { weekdays[i] = !weekdays[i] },
+                            contentAlignment = Alignment.Center) {
+                            Text(dayLabels[i], style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center)
+                        }
+                        if (i < dayLabels.lastIndex) Spacer(Modifier.width(4.dp))
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                // Ends
+                Text("Ends", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = endType == "Never", onClick = { endType = "Never" })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Never", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { endType = "On" }) {
+                    RadioButton(selected = endType == "On", onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("On", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.width(8.dp))
+                    Text(SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(endDate)),
+                        style = MaterialTheme.typography.bodyMedium)
+                    IconButton(onClick = { showEndCal = true }) {
+                        Icon(Icons.Outlined.Event, contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { endType = "After" }) {
+                    RadioButton(selected = endType == "After", onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("After", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedTextField(
+                        value = occurrences.toString(),
+                        onValueChange = { it.toIntOrNull()?.let { occurrences = it.coerceAtLeast(1) } },
+                        singleLine = true,
+                        modifier = Modifier.width(60.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("occurrence${if (occurrences > 1) "s" else ""}",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                // End date calendar
+                if (endType == "On" && showEndCal) {
+                    Spacer(Modifier.height(12.dp))
+                    InlineMonthCalendar(selectedDay = endDate, onSelect = { picked ->
+                        endDate = picked
+                        showEndCal = false
+                    })
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDone(every, unit, weekdays, endType, endDate, occurrences)
+            }) { Text("Done") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    )
 }
 
 /**
