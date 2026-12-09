@@ -739,23 +739,38 @@ private fun TaskBlock(title: String, scheduledAt: Long, durationMinutes: Int, ti
     }
 }
 
+/**
+ * Google-Calendar style week grid: fixed day-header row (Sun..Sat + date
+ * numbers), a left hourly time gutter, and 7 vertically-scrolling day
+ * columns with hour rules. Sessions take the left half of a day column,
+ * intra tasks the right half.
+ */
 @Composable
 private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
                         taskByDay: Map<Long, List<TodoItemEntity>>,
                         titleOf: (PlannedSessionEntity) -> String, onBlock: (Long) -> Unit) {
+    val context = LocalContext.current
+    val is24 = android.text.format.DateFormat.is24HourFormat(context)
+    val hourLabelFmt = remember(is24) { SimpleDateFormat(if (is24) "HH" else "h a", Locale.getDefault()) }
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val start = weekStartOf(anchor)
     val today = dayStartOf(System.currentTimeMillis())
     val totalH = (24 * WEEK_HOUR_DP).dp
-    Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        for (i in 0 until 7) {
-            val day = start + i * DAY_MS
-            val daySessions = byDay[day].orEmpty()
-            val dayTasks = taskByDay[day].orEmpty()
-            val lanes = lanesFor(daySessions)
-            Column(Modifier.weight(1f)) {
+    val gutterW = 44.dp
+    val density = LocalDensity.current
+    val nowMinute = minuteOfDay(System.currentTimeMillis())
+    val initialPx = with(density) { ((nowMinute / 60 - 1).coerceAtLeast(0) * WEEK_HOUR_DP).dp.roundToPx() }
+    val weekScroll = remember(anchor) { ScrollState(initialPx) }
+
+    Column(Modifier.fillMaxSize()) {
+        // Day headers: weekday + date, today highlighted; scrolls independently below.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.width(gutterW))
+            for (i in 0 until 7) {
+                val day = start + i * DAY_MS
                 Column(
-                    Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                    Modifier.weight(1f).padding(bottom = 4.dp)
                         .then(if (day == today) Modifier.background(
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(8.dp)) else Modifier),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -768,12 +783,38 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
                         fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal,
                         color = if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
-                Box(Modifier.fillMaxWidth().height(totalH)) {
+            }
+        }
+
+        Row(Modifier.fillMaxSize().verticalScroll(weekScroll)) {
+            // Left time gutter: one hourly label per row, aligned to the hour rules.
+            Column(Modifier.width(gutterW)) {
+                for (h in 0 until 24) {
+                    Box(Modifier.fillMaxWidth().height(WEEK_HOUR_DP.dp)) {
+                        Text(hourLabelFmt.format(Date(start + h * 3_600_000L)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 0.dp))
+                    }
+                }
+            }
+            // Day columns.
+            for (i in 0 until 7) {
+                val day = start + i * DAY_MS
+                val daySessions = byDay[day].orEmpty()
+                val dayTasks = taskByDay[day].orEmpty()
+                val lanes = lanesFor(daySessions)
+                Box(Modifier.weight(1f).height(totalH)) {
+                    // Hour rules + a right-edge divider for each column.
                     for (h in 0 until 24) {
                         Box(Modifier.fillMaxWidth().height(0.5.dp)
                             .offset(y = (h * WEEK_HOUR_DP).dp)
                             .background(MaterialTheme.colorScheme.outlineVariant))
                     }
+                    Box(Modifier.width(0.5.dp).height(totalH)
+                        .align(Alignment.CenterEnd)
+                        .background(MaterialTheme.colorScheme.outlineVariant))
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         daySessions.forEach { p ->
                             val (lane, laneCount) = lanes[p.id] ?: (0 to 1)
