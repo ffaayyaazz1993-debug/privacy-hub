@@ -100,7 +100,7 @@ private enum class PlannerView { MONTH, WEEK, DAY, TODO }
 
 private const val DAY_MS = 86_400_000L
 private const val HOUR_DP = 52f
-private const val WEEK_HOUR_DP = 15f
+private const val WEEK_HOUR_DP = 34f
 
 private fun statusColor(status: String): Color = when (status) {
     "COMPLETED" -> Color(0xFF2E7D32)
@@ -756,7 +756,7 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
     val start = weekStartOf(anchor)
     val today = dayStartOf(System.currentTimeMillis())
     val totalH = (24 * WEEK_HOUR_DP).dp
-    val gutterW = 44.dp
+    val gutterW = 52.dp
     val density = LocalDensity.current
     val nowMinute = minuteOfDay(System.currentTimeMillis())
     val initialPx = with(density) { ((nowMinute / 60 - 1).coerceAtLeast(0) * WEEK_HOUR_DP).dp.roundToPx() }
