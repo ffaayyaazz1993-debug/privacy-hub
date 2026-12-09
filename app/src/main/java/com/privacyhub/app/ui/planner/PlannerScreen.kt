@@ -217,7 +217,10 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var detailId by remember { mutableStateOf<Long?>(null) }
     var createAt by remember { mutableStateOf<Long?>(null) }
-    var createTaskAt by remember { mutableStateOf<Long?>(null) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var sheetDay by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
+    var sheetWithDate by remember { mutableStateOf(true) }
+    var sheetInitialTitle by remember { mutableStateOf("") }
     var showRoutines by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -321,7 +324,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 PlannerView.MONTH -> {
                     MonthGrid(anchor, byDay, intraTasksByDay) { day ->
                         anchor = day
-                        if (intraEnabled) createTaskAt = day
+                        if (intraEnabled) { sheetDay = day; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true }
                         else scope.launch { snackbar.showSnackbar("Enable Intra-operability (Settings > Planner) to add planner tasks") }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -374,8 +377,15 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 PlannerView.WEEK -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle) { detailId = it }
                 PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
                     onBlock = { detailId = it.id },
-                    onSlot = { if (intraEnabled) createTaskAt = it })
-                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled)
+                    onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
+                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled) { draft ->
+                    // Intra: open the shared task creation sheet; typed title carries over,
+                    // task stays unscheduled (Todo list only) since no date was picked.
+                    sheetInitialTitle = draft
+                    sheetDay = dayStartOf(System.currentTimeMillis())
+                    sheetWithDate = false
+                    sheetOpen = true
+                }
             }
         }
         }
@@ -453,111 +463,21 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
             }
         }
 
-        createTaskAt?.let { slot ->
-            var title by remember(slot) { mutableStateOf("") }
-            var allDay by remember(slot) { mutableStateOf(true) }
-            val slotDateText = SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(slot))
-            val saveEnabled = title.isNotBlank()
-            val sheetState = rememberModalBottomSheetState()
-            ModalBottomSheet(
-                onDismissRequest = { createTaskAt = null },
-                sheetState = sheetState) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
-                    .verticalScroll(rememberScrollState())) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        IconButton(onClick = { createTaskAt = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close")
-                        }
-                        val saveLabel = if (saveEnabled) "Save" else "Save"
-                        Button(
-                            enabled = saveEnabled,
-                            onClick = {
-                                val taskStart = dayStartOf(slot)
-                                scope.launch {
-                                    repo.todos.insert(TodoItemEntity(
-                                        title = title.trim(),
-                                        scheduledAt = if (allDay) taskStart else taskStart + 9L * 60L * 60_000L,
-                                        durationMinutes = 0))
-                                }
-                                createTaskAt = null
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
-                                contentColor = if (saveEnabled) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                            )
-                        ) {
-                            Text(saveLabel)
-                        }
+        if (sheetOpen) {
+            TaskCreateSheet(
+                day = sheetDay,
+                withDate = sheetWithDate,
+                initialTitle = sheetInitialTitle,
+                onSave = { title, allDay ->
+                    val start = if (sheetWithDate) {
+                        if (allDay) dayStartOf(sheetDay) else dayStartOf(sheetDay) + 9L * 60L * 60_000L
+                    } else null
+                    scope.launch {
+                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start, durationMinutes = 0))
                     }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth())
-                    // Task-only creation sheet: Event/Birthday chips removed.
-                    Spacer(Modifier.height(16.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("All-day", style = MaterialTheme.typography.bodyMedium)
-                            Text(slotDateText, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = allDay, onCheckedChange = { allDay = it })
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Event, contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Does not repeat", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Schedule, contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Add deadline", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Details, contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Add details", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.ListAlt, contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("My Tasks", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
+                    sheetOpen = false
+                },
+                onDismiss = { sheetOpen = false })
         }
 
         createAt?.let { slot ->
@@ -1060,8 +980,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         scope: kotlinx.coroutines.CoroutineScope,
                         snackbar: SnackbarHostState,
                         pickedNode: NodeEntity?, onAddTask: () -> Unit,
-                        onConsumePickedNode: () -> Unit,
-                        intraEnabled: Boolean = true, interEnabled: Boolean = false) {
+                                                onConsumePickedNode: () -> Unit,
+                                                intraEnabled: Boolean = true, interEnabled: Boolean = false,
+                                                onCreateTask: (String) -> Unit = {}) {
     // Intra mode keeps tasks local to Planner; inter mode treats Add as the
     // hub action that links a Mind Map node. Inter wins when both are on.
     val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
@@ -1104,15 +1025,10 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             onAddTask()
             return
         }
-        // Intra mode: pure local quick-add, never leaves the Planner.
-        if (t.isEmpty()) {
-            scope.launch { snackbar.showSnackbar("Type a task title first") }
-            return
-        }
-        val title = t
-        scope.launch { repo.todos.insert(TodoItemEntity(title = title, durationMinutes = 0)) }
-        draft = ""
-    }
+        // Intra mode: open the creation sheet instead of a plain quick-add.
+                onCreateTask(draft.trim())
+                draft = ""
+            }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -1196,6 +1112,114 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
         }
         IconButton(onClick = onDelete) {
             Icon(Icons.Filled.Delete, contentDescription = "Delete task")
+        }
+    }
+}
+
+/**
+ * Task-only creation sheet (Google Calendar Tasks style): X close + Save on
+ * top, "Add title" placeholder, All-day toggle + date (hidden when launched
+ * from the Todo list - those stay unscheduled), then descriptive rows.
+ * `withDate=false` => Save stores the task without a schedule.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
+                            onSave: (String, Boolean) -> Unit, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf(initialTitle) }
+    var allDay by remember { mutableStateOf(true) }
+    val dateText = remember(day) {
+        SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(day))
+    }
+    val saveEnabled = title.isNotBlank()
+    val sheetState = rememberModalBottomSheetState()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
+            .verticalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close")
+                }
+                Button(
+                    enabled = saveEnabled,
+                    onClick = { onSave(title.trim(), allDay) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
+                        contentColor = if (saveEnabled) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    )
+                ) {
+                    Text("Save")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            // Task-only creation sheet: Event/Birthday chips removed.
+            if (withDate) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("All-day", style = MaterialTheme.typography.bodyMedium)
+                        Text(dateText, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = allDay, onCheckedChange = { allDay = it })
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Event, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Text("Does not repeat", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Text("Add deadline", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Details, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Text("Add details", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.ListAlt, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("My Tasks", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
     }
 }
