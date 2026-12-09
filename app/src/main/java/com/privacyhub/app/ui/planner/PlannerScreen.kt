@@ -978,6 +978,7 @@ private fun RoutinesDialog(routines: List<RoutineEntity>,
 }
 
 /** To-do list: add / check off / delete (with undo) / clear completed. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         scope: kotlinx.coroutines.CoroutineScope,
@@ -992,6 +993,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
     val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
     var draft by rememberSaveable { mutableStateOf("") }
+    var selectedTodoId by remember { mutableStateOf<Long?>(null) }
     // Add always responds: with a title it stashes it and opens the zen
     // picker (insert completes on pick); with no title it opens the picker
     // first and remembers the node, so the next Add (with a title) inserts
@@ -1075,7 +1077,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                 val res = snackbar.showSnackbar("Task deleted", actionLabel = "Undo")
                                 if (res == SnackbarResult.ActionPerformed) repo.todos.insert(item)
                             }
-                        })
+                        },
+                        onClick = { selectedTodoId = item.id })
                 }
                 if (done.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -1087,12 +1090,90 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             }
         }
     }
+
+    // Todo detail bottom sheet: shows all task data on tap.
+    val todoDetail = selectedTodoId?.let { id -> todos.firstOrNull { it.id == id } }
+    if (todoDetail != null) {
+        val sheetState = rememberModalBottomSheetState()
+        ModalBottomSheet(onDismissRequest = { selectedTodoId = null }, sheetState = sheetState) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                .verticalScroll(rememberScrollState())) {
+                Text(todoDetail.title, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    textDecoration = if (todoDetail.done) androidx.compose.ui.text.style.TextDecoration.LineThrough
+                    else androidx.compose.ui.text.style.TextDecoration.None)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = todoDetail.done, onCheckedChange = {
+                        scope.launch {
+                            repo.todos.update(todoDetail.copy(
+                                done = !todoDetail.done,
+                                completedAt = if (!todoDetail.done) System.currentTimeMillis() else 0L))
+                            selectedTodoId = null
+                        }
+                    })
+                    Text(if (todoDetail.done) "Completed" else "Pending",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (todoDetail.done) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Text("Task details", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                todoDetail.scheduledAt?.let { startMs ->
+                    Text("Date: ${SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(startMs))}",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("Time: ${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startMs))}",
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (todoDetail.durationMinutes > 0) {
+                        Text("Duration: ${todoDetail.durationMinutes} min",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                todoDetail.deadlineAt?.let { deadlineMs ->
+                    Text("Deadline: ${SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(deadlineMs))}",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (todoDetail.details.isNotBlank()) {
+                    Text("Notes: ${todoDetail.details}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text("Created: ${SimpleDateFormat("d MMM yyyy · h:mm a", Locale.getDefault()).format(Date(todoDetail.createdAt))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            repo.todos.deleteById(todoDetail.id)
+                            selectedTodoId = null
+                            snackbar.showSnackbar("Task deleted")
+                        }
+                    }, modifier = Modifier.weight(1f)) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { selectedTodoId = null }, modifier = Modifier.weight(1f)) {
+                        Text("Close")
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
 }
 
 @Composable
 private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
-                    onToggle: () -> Unit, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    onToggle: () -> Unit, onDelete: () -> Unit,
+                    onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)
+        .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = item.done, onCheckedChange = { onToggle() })
         Column(Modifier.weight(1f)) {
