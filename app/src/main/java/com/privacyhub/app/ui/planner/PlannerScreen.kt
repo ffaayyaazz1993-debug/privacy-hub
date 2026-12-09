@@ -100,7 +100,7 @@ private enum class PlannerView { MONTH, WEEK, DAY, TODO }
 
 private const val DAY_MS = 86_400_000L
 private const val HOUR_DP = 52f
-private const val WEEK_HOUR_DP = 34f
+private const val WEEK_HOUR_DP = 60f
 
 private fun statusColor(status: String): Color = when (status) {
     "COMPLETED" -> Color(0xFF2E7D32)
