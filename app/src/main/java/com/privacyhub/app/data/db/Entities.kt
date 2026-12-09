@@ -137,6 +137,8 @@ data class UserSettingsEntity(
     val focusWindowEnabled: Boolean = false,
     val blackoutTransparency: Float = 0.92f,
     val theme: String = "system",
+    val plannerIntraEnabled: Boolean = true,
+    val plannerInterEnabled: Boolean = false,
 )
 
 /** A recall question attached to one mind-map node. Extensible content type for future media. */
@@ -541,4 +543,6 @@ data class TodoItemEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long = 0L,
     val nodeId: Long? = null,
+    val scheduledAt: Long? = null,
+    val durationMinutes: Int = 25,
 )

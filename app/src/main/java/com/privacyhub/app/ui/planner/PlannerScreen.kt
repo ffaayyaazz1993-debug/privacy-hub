@@ -30,6 +30,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -60,7 +62,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.AccessAlarm
+import androidx.compose.material.icons.outlined.Details
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.PlannedSessionEntity
 import com.privacyhub.app.data.db.TodoItemEntity
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.data.db.UserSettingsEntity
 import com.privacyhub.app.data.db.RoutineEntity
 import com.privacyhub.app.domain.model.SessionType
 import com.privacyhub.app.domain.model.TimerType
@@ -179,7 +188,7 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
     return result
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                   onConsumePickedNode: () -> Unit = {}) {
@@ -189,9 +198,15 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     val snackbar = remember { SnackbarHostState() }
     val routines by repo.routines.observeAll().collectAsStateWithLifecycle(emptyList())
     val planned by repo.planned.observeAll().collectAsStateWithLifecycle(emptyList())
+    val tasks by repo.todos.observeScheduled().collectAsStateWithLifecycle(emptyList())
     val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
     val manager = remember(repo) { FocusSessionManager(repo) }
+    val plannerSettings by repo.observeSettings()
+        .collectAsStateWithLifecycle(UserSettingsEntity())
+    val intraEnabled = plannerSettings.plannerIntraEnabled
+    val interEnabled = plannerSettings.plannerInterEnabled
+    val plannerBlocked = !intraEnabled && !interEnabled
 
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     val timeFmt = remember(is24) { SimpleDateFormat(if (is24) "HH:mm" else "h:mm a", Locale.getDefault()) }
@@ -202,6 +217,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var detailId by remember { mutableStateOf<Long?>(null) }
     var createAt by remember { mutableStateOf<Long?>(null) }
+    var createTaskAt by remember { mutableStateOf<Long?>(null) }
     var showRoutines by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -210,11 +226,20 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     }
 
     val byDay = remember(planned) { planned.groupBy { dayStartOf(it.scheduledAt) } }
+    val tasksByDay = remember(tasks) {
+        tasks.filter { it.scheduledAt != null }.groupBy { dayStartOf(it.scheduledAt!!) }
+    }
+    // Intra-only surfaces (task dots/blocks/list) respect the intra toggle; inter
+    // mode keeps the planned-session calendar shared with the rest of the app.
+    val intraTasksByDay = if (intraEnabled) tasksByDay else emptyMap()
     val nodeTitle = remember(nodes) { nodes.associate { it.id to it.title } }
     fun displayTitle(p: PlannedSessionEntity): String =
         p.title.ifBlank { nodeTitle[p.nodeId] ?: "Session" }
 
     Box(Modifier.fillMaxSize()) {
+        if (plannerBlocked) {
+            PlannerBlockedPanel()
+        } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Planner", style = MaterialTheme.typography.headlineMedium,
@@ -269,9 +294,42 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
 
             when (view) {
                 PlannerView.MONTH -> {
-                    MonthGrid(anchor, byDay) { day -> anchor = day }
+                    MonthGrid(anchor, byDay, intraTasksByDay) { day ->
+                        anchor = day
+                        if (intraEnabled) createTaskAt = day
+                        else scope.launch { snackbar.showSnackbar("Enable Intra-operability (Settings > Planner) to add planner tasks") }
+                    }
                     Spacer(Modifier.height(10.dp))
                     val daySessions = byDay[anchor].orEmpty().sortedBy { it.scheduledAt }
+                    val dayTasks = intraTasksByDay[anchor].orEmpty().sortedBy { it.scheduledAt }
+                    if (intraEnabled) {
+                    Text("Tasks - " + SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(anchor)),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                        if (dayTasks.isEmpty()) Text("No planner tasks for this day.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else dayTasks.forEach { task ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = task.done, onCheckedChange = { checked ->
+                                    scope.launch { repo.todos.update(task.copy(done = checked,
+                                        completedAt = if (checked) System.currentTimeMillis() else 0L)) }
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Text(task.title, style = MaterialTheme.typography.bodyMedium,
+                                        textDecoration = if (task.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                                    Text(task.scheduledAt?.let {
+                                            timeFmt.format(Date(it)) + (if (task.durationMinutes > 0) " - ${task.durationMinutes}m" else "")
+                                        } ?: "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    }
                     Text("Sessions - " + SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(anchor)),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
@@ -288,13 +346,14 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                         Spacer(Modifier.height(12.dp))
                     }
                 }
-                PlannerView.WEEK -> WeekColumns(anchor, byDay, ::displayTitle) { detailId = it }
-                PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
+                PlannerView.WEEK -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle) { detailId = it }
+                PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
                     onBlock = { detailId = it.id },
-                    onSlot = { createAt = it })
+                    onSlot = { if (intraEnabled) createTaskAt = it })
                 PlannerView.AGENDA -> AgendaList(anchor, planned, ::displayTitle, timeFmt) { detailId = it }
-                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode)
+                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled)
             }
+        }
         }
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
@@ -366,6 +425,123 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+
+        createTaskAt?.let { slot ->
+            var title by remember(slot) { mutableStateOf("") }
+            var taskType by remember(slot) { mutableStateOf("Task") }
+            var allDay by remember(slot) { mutableStateOf(true) }
+            val slotDateText = SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(slot))
+            val saveEnabled = title.isNotBlank()
+            val sheetState = rememberModalBottomSheetState()
+            ModalBottomSheet(
+                onDismissRequest = { createTaskAt = null },
+                sheetState = sheetState) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
+                    .verticalScroll(rememberScrollState())) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        IconButton(onClick = { createTaskAt = null }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close")
+                        }
+                        val saveLabel = if (saveEnabled) "Save" else "Save"
+                        Button(
+                            enabled = saveEnabled,
+                            onClick = {
+                                val taskStart = dayStartOf(slot)
+                                scope.launch {
+                                    repo.todos.insert(TodoItemEntity(
+                                        title = title.trim(),
+                                        scheduledAt = if (allDay) taskStart else taskStart + 9L * 60L * 60_000L,
+                                        durationMinutes = 0))
+                                }
+                                createTaskAt = null
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
+                                contentColor = if (saveEnabled) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                            )
+                        ) {
+                            Text(saveLabel)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Event", "Task", "Birthday").forEach { type ->
+                            val selected = taskType == type
+                            FilterChip(
+                                selected = selected,
+                                onClick = { taskType = type },
+                                label = { Text(type) })
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("All-day", style = MaterialTheme.typography.bodyMedium)
+                            Text(slotDateText, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = allDay, onCheckedChange = { allDay = it })
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Event, contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Does not repeat", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Schedule, contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Add deadline", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Details, contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Add details", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.ListAlt, contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("My Tasks", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
         }
@@ -474,7 +650,8 @@ private fun AgendaList(anchor: Long, planned: List<PlannedSessionEntity>,
 }
 
 @Composable
-private fun MonthGrid(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>, onDay: (Long) -> Unit) {
+private fun MonthGrid(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
+                      taskByDay: Map<Long, List<TodoItemEntity>>, onDay: (Long) -> Unit) {
     val anchorMonth = Calendar.getInstance().apply { timeInMillis = anchor }.get(Calendar.MONTH)
     val firstCal = Calendar.getInstance().apply {
         timeInMillis = anchor; set(Calendar.DAY_OF_MONTH, 1)
@@ -498,7 +675,9 @@ private fun MonthGrid(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>
                     val inMonth = Calendar.getInstance().apply { timeInMillis = day }
                         .get(Calendar.MONTH) == anchorMonth
                     val daySessions = byDay[day].orEmpty()
-                    val dots = daySessions.sortedBy { statusRank(it.status) }.take(3)
+                    val dayTasks = taskByDay[day].orEmpty()
+                    val dots = daySessions.sortedBy { statusRank(it.status) }.take(2)
+                    val taskDot = dayTasks.isNotEmpty()
                     val isToday = day == today
                     val isSelected = day == anchor
                     Column(
@@ -525,6 +704,7 @@ private fun MonthGrid(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>
                             dots.forEach { s ->
                                 Box(Modifier.size(6.dp).background(statusColor(s.status), CircleShape))
                             }
+                            if (taskDot) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape))
                         }
                     }
                 }
@@ -552,7 +732,22 @@ private fun SessionBlock(p: PlannedSessionEntity, title: String, timeFmt: Simple
 }
 
 @Composable
+private fun TaskBlock(title: String, scheduledAt: Long, durationMinutes: Int, timeFmt: SimpleDateFormat,
+                      modifier: Modifier = Modifier, showTime: Boolean = true, onClick: () -> Unit,
+                      done: Boolean = false) {
+    Column(modifier.background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(6.dp))
+        .clickable { onClick() }.padding(horizontal = 6.dp, vertical = 3.dp)) {
+        Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onTertiaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textDecoration = if (done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+        if (showTime) Text(timeFmt.format(Date(scheduledAt)) + (if (durationMinutes > 0) " - ${durationMinutes}m" else ""),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f), maxLines = 1)
+    }
+}
+
+@Composable
 private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
+                        taskByDay: Map<Long, List<TodoItemEntity>>,
                         titleOf: (PlannedSessionEntity) -> String, onBlock: (Long) -> Unit) {
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val start = weekStartOf(anchor)
@@ -562,6 +757,7 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
         for (i in 0 until 7) {
             val day = start + i * DAY_MS
             val daySessions = byDay[day].orEmpty()
+            val dayTasks = taskByDay[day].orEmpty()
             val lanes = lanesFor(daySessions)
             Column(Modifier.weight(1f)) {
                 Column(
@@ -592,9 +788,20 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
                             val remaining = (1440 - startMin).coerceAtLeast(0)
                             val hDp = (minOf(p.durationMinutes, remaining) / 60f * WEEK_HOUR_DP).coerceAtLeast(18f)
                             SessionBlock(p, titleOf(p), timeFmt,
-                                modifier = Modifier.offset(x = maxWidth * lane / laneCount, y = yDp.dp)
-                                    .width(maxWidth / laneCount - 3.dp).height(hDp.dp),
+                                modifier = Modifier.offset(x = maxWidth / 2 * lane / laneCount, y = yDp.dp)
+                                    .width(maxWidth / 2 / laneCount - 2.dp).height(hDp.dp),
                                 showTime = false) { onBlock(p.id) }
+                        }
+                        dayTasks.forEach { t ->
+                            val at = t.scheduledAt ?: return@forEach
+                            val startMin = minuteOfDay(at)
+                            val yDp = (startMin / 60f) * WEEK_HOUR_DP
+                            val remaining = (1440 - startMin).coerceAtLeast(0)
+                            val hDp = (minOf(t.durationMinutes, remaining) / 60f * WEEK_HOUR_DP).coerceAtLeast(18f)
+                            TaskBlock(t.title, at, t.durationMinutes, timeFmt,
+                                modifier = Modifier.offset(x = maxWidth / 2, y = yDp.dp)
+                                    .width(maxWidth / 2 - 2.dp).height(hDp.dp),
+                                showTime = false, done = t.done, onClick = { })
                         }
                     }
                 }
@@ -604,7 +811,7 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
 }
 
 @Composable
-private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, tick: Long,
+private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, dayTasks: List<TodoItemEntity>, tick: Long,
                         titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
                         onBlock: (PlannedSessionEntity) -> Unit, onSlot: (Long) -> Unit) {
     val density = LocalDensity.current
@@ -654,9 +861,20 @@ private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, t
                     val remaining = (1440 - startMin).coerceAtLeast(0)
                     val hDp = (minOf(p.durationMinutes, remaining) / 60f * HOUR_DP).coerceAtLeast(30f)
                     SessionBlock(p, titleOf(p), timeFmt,
-                        modifier = Modifier.offset(x = maxWidth * lane / laneCount, y = yDp.dp)
-                            .width(maxWidth / laneCount - 4.dp).height(hDp.dp),
+                        modifier = Modifier.offset(x = maxWidth / 2 * lane / laneCount, y = yDp.dp)
+                            .width(maxWidth / 2 / laneCount - 3.dp).height(hDp.dp),
                         showTime = true) { onBlock(p) }
+                }
+                dayTasks.forEach { t ->
+                    val at = t.scheduledAt ?: return@forEach
+                    val startMin = minuteOfDay(at)
+                    val yDp = (startMin / 60f) * HOUR_DP
+                    val remaining = (1440 - startMin).coerceAtLeast(0)
+                    val hDp = (minOf(t.durationMinutes, remaining) / 60f * HOUR_DP).coerceAtLeast(30f)
+                    TaskBlock(t.title, at, t.durationMinutes, timeFmt,
+                        modifier = Modifier.offset(x = maxWidth / 2, y = yDp.dp)
+                            .width(maxWidth / 2 - 3.dp).height(hDp.dp),
+                        showTime = true, done = t.done, onClick = { })
                 }
             }
         }
@@ -807,7 +1025,10 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         scope: kotlinx.coroutines.CoroutineScope,
                         snackbar: SnackbarHostState,
                         pickedNode: NodeEntity?, onAddTask: () -> Unit,
-                        onConsumePickedNode: () -> Unit) {
+                        onConsumePickedNode: () -> Unit,
+                        intraEnabled: Boolean = true, interEnabled: Boolean = false) {
+    // Intra mode keeps tasks local to Planner; inter mode treats Add as the
+    // hub action that links a Mind Map node. Inter wins when both are on.
     val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
     val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
@@ -842,8 +1063,20 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             pendingNodeId = 0L
             return
         }
-        if (t.isNotEmpty()) pendingTitle = t
-        onAddTask()
+        if (interEnabled) {
+            // Inter mode: stash title; the picked node completes the insert.
+            if (t.isNotEmpty()) pendingTitle = t
+            onAddTask()
+            return
+        }
+        // Intra mode: pure local quick-add, never leaves the Planner.
+        if (t.isEmpty()) {
+            scope.launch { snackbar.showSnackbar("Type a task title first") }
+            return
+        }
+        val title = t
+        scope.launch { repo.todos.insert(TodoItemEntity(title = title, durationMinutes = 0)) }
+        draft = ""
     }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -856,7 +1089,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             Spacer(Modifier.width(8.dp))
             Button(onClick = { add() }) { Text("Add") }
         }
-        val pn = pendingNode
+        val pn = if (interEnabled) pendingNode else null
         if (pn != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Node: ${pn.title}", style = MaterialTheme.typography.bodySmall,
@@ -874,7 +1107,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 val open = todos.filter { !it.done }
                 val done = todos.filter { it.done }
                 (open + done).forEach { item ->
-                    TodoRow(item, nodeTitle = item.nodeId?.let { nodeTitles[it] },
+                    TodoRow(item, nodeTitle = if (interEnabled) item.nodeId?.let { nodeTitles[it] } else null,
                         onToggle = {
                             scope.launch {
                                 repo.todos.update(item.copy(
@@ -915,12 +1148,39 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
                     else androidx.compose.ui.text.style.TextDecoration.None),
                 color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.onSurface)
-            if (nodeTitle != null) Text(nodeTitle,
+            val taskMeta = buildList {
+                item.scheduledAt?.let {
+                    add(SimpleDateFormat("d MMM · h:mm a", Locale.getDefault()).format(Date(it)) +
+                        if (item.durationMinutes > 0) " · ${item.durationMinutes}m" else "")
+                }
+                nodeTitle?.let { add("Node: $it") }
+            }.joinToString(" · ")
+            if (taskMeta.isNotBlank()) Text(taskMeta,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onDelete) {
             Icon(Icons.Filled.Delete, contentDescription = "Delete task")
         }
+    }
+}
+
+/**
+ * Shown when both Planner modes are off. Intra = self-contained planner,
+ * Inter = linked hub; with neither on, Planner holds no usable role.
+ */
+@Composable
+private fun PlannerBlockedPanel() {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Planner is off",
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("Turn on Intra-operability or Inter-operability in Settings > Planner to use this section.",
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

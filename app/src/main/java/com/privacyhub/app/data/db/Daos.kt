@@ -175,6 +175,7 @@ interface RoutineDao {
 @Dao
 interface TodoItemDao {
     @Query("SELECT * FROM todo_items ORDER BY createdAt ASC") fun observeAll(): Flow<List<TodoItemEntity>>
+    @Query("SELECT * FROM todo_items WHERE scheduledAt IS NOT NULL ORDER BY scheduledAt ASC") fun observeScheduled(): Flow<List<TodoItemEntity>>
     @Insert suspend fun insert(t: TodoItemEntity): Long
     @Update suspend fun update(t: TodoItemEntity)
     @Delete suspend fun delete(t: TodoItemEntity)
