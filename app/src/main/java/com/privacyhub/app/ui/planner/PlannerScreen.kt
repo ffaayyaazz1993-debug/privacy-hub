@@ -1185,9 +1185,8 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                         checked = allDay,
                                         onCheckedChange = { allDay = it })
                                 }
-                // All-day ON -> inline editable month calendar; picking a date
-                // updates the selection and collapses the calendar again.
-                if (allDay && showMiniCal) {
+                // Calendar opens only on date-text tap (independent of switch state).
+                if (showMiniCal) {
                     Spacer(Modifier.height(12.dp))
                     InlineMonthCalendar(
                         selectedDay = selectedDay,
