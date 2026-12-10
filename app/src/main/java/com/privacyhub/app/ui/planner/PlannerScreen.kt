@@ -506,18 +506,21 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
         }
     }
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { anchor = shiftAnchor(anchor, view, -1) }) {
-                    Text("<", style = MaterialTheme.typography.titleLarge)
-                }
-                Text(periodTitle(view, anchor),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                TextButton(onClick = { anchor = shiftAnchor(anchor, view, 1) }) {
-                    Text(">", style = MaterialTheme.typography.titleLarge)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+                        // The < title > period row is calendar-only; the To-do view hides it.
+                        if (view != PlannerView.TODO) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { anchor = shiftAnchor(anchor, view, -1) }) {
+                                Text("<", style = MaterialTheme.typography.titleLarge)
+                            }
+                            Text(periodTitle(view, anchor),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { anchor = shiftAnchor(anchor, view, 1) }) {
+                                Text(">", style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
+                        }
+                        Spacer(Modifier.height(6.dp))
 
             when (view) {
                 PlannerView.MONTH -> {
