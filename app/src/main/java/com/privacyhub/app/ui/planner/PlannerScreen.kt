@@ -1273,16 +1273,19 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp)) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it },
-                placeholder = { Text("Add a to-do…") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { add() }),
-                modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = { showProjectDialog = true }) { Text("Add Project") }
-        }
+                    modifier = Modifier.padding(horizontal = 12.dp)) {
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it },
+                        placeholder = { Text("Add a to-do…") }, singleLine = true,
+                        shape = RoundedCornerShape(percent = 50),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { add() }),
+                        modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(onClick = { showProjectDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "Add project")
+                    }
+                }
         val pn = if (interEnabled) pendingNode else null
         if (pn != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
