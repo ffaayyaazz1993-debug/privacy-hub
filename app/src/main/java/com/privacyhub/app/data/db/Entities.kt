@@ -554,8 +554,10 @@ data class TodoItemEntity(
     val listId: Long = 1L,
     // Minutes before deadlineAt the reminder fires; 0 = no reminder.
     val reminderMinutes: Int = 0,
-    // Owning project (null = all-projects view). Used by My Projects switcher.
+    // Owning project (null = not in a project). My Projects list + project detail view.
     val projectId: Long? = null,
+    // Subtasks as JSON [{"t":"text","d":done}, ...]; blank = none.
+    val subtasks: String = "",
 )
 
 /** User-created task list (Google Calendar's "My Tasks" list). */

@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -83,6 +84,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -195,6 +197,35 @@ internal fun decodeRepeatRule(rule: String, fallbackDate: Long): DecodedRepeat {
         "N_YEARLY" -> DecodedRepeat("Custom", core.getOrNull(1)?.toIntOrNull() ?: 1, "Year", BooleanArray(7), endType, endDate, occurrences)
         else -> none
     }
+}
+
+/** Subtasks persist as JSON [{"t":"text","d":done}, ...]; blank = none. */
+internal fun decodeSubtasks(json: String): List<Pair<String, Boolean>> {
+    if (json.isBlank()) return emptyList()
+    return try {
+        val arr = org.json.JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Pair(o.optString("t"), o.optBoolean("d"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
+internal fun encodeSubtasks(items: List<Pair<String, Boolean>>): String {
+    if (items.isEmpty()) return ""
+    val arr = org.json.JSONArray()
+    items.forEach { (t, d) ->
+        arr.put(org.json.JSONObject().put("t", t).put("d", d))
+    }
+    return arr.toString()
+}
+
+/** Returns the JSON with the subtask at [index] flipped. */
+internal fun toggleSubtaskJson(json: String, index: Int): String {
+    val items = decodeSubtasks(json).toMutableList()
+    if (index !in items.indices) return json
+    items[index] = items[index].let { it.copy(second = !it.second) }
+    return encodeSubtasks(items)
 }
 
 internal fun reminderLabel(minutes: Int): String = when (minutes) {
@@ -672,19 +703,19 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 day = sheetDay,
                 withDate = sheetWithDate,
                 initialTitle = sheetInitialTitle,
-                onSave = { title, day, allDay, hour, minute, deadlineDay, hasDeadline, details, repeatRule, listId ->
-                                                    // The sheet always carries a date row, so every task created
-                                                    // here is scheduled: all-day at midnight, timed at the picked hour.
-                                                    val start = dayStartOf(day) + if (allDay) 0L else hour * 3600000L + minute * 60000L
-                                                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
-                                                    scope.launch {
-                                                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
-                                                            durationMinutes = if (allDay) 0 else 25, deadlineAt = deadline,
-                                                            details = details, repeatRule = repeatRule, listId = listId,
-                                                            projectId = sheetProjectId))
-                                                    }
-                                                    sheetOpen = false
-                                                },
+                onSave = { title, day, allDay, hour, minute, deadlineDay, hasDeadline, details, repeatRule, listId, subtasks ->
+                                                                    // The sheet always carries a date row, so every task created
+                                                                    // here is scheduled: all-day at midnight, timed at the picked hour.
+                                                                    val start = dayStartOf(day) + if (allDay) 0L else hour * 3600000L + minute * 60000L
+                                                                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
+                                                                    scope.launch {
+                                                                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
+                                                                            durationMinutes = if (allDay) 0 else 25, deadlineAt = deadline,
+                                                                            details = details, repeatRule = repeatRule, listId = listId,
+                                                                            projectId = sheetProjectId, subtasks = subtasks))
+                                                                    }
+                                                                    sheetOpen = false
+                                                                },
                 onDismiss = { sheetOpen = false })
         }
 
@@ -1249,36 +1280,26 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         onCreateTask(draft.trim(), selectedProjectId)
         draft = ""
     }
-    val visibleTodos = todos.filter { selectedProjectId == null || it.projectId == selectedProjectId }
-    Box(Modifier.fillMaxSize()) {
+    // null = My Projects list view; non-null = that project's detail view.
+        val viewProject = projects.firstOrNull { it.id == selectedProjectId }
+        Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-            // My Projects: title + left/right arrows + current project
-        Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    val projList = projects
-                    val idx = projList.indexOfFirst { it.id == selectedProjectId }
-                    val prevId = if (projList.isEmpty()) null else
-                        projList.getOrNull(if (idx < 0) projList.lastIndex else (idx - 1 + projList.size) % projList.size)?.id
-                    val nextId = if (projList.isEmpty()) null else
-                        projList.getOrNull(if (idx < 0) 0 else (idx + 1) % projList.size)?.id
-                    IconButton(onClick = { selectedProjectId = prevId }, enabled = projList.isNotEmpty()) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Previous project")
-                    }
-                    Text("My Projects", style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f))
-                    IconButton(onClick = { selectedProjectId = nextId }, enabled = projList.isNotEmpty()) {
-                                            Icon(Icons.Default.ArrowForward, contentDescription = "Next project")
-                                        }
-                                    }
-                            // Project window title: visible only while a project is open (arrow navigation).
-                            val currentProject = projects.firstOrNull { it.id == selectedProjectId }
-                            if (currentProject != null) {
-                                Text(currentProject.title, style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            // Header: "My Projects" list title, or back arrow + project title inside a project.
+                    if (viewProject == null) {
+                        Text("My Projects", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp))
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                            IconButton(onClick = { selectedProjectId = null }) {
+                                Icon(Icons.Default.ArrowBack, contentDescription = "Back to My Projects")
                             }
-                            val pn = if (interEnabled) pendingNode else null
+                            Text(viewProject.title, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    val pn = if (interEnabled) pendingNode else null
         if (pn != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Node: ${pn.title}", style = MaterialTheme.typography.bodySmall,
@@ -1288,41 +1309,77 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            if (todos.isEmpty()) {
-                Text("No to-dos yet. Add your first task above.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val open = visibleTodos.filter { !it.done }
-                                val done = visibleTodos.filter { it.done }
-                                (open + done).groupBy { it.listId }.forEach { (listId, items) ->
-                                                                    items.forEach { item ->
-                                        TodoRow(item, nodeTitle = if (interEnabled) item.nodeId?.let { nodeTitles[it] } else null,
-                        onToggle = {
-                            scope.launch {
-                                repo.todos.update(item.copy(
-                                    done = !item.done,
-                                    completedAt = if (!item.done) System.currentTimeMillis() else 0L))
+            if (viewProject == null) {
+                            // MY PROJECTS list: each project is a row; tap opens its tab.
+                            projects.forEach { p ->
+                                Row(Modifier.fillMaxWidth().clickable { selectedProjectId = p.id }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(p.title, style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.weight(1f))
+                                    Text("›", style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                        },
-                        onDelete = {
-                            scope.launch {
-                                repo.todos.deleteById(item.id)
-                                val res = snackbar.showSnackbar("Task deleted", actionLabel = "Undo")
-                                if (res == SnackbarResult.ActionPerformed) repo.todos.insert(item)
-                            }
-                        },
-                        onClick = { selectedTodoId = item.id })
-                                        }
-                                        }
-                                        if (done.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { scope.launch { repo.todos.deleteDone() } }) {
-                        Text("Clear completed (${done.size})")
+                            val unscoped = todos.filter { it.projectId == null }
+                                .sortedWith(compareBy({ it.done }, { -it.createdAt }))
+                            if (unscoped.isNotEmpty()) {
+                                Text("Tasks", style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                unscoped.forEach { item ->
+                                    TodoRow(item, nodeTitle = null,
+                                        onToggle = {
+                                            scope.launch {
+                                                repo.todos.update(item.copy(
+                                                    done = !item.done,
+                                                    completedAt = if (!item.done) System.currentTimeMillis() else 0L))
                                             }
-                                        }
-                                        Spacer(Modifier.height(12.dp))
-                                                                            }
+                                        },
+                                        onDelete = {
+                                            scope.launch {
+                                                repo.todos.deleteById(item.id)
+                                                val res = snackbar.showSnackbar("Task deleted", actionLabel = "Undo")
+                                                if (res == SnackbarResult.ActionPerformed) repo.todos.insert(item)
+                                            }
+                                        },
+                                        onClick = { selectedTodoId = item.id })
+                                }
+                            }
+                            if (projects.isEmpty() && unscoped.isEmpty()) {
+                                Text("No projects yet. Tap + to create your first project.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp))
+                            }
+                        } else {
+                            // Project tab: task cards with title, details, deadline, date and subtasks.
+                            val projectTasks = todos.filter { it.projectId == viewProject.id }
+                                .sortedWith(compareBy({ it.done }, { -it.createdAt }))
+                            if (projectTasks.isEmpty()) {
+                                Text("No tasks yet. Tap + to create a task.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp))
+                            } else {
+                                projectTasks.forEach { item ->
+                                    ProjectTaskCard(item,
+                                        onToggle = {
+                                            scope.launch {
+                                                repo.todos.update(item.copy(
+                                                    done = !item.done,
+                                                    completedAt = if (!item.done) System.currentTimeMillis() else 0L))
+                                            }
+                                        },
+                                        onSubtaskToggle = { idx ->
+                                            scope.launch {
+                                                repo.todos.update(item.copy(subtasks = toggleSubtaskJson(item.subtasks, idx)))
+                                            }
+                                        },
+                                        onClick = { selectedTodoId = item.id })
+                                }
+                            }
+                        }
                                                                         }
                                                 }
                                                                         // Plus symbol: bottom-right. Opens the Create Task / Create Project menu.
@@ -1331,11 +1388,16 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                         Icon(Icons.Default.Add, contentDescription = "Create")
                                                                                     }
                                                                                     DropdownMenu(expanded = showCreateMenu, onDismissRequest = { showCreateMenu = false }) {
-                                                                                        DropdownMenuItem(text = { Text("Create Task") },
-                                                                                            onClick = { showCreateMenu = false; add() })
-                                                                                        DropdownMenuItem(text = { Text("Create Project") },
-                                                                                            onClick = { showCreateMenu = false; showProjectDialog = true })
-                                                                                    }
+                                                                                                    if (viewProject == null) {
+                                                                                                        DropdownMenuItem(text = { Text("Create Task") },
+                                                                                                            onClick = { showCreateMenu = false; add() })
+                                                                                                        DropdownMenuItem(text = { Text("Create Project") },
+                                                                                                            onClick = { showCreateMenu = false; showProjectDialog = true })
+                                                                                                    } else {
+                                                                                                        DropdownMenuItem(text = { Text("Create Task") },
+                                                                                                            onClick = { showCreateMenu = false; add() })
+                                                                                                    }
+                                                                                                }
                                                                                 }
                                                                                 // Create Project: name the project, then the window navigates into it.
                                                                                 if (showProjectDialog) {
@@ -1465,7 +1527,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                             editingTodo = null
                                         },
                                         onDismiss = { editingTodo = null },
-                                        onSave = { _, _, _, _, _, _, _, _, _, _ -> })
+                                        onSave = { _, _, _, _, _, _, _, _, _, _, _ -> })
                     }
                 }
 
@@ -1497,10 +1559,55 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = onDelete) {
-            Icon(Icons.Filled.Delete, contentDescription = "Delete task")
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete task")
+                }
+            }
         }
-    }
-}
+
+        /**
+         * Task card for a project tab: checkbox + title card, with details, deadline,
+         * scheduled date/time, and checkable subtasks underneath.
+         */
+        @Composable
+        private fun ProjectTaskCard(item: TodoItemEntity, onToggle: () -> Unit,
+                                    onSubtaskToggle: (Int) -> Unit, onClick: () -> Unit) {
+            val subtasks = decodeSubtasks(item.subtasks)
+            val strike = TextDecoration.LineThrough
+            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                Column(Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = item.done, onCheckedChange = { onToggle() })
+                        Text(item.title, style = MaterialTheme.typography.bodyLarge,
+                            textDecoration = if (item.done) strike else null,
+                            modifier = Modifier.weight(1f))
+                    }
+                    if (item.details.isNotBlank()) {
+                        Text(item.details, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (item.deadlineAt != null) {
+                        Text("Deadline: " + SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(item.deadlineAt)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                    if (item.scheduledAt != null) {
+                        Text(SimpleDateFormat("EEE, d MMM · HH:mm", Locale.getDefault()).format(Date(item.scheduledAt)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    subtasks.forEachIndexed { i, sub ->
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, top = 1.dp)) {
+                            Checkbox(checked = sub.second, onCheckedChange = { onSubtaskToggle(i) },
+                                modifier = Modifier.size(18.dp))
+                            Text("— " + sub.first, style = MaterialTheme.typography.bodySmall,
+                                textDecoration = if (sub.second) strike else null)
+                        }
+                    }
+                }
+            }
+        }
 
 /**
  * Task-only creation sheet (Google Calendar Tasks style): X close + Save on
@@ -1512,7 +1619,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long, Boolean, Int, Int, Long, Boolean, String, String, Long) -> Unit,
+                            onSave: (String, Long, Boolean, Int, Int, Long, Boolean, String, String, Long, String) -> Unit,
                             onDismiss: () -> Unit,
                             existing: TodoItemEntity? = null,
                             onUpdate: (TodoItemEntity) -> Unit = {}) {
@@ -1549,6 +1656,11 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
         existing?.deadlineAt?.let { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(it)) } ?: "") }
     var showDetailsDialog by remember { mutableStateOf(false) }
         var detailsText by remember { mutableStateOf(existing?.details ?: "") }
+    // Subtasks editor (the task card's Subtasks / Subtitles section).
+    var subtaskDraft by remember { mutableStateOf("") }
+    val subtaskItems = remember { mutableStateListOf<Pair<String, Boolean>>()
+        .apply { addAll(decodeSubtasks(existing?.subtasks ?: "")) } }
+    var showSubtasksDialog by remember { mutableStateOf(false) }
         // Task list membership (Google Calendar's list picker).
         val repo = repository()
         val scope = rememberCoroutineScope()
@@ -1580,11 +1692,13 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                                                                                                         deadlineAt = deadline,
                                                                                                                         details = detailsText,
                                                                                                                         repeatRule = rule,
-                                                                                                                        listId = selectedListId))
-                                                                                                                } else {
-                                                                                                                    onSave(title.trim(), selectedDay, allDay, timeHour, timeMinute,
-                                                                                                                        deadlineDay, hasDeadline, detailsText, rule, selectedListId)
-                                                                                                                }
+                                                                                                                                                                                        listId = selectedListId,
+                                                                                                                                                                                        subtasks = encodeSubtasks(subtaskItems.toList())))
+                                                                                                                                                                                } else {
+                                                                                                                                                                                    onSave(title.trim(), selectedDay, allDay, timeHour, timeMinute,
+                                                                                                                                                                                        deadlineDay, hasDeadline, detailsText, rule, selectedListId,
+                                                                                                                                                                                        encodeSubtasks(subtaskItems.toList()))
+                                                                                                                                                                                }
                                                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
@@ -1849,12 +1963,60 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                             modifier = Modifier.fillMaxWidth().height(120.dp))
                     },
                     confirmButton = {
-                        TextButton(onClick = { showDetailsDialog = false }) { Text("Save") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showDetailsDialog = false }) { Text("Cancel") }
-                    })
-            }
+                                            TextButton(onClick = { showDetailsDialog = false }) { Text("Save") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { showDetailsDialog = false }) { Text("Cancel") }
+                                        })
+                                }
+                                // Subtasks / Subtitles: added lines show checkable on the task card.
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clickable { showSubtasksDialog = true }) {
+                                    Icon(Icons.Outlined.ListAlt, contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Subtasks", style = MaterialTheme.typography.bodyMedium)
+                                        Text(if (subtaskItems.isEmpty()) "None" else "${subtaskItems.size} added",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                if (showSubtasksDialog) {
+                                    AlertDialog(
+                                        onDismissRequest = { showSubtasksDialog = false },
+                                        title = { Text("Subtasks", fontWeight = FontWeight.Bold) },
+                                        text = {
+                                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                                subtaskItems.toList().forEachIndexed { i, sub ->
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text("— ${sub.first}", style = MaterialTheme.typography.bodyMedium,
+                                                            modifier = Modifier.weight(1f))
+                                                        IconButton(onClick = { subtaskItems.removeAt(i) }) {
+                                                            Icon(Icons.Filled.Close, contentDescription = "Remove subtask",
+                                                                modifier = Modifier.size(16.dp))
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(8.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    OutlinedTextField(value = subtaskDraft, onValueChange = { subtaskDraft = it },
+                                                        placeholder = { Text("Add a subtask") }, singleLine = true,
+                                                        modifier = Modifier.weight(1f))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    TextButton(enabled = subtaskDraft.isNotBlank(), onClick = {
+                                                        subtaskItems.add(subtaskDraft.trim() to false)
+                                                        subtaskDraft = ""
+                                                    }) { Text("Add") }
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = { showSubtasksDialog = false }) { Text("Done") }
+                                        })
+                                }
             // Reminder offset picker: Off / 10m / 30m / 1h / 1d before the deadline.
                         if (showReminderPicker) {
                             val options = listOf(0 to "Off", 10 to "10 minutes before", 30 to "30 minutes before",
