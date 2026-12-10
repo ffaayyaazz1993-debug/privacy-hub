@@ -1202,10 +1202,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
     val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
     // My Projects switcher
     val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
-    val projectTitles = remember(projects) { projects.associate { it.id to it.title } }
     var selectedProjectId by remember { mutableStateOf<Long?>(null) }
-    var newProjectTitle by remember { mutableStateOf("") }
-    var showProjectDialog by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
         var selectedTodoId by remember { mutableStateOf<Long?>(null) }
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
@@ -1254,39 +1251,21 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             Column(Modifier.fillMaxSize()) {
             // My Projects: title + left/right arrows + current project
         Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            Text("My Projects", style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(8.dp))
-            val projList = projects
-            val idx = projList.indexOfFirst { it.id == selectedProjectId }
-            val prevId = if (projList.isEmpty()) null else
-                projList.getOrNull(if (idx < 0) projList.lastIndex else (idx - 1 + projList.size) % projList.size)?.id
-            val nextId = if (projList.isEmpty()) null else
-                projList.getOrNull(if (idx < 0) 0 else (idx + 1) % projList.size)?.id
-            IconButton(onClick = { selectedProjectId = prevId }, enabled = projList.isNotEmpty()) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Previous project")
-            }
-            Text(projectTitles[selectedProjectId] ?: "All projects",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f))
-            IconButton(onClick = { selectedProjectId = nextId }, enabled = projList.isNotEmpty()) {
-                Icon(Icons.Default.ArrowForward, contentDescription = "Next project")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp)) {
-                    OutlinedTextField(
-                        value = draft, onValueChange = { draft = it },
-                        placeholder = { Text("Add a to-do…") }, singleLine = true,
-                        shape = RoundedCornerShape(percent = 50),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { add() }),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    val projList = projects
+                    val idx = projList.indexOfFirst { it.id == selectedProjectId }
+                    val prevId = if (projList.isEmpty()) null else
+                        projList.getOrNull(if (idx < 0) projList.lastIndex else (idx - 1 + projList.size) % projList.size)?.id
+                    val nextId = if (projList.isEmpty()) null else
+                        projList.getOrNull(if (idx < 0) 0 else (idx + 1) % projList.size)?.id
+                    IconButton(onClick = { selectedProjectId = prevId }, enabled = projList.isNotEmpty()) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Previous project")
+                    }
+                    Text("My Projects", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = { showProjectDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add project")
+                    IconButton(onClick = { selectedProjectId = nextId }, enabled = projList.isNotEmpty()) {
+                        Icon(Icons.Default.ArrowForward, contentDescription = "Next project")
                     }
                 }
         val pn = if (interEnabled) pendingNode else null
@@ -1306,12 +1285,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             } else {
                 val open = visibleTodos.filter { !it.done }
                                 val done = visibleTodos.filter { it.done }
-                                val taskLists by repo.taskLists.observeAll().collectAsStateWithLifecycle(emptyList())
-                                val listNames = remember(taskLists) { taskLists.associate { it.id to it.name } }
                                 (open + done).groupBy { it.listId }.forEach { (listId, items) ->
-                                    Text(listNames[listId] ?: "My Tasks", style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                                    items.forEach { item ->
+                                                                    items.forEach { item ->
                                         TodoRow(item, nodeTitle = if (interEnabled) item.nodeId?.let { nodeTitles[it] } else null,
                         onToggle = {
                             scope.launch {
@@ -1346,31 +1321,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                                                                     icon = { Icon(Icons.Default.Add, contentDescription = "Create task") },
                                                                     text = { Text("Create Task") })
-                                if (showProjectDialog) {
-                                    AlertDialog(
-                                        onDismissRequest = { showProjectDialog = false },
-                                        title = { Text("Add Project", fontWeight = FontWeight.Bold) },
-                                        text = {
-                                            OutlinedTextField(value = newProjectTitle, onValueChange = { newProjectTitle = it },
-                                                placeholder = { Text("Project name") }, singleLine = true,
-                                                modifier = Modifier.fillMaxWidth())
-                                        },
-                                        confirmButton = {
-                                            TextButton(onClick = {
-                                                if (newProjectTitle.isNotBlank()) {
-                                                    scope.launch {
-                                                        val pid = repo.createProject(newProjectTitle.trim())
-                                                        selectedProjectId = pid
-                                                        newProjectTitle = ""
-                                                    }
-                                                }
-                                                showProjectDialog = false
-                                            }) { Text("Create") }
-                                        },
-                                        dismissButton = { TextButton(onClick = { showProjectDialog = false }) { Text("Cancel") } }
-                                    )
-                                }
-                            }
+                                                                                                }
 
     // Todo detail bottom sheet: shows all task data on tap.
     val todoDetail = selectedTodoId?.let { id -> todos.firstOrNull { it.id == id } }
