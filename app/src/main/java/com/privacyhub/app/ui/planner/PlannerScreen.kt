@@ -1247,8 +1247,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         draft = ""
     }
     val visibleTodos = todos.filter { selectedProjectId == null || it.projectId == selectedProjectId }
-    Column(Modifier.fillMaxSize()) {
-        // My Projects: title + left/right arrows + current project
+    Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+            // My Projects: title + left/right arrows + current project
         Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             Text("My Projects", style = MaterialTheme.typography.titleMedium,
@@ -1280,7 +1281,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 keyboardActions = KeyboardActions(onDone = { add() }),
                 modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { add() }) { Text("Create Task") }
+            Button(onClick = { showProjectDialog = true }) { Text("Add Project") }
         }
         val pn = if (interEnabled) pendingNode else null
         if (pn != null) {
@@ -1330,14 +1331,15 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                             }
                                         }
                                         Spacer(Modifier.height(12.dp))
-                                    }
-                                }
-                                // Add Project: bottom-right FAB, creates a project and navigates to it.
-                                ExtendedFloatingActionButton(
-                                            onClick = { showProjectDialog = true },
-                                            modifier = Modifier.padding(16.dp),
-                                            icon = { Icon(Icons.Default.Add, contentDescription = "Add project") },
-                                            text = { Text("Add Project") })
+                                                                            }
+                                                                        }
+                                                }
+                                                                        // Create Task: bottom-right FAB, opens the shared task creation sheet.
+                                                                                                        ExtendedFloatingActionButton(
+                                                                    onClick = { add() },
+                                                                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                                                                    icon = { Icon(Icons.Default.Add, contentDescription = "Create task") },
+                                                                    text = { Text("Create Task") })
                                 if (showProjectDialog) {
                                     AlertDialog(
                                         onDismissRequest = { showProjectDialog = false },
