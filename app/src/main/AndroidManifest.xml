@@ -106,6 +106,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".ui.review.ReviewReminderReceiver" android:exported="false" />
+        <receiver android:name=".ui.planner.TodoReminderReceiver" android:exported="false" />
 
         <service
             android:name=".detox.DetoxPollService"

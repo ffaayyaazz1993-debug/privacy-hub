@@ -18,5 +18,9 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try { DetoxScheduler.scheduleAll(context) } catch (_: Exception) { } finally { pending.finish() }
         }
+        // Planner task reminders do not survive reboot; re-arm them from the DB.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try { com.privacyhub.app.ui.planner.TodoReminder.rescheduleAll(context) } catch (_: Exception) { }
+        }
     }
 }

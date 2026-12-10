@@ -182,6 +182,7 @@ interface TodoItemDao {
     @Query("DELETE FROM todo_items WHERE id = :id") suspend fun deleteById(id: Long)
     @Query("DELETE FROM todo_items WHERE done = 1") suspend fun deleteDone()
     @Query("SELECT * FROM todo_items WHERE id = :id") suspend fun get(id: Long): TodoItemEntity?
+    @Query("SELECT * FROM todo_items") suspend fun getAll(): List<TodoItemEntity>
 }
 
 @Dao

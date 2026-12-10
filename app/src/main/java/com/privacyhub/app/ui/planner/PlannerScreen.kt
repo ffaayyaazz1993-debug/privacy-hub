@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,6 +75,9 @@ import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,6 +88,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.PlannedSessionEntity
 import com.privacyhub.app.data.db.TodoItemEntity
+import com.privacyhub.app.data.db.TaskListEntity
+import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.data.db.NodeEntity
 import com.privacyhub.app.data.db.UserSettingsEntity
 import com.privacyhub.app.data.db.RoutineEntity
@@ -153,6 +159,50 @@ internal fun encodeRepeatRule(choice: String, every: Int, unit: String, weekdays
         else -> "NEVER:0"
     }
     return "$core|$end"
+}
+
+/** Decoded repeat rule, in the picker's vocabulary (Sun-first weekday array). */
+internal data class DecodedRepeat(val choice: String, val every: Int, val unit: String,
+                                  val weekdays: BooleanArray, val endType: String,
+                                  val endDate: Long, val occurrences: Int) {
+    override fun equals(other: Any?): Boolean = other is DecodedRepeat &&
+        other.choice == choice && other.every == every && other.unit == unit &&
+        other.weekdays.contentEquals(weekdays) && other.endType == endType &&
+        other.endDate == endDate && other.occurrences == occurrences
+    override fun hashCode(): Int = choice.hashCode()
+}
+
+/** Rebuilds picker state from a stored rule so Edit can pre-fill the repeat dialog. */
+internal fun decodeRepeatRule(rule: String, fallbackDate: Long): DecodedRepeat {
+    val none = DecodedRepeat("Does not repeat", 1, "Week", BooleanArray(7), "Never", fallbackDate, 1)
+    if (rule.isBlank()) return none
+    val parts = rule.split("|")
+    val core = parts[0].split(":")
+    val end = parts.getOrNull(1)?.split(":") ?: listOf("NEVER", "0")
+    val endType = if (end[0] == "ON") "On" else if (end[0] == "AFTER") "After" else "Never"
+    val endDate = if (end[0] == "ON") (end[1].toLongOrNull() ?: fallbackDate) else fallbackDate
+    val occurrences = if (end[0] == "AFTER") (end[1].toIntOrNull() ?: 1) else 1
+    fun bools(iso: Set<Int>) = BooleanArray(7) { i -> if (i == 0) 7 in iso else i in iso }
+    fun isos(idx: Int) = core.getOrNull(idx).orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+    return when (core[0]) {
+        "DAILY" -> DecodedRepeat("Every day", 1, "Day", BooleanArray(7), endType, endDate, occurrences)
+        "WEEKLY" -> DecodedRepeat("Every week", 1, "Week", bools(isos(1)), endType, endDate, occurrences)
+        "MONTHLY" -> DecodedRepeat("Every month", 1, "Month", BooleanArray(7), endType, endDate, occurrences)
+        "YEARLY" -> DecodedRepeat("Every year", 1, "Year", BooleanArray(7), endType, endDate, occurrences)
+        "N_DAILY" -> DecodedRepeat("Custom", core.getOrNull(1)?.toIntOrNull() ?: 1, "Day", BooleanArray(7), endType, endDate, occurrences)
+        "N_WEEKLY" -> DecodedRepeat("Custom", core.getOrNull(1)?.toIntOrNull() ?: 1, "Week", bools(isos(2)), endType, endDate, occurrences)
+        "N_MONTHLY" -> DecodedRepeat("Custom", core.getOrNull(1)?.toIntOrNull() ?: 1, "Month", BooleanArray(7), endType, endDate, occurrences)
+        "N_YEARLY" -> DecodedRepeat("Custom", core.getOrNull(1)?.toIntOrNull() ?: 1, "Year", BooleanArray(7), endType, endDate, occurrences)
+        else -> none
+    }
+}
+
+internal fun reminderLabel(minutes: Int): String = when (minutes) {
+    10 -> "10 minutes before"
+    30 -> "30 minutes before"
+    60 -> "1 hour before"
+    1440 -> "1 day before"
+    else -> "Off"
 }
 
 internal fun repeatLabel(rule: String): String {
@@ -353,7 +403,8 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     var sheetDay by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
     var sheetWithDate by remember { mutableStateOf(true) }
     var sheetInitialTitle by remember { mutableStateOf("") }
-    var showRoutines by remember { mutableStateOf(false) }
+    var sheetProjectId by remember { mutableStateOf<Long?>(null) }
+        var showRoutines by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
             repo.markMissed(System.currentTimeMillis())
@@ -527,10 +578,11 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
                     onBlock = { detailId = it.id },
                     onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
-                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled) { draft ->
+                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled) { draft, projectId ->
                     // Intra: open the shared task creation sheet; typed title carries over,
                     // task stays unscheduled (Todo list only) since no date was picked.
                     sheetInitialTitle = draft
+                    sheetProjectId = projectId
                     sheetDay = dayStartOf(System.currentTimeMillis())
                     sheetWithDate = false
                     sheetOpen = true
@@ -617,18 +669,19 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 day = sheetDay,
                 withDate = sheetWithDate,
                 initialTitle = sheetInitialTitle,
-                onSave = { title, day, allDay, hour, minute, deadlineDay, hasDeadline, details, repeatRule ->
-                                    // The sheet always carries a date row, so every task created
-                                    // here is scheduled: all-day at midnight, timed at the picked hour.
-                                    val start = dayStartOf(day) + if (allDay) 0L else hour * 3600000L + minute * 60000L
-                                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
-                                    scope.launch {
-                                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
-                                            durationMinutes = if (allDay) 0 else 25, deadlineAt = deadline,
-                                            details = details, repeatRule = repeatRule))
-                                    }
-                                    sheetOpen = false
-                                },
+                onSave = { title, day, allDay, hour, minute, deadlineDay, hasDeadline, details, repeatRule, listId ->
+                                                    // The sheet always carries a date row, so every task created
+                                                    // here is scheduled: all-day at midnight, timed at the picked hour.
+                                                    val start = dayStartOf(day) + if (allDay) 0L else hour * 3600000L + minute * 60000L
+                                                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
+                                                    scope.launch {
+                                                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
+                                                            durationMinutes = if (allDay) 0 else 25, deadlineAt = deadline,
+                                                            details = details, repeatRule = repeatRule, listId = listId,
+                                                            projectId = sheetProjectId))
+                                                    }
+                                                    sheetOpen = false
+                                                },
                 onDismiss = { sheetOpen = false })
         }
 
@@ -1138,14 +1191,21 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         pickedNode: NodeEntity?, onAddTask: () -> Unit,
                                                 onConsumePickedNode: () -> Unit,
                                                 intraEnabled: Boolean = true, interEnabled: Boolean = false,
-                                                onCreateTask: (String) -> Unit = {}) {
+                                                onCreateTask: (String, Long?) -> Unit = { _, _ -> }) {
     // Intra mode keeps tasks local to Planner; inter mode treats Add as the
     // hub action that links a Mind Map node. Inter wins when both are on.
     val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
     val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
     val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
+    // My Projects switcher
+    val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
+    val projectTitles = remember(projects) { projects.associate { it.id to it.title } }
+    var selectedProjectId by remember { mutableStateOf<Long?>(null) }
+    var newProjectTitle by remember { mutableStateOf("") }
+    var showProjectDialog by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
-    var selectedTodoId by remember { mutableStateOf<Long?>(null) }
+        var selectedTodoId by remember { mutableStateOf<Long?>(null) }
+        var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
     // Add always responds: with a title it stashes it and opens the zen
     // picker (insert completes on pick); with no title it opens the picker
     // first and remembers the node, so the next Add (with a title) inserts
@@ -1157,7 +1217,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         pickedNode?.let { node ->
             val t = pendingTitle
             if (t.isNotBlank()) {
-                scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = node.id)) }
+                scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = node.id, projectId = selectedProjectId)) }
                 pendingTitle = ""
                 draft = ""
                 pendingNodeId = 0L
@@ -1171,7 +1231,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         val t = draft.trim()
         if (pendingNodeId != 0L && t.isNotEmpty()) {
             val linkId = pendingNodeId
-            scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = linkId)) }
+            scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = linkId, projectId = selectedProjectId)) }
             draft = ""
             pendingNodeId = 0L
             return
@@ -1183,11 +1243,36 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
             return
         }
         // Intra mode: open the creation sheet instead of a plain quick-add.
-                onCreateTask(draft.trim())
-                draft = ""
-            }
+        onCreateTask(draft.trim(), selectedProjectId)
+        draft = ""
+    }
+    val visibleTodos = todos.filter { selectedProjectId == null || it.projectId == selectedProjectId }
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // My Projects: title + left/right arrows + current project
+        Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Text("My Projects", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            val projList = projects
+            val idx = projList.indexOfFirst { it.id == selectedProjectId }
+            val prevId = if (projList.isEmpty()) null else
+                projList.getOrNull(if (idx < 0) projList.lastIndex else (idx - 1 + projList.size) % projList.size)?.id
+            val nextId = if (projList.isEmpty()) null else
+                projList.getOrNull(if (idx < 0) 0 else (idx + 1) % projList.size)?.id
+            IconButton(onClick = { selectedProjectId = prevId }, enabled = projList.isNotEmpty()) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Previous project")
+            }
+            Text(projectTitles[selectedProjectId] ?: "All projects",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f))
+            IconButton(onClick = { selectedProjectId = nextId }, enabled = projList.isNotEmpty()) {
+                Icon(Icons.Default.ArrowForward, contentDescription = "Next project")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp)) {
             OutlinedTextField(
                 value = draft, onValueChange = { draft = it },
                 placeholder = { Text("Add a to-do…") }, singleLine = true,
@@ -1195,7 +1280,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 keyboardActions = KeyboardActions(onDone = { add() }),
                 modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { add() }) { Text("Add") }
+            Button(onClick = { add() }) { Text("Create Task") }
         }
         val pn = if (interEnabled) pendingNode else null
         if (pn != null) {
@@ -1212,10 +1297,15 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val open = todos.filter { !it.done }
-                val done = todos.filter { it.done }
-                (open + done).forEach { item ->
-                    TodoRow(item, nodeTitle = if (interEnabled) item.nodeId?.let { nodeTitles[it] } else null,
+                val open = visibleTodos.filter { !it.done }
+                                val done = visibleTodos.filter { it.done }
+                                val taskLists by repo.taskLists.observeAll().collectAsStateWithLifecycle(emptyList())
+                                val listNames = remember(taskLists) { taskLists.associate { it.id to it.name } }
+                                (open + done).groupBy { it.listId }.forEach { (listId, items) ->
+                                    Text(listNames[listId] ?: "My Tasks", style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                                    items.forEach { item ->
+                                        TodoRow(item, nodeTitle = if (interEnabled) item.nodeId?.let { nodeTitles[it] } else null,
                         onToggle = {
                             scope.launch {
                                 repo.todos.update(item.copy(
@@ -1231,17 +1321,48 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                             }
                         },
                         onClick = { selectedTodoId = item.id })
-                }
-                if (done.isNotEmpty()) {
+                                        }
+                                        }
+                                        if (done.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { scope.launch { repo.todos.deleteDone() } }) {
                         Text("Clear completed (${done.size})")
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(12.dp))
+                                    }
+                                }
+                                // Add Project: bottom-right FAB, creates a project and navigates to it.
+                                ExtendedFloatingActionButton(
+                                            onClick = { showProjectDialog = true },
+                                            modifier = Modifier.padding(16.dp),
+                                            icon = { Icon(Icons.Default.Add, contentDescription = "Add project") },
+                                            text = { Text("Add Project") })
+                                if (showProjectDialog) {
+                                    AlertDialog(
+                                        onDismissRequest = { showProjectDialog = false },
+                                        title = { Text("Add Project", fontWeight = FontWeight.Bold) },
+                                        text = {
+                                            OutlinedTextField(value = newProjectTitle, onValueChange = { newProjectTitle = it },
+                                                placeholder = { Text("Project name") }, singleLine = true,
+                                                modifier = Modifier.fillMaxWidth())
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = {
+                                                if (newProjectTitle.isNotBlank()) {
+                                                    scope.launch {
+                                                        val pid = repo.createProject(newProjectTitle.trim())
+                                                        selectedProjectId = pid
+                                                        newProjectTitle = ""
+                                                    }
+                                                }
+                                                showProjectDialog = false
+                                            }) { Text("Create") }
+                                        },
+                                        dismissButton = { TextButton(onClick = { showProjectDialog = false }) { Text("Cancel") } }
+                                    )
+                                }
+                            }
 
     // Todo detail bottom sheet: shows all task data on tap.
     val todoDetail = selectedTodoId?.let { id -> todos.firstOrNull { it.id == id } }
@@ -1305,29 +1426,53 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            repo.todos.deleteById(todoDetail.id)
-                            selectedTodoId = null
-                            snackbar.showSnackbar("Task deleted")
+                                    TextButton(onClick = {
+                                        editingTodo = todoDetail
+                                        selectedTodoId = null
+                                    }, modifier = Modifier.weight(1f)) {
+                                        Text("Edit")
+                                    }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            repo.todos.deleteById(todoDetail.id)
+                                            selectedTodoId = null
+                                            snackbar.showSnackbar("Task deleted")
+                                        }
+                                    }, modifier = Modifier.weight(1f)) {
+                                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                                    }
+                                    TextButton(onClick = { selectedTodoId = null }, modifier = Modifier.weight(1f)) {
+                                        Text("Close")
+                                    }
+                                }
+                Spacer(Modifier.height(12.dp))
+                            }
                         }
-                    }, modifier = Modifier.weight(1f)) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
                     }
-                    TextButton(onClick = { selectedTodoId = null }, modifier = Modifier.weight(1f)) {
-                        Text("Close")
+
+                    // Edit sheet: same TaskCreateSheet pre-filled, updates the stored row.
+                    editingTodo?.let { editing ->
+                        TaskCreateSheet(
+                            day = editing.scheduledAt ?: dayStartOf(System.currentTimeMillis()),
+                            withDate = true,
+                            initialTitle = "",
+                            existing = editing,
+                                        onUpdate = { updated ->
+                                            scope.launch {
+                                                repo.todos.update(updated)
+                                                snackbar.showSnackbar("Task updated")
+                                            }
+                                            editingTodo = null
+                                        },
+                                        onDismiss = { editingTodo = null },
+                                        onSave = { _, _, _, _, _, _, _, _, _, _ -> })
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
-}
 
-@Composable
-private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
-                    onToggle: () -> Unit, onDelete: () -> Unit,
-                    onClick: () -> Unit) {
+                @Composable
+                private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
+                                    onToggle: () -> Unit, onDelete: () -> Unit,
+                                    onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)
         .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically) {
@@ -1367,33 +1512,49 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long, Boolean, Int, Int, Long, Boolean, String, String) -> Unit,
-                            onDismiss: () -> Unit) {
-    var title by remember { mutableStateOf(initialTitle) }
-    var selectedDay by remember { mutableLongStateOf(day) }
-    var allDay by remember { mutableStateOf(true) }
-    var timeHour by remember { mutableIntStateOf(9) }
-    var timeMinute by remember { mutableIntStateOf(0) }
+                            onSave: (String, Long, Boolean, Int, Int, Long, Boolean, String, String, Long) -> Unit,
+                            onDismiss: () -> Unit,
+                            existing: TodoItemEntity? = null,
+                            onUpdate: (TodoItemEntity) -> Unit = {}) {
+    val isEditing = existing != null
+    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
+    val existingAllDay = existing?.scheduledAt?.let { it == dayStartOf(it) } ?: true
+    var selectedDay by remember { mutableLongStateOf(existing?.scheduledAt?.let { dayStartOf(it) } ?: day) }
+    var allDay by remember { mutableStateOf(existingAllDay) }
+    var timeHour by remember { mutableIntStateOf(existing?.scheduledAt?.let { minuteOfDay(it) / 60 } ?: 9) }
+    var timeMinute by remember { mutableIntStateOf(existing?.scheduledAt?.let { minuteOfDay(it) % 60 } ?: 0) }
     var showTimePicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val is24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
     var showMiniCal by remember { mutableStateOf(false) }
     var showAllDayCalDialog by remember { mutableStateOf(false) }
-    var repeatChoice by remember { mutableStateOf("Does not repeat") }
+    val decoded = remember(existing?.repeatRule) {
+        decodeRepeatRule(existing?.repeatRule ?: "", existing?.deadlineAt ?: day)
+    }
+    var repeatChoice by remember { mutableStateOf(if (isEditing) decoded.choice else "Does not repeat") }
     var showRepeatPicker by remember { mutableStateOf(false) }
     var showCustomRecurrence by remember { mutableStateOf(false) }
-    var repeatEvery by remember { mutableStateOf(1) }
-    var repeatUnit by remember { mutableStateOf("Week") }
-    var selectedWeekdays by remember { mutableStateOf(booleanArrayOf(false, false, false, true, false, false, false)) }
-    var repeatEndType by remember { mutableStateOf("Never") }
-    var repeatEndDate by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
-    var repeatOccurrences by remember { mutableStateOf(1) }
-    var hasDeadline by remember { mutableStateOf(false) }
+    var repeatEvery by remember { mutableStateOf(decoded.every) }
+    var repeatUnit by remember { mutableStateOf(decoded.unit) }
+    var selectedWeekdays by remember { mutableStateOf(decoded.weekdays) }
+    var repeatEndType by remember { mutableStateOf(if (isEditing) decoded.endType else "Never") }
+    var repeatEndDate by remember { mutableLongStateOf(decoded.endDate) }
+    var repeatOccurrences by remember { mutableStateOf(decoded.occurrences) }
+    var hasDeadline by remember { mutableStateOf(existing?.deadlineAt != null) }
+    var reminderMinutes by remember { mutableStateOf(existing?.reminderMinutes ?: 0) }
+    var showReminderPicker by remember { mutableStateOf(false) }
     var showDeadlineDialog by remember { mutableStateOf(false) }
-    var deadlineDay by remember { mutableLongStateOf(day) }
-    var deadlineLabel by remember { mutableStateOf("") }
+    var deadlineDay by remember { mutableLongStateOf(existing?.deadlineAt ?: day) }
+    var deadlineLabel by remember { mutableStateOf(
+        existing?.deadlineAt?.let { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(it)) } ?: "") }
     var showDetailsDialog by remember { mutableStateOf(false) }
-    var detailsText by remember { mutableStateOf("") }
+        var detailsText by remember { mutableStateOf(existing?.details ?: "") }
+        // Task list membership (Google Calendar's list picker).
+        val repo = repository()
+        val scope = rememberCoroutineScope()
+        val taskLists by repo.taskLists.observeAll().collectAsStateWithLifecycle(emptyList())
+        var selectedListId by remember { mutableLongStateOf(existing?.listId ?: 1L) }
+        var showListPicker by remember { mutableStateOf(false) }
     val saveEnabled = title.isNotBlank()
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -1404,13 +1565,27 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
                 Button(
-                                    enabled = saveEnabled,
-                                    onClick = {
-                                        val rule = encodeRepeatRule(repeatChoice, repeatEvery, repeatUnit,
-                                            selectedWeekdays, repeatEndType, repeatEndDate, repeatOccurrences)
-                                        onSave(title.trim(), selectedDay, allDay, timeHour, timeMinute,
-                                            deadlineDay, hasDeadline, detailsText, rule)
-                                    },
+                                                    enabled = saveEnabled,
+                                                    onClick = {
+                                                        val rule = encodeRepeatRule(repeatChoice, repeatEvery, repeatUnit,
+                                                            selectedWeekdays, repeatEndType, repeatEndDate, repeatOccurrences)
+                                                        val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
+                                                        val start = dayStartOf(selectedDay) +
+                                                            if (allDay) 0L else timeHour * 3600000L + timeMinute * 60000L
+                                                        if (isEditing) {
+                                                                                                                    onUpdate(existing.copy(
+                                                                                                                        title = title.trim(),
+                                                                                                                        scheduledAt = start,
+                                                                                                                        durationMinutes = if (allDay) 0 else 25,
+                                                                                                                        deadlineAt = deadline,
+                                                                                                                        details = detailsText,
+                                                                                                                        repeatRule = rule,
+                                                                                                                        listId = selectedListId))
+                                                                                                                } else {
+                                                                                                                    onSave(title.trim(), selectedDay, allDay, timeHour, timeMinute,
+                                                                                                                        deadlineDay, hasDeadline, detailsText, rule, selectedListId)
+                                                                                                                }
+                                                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
@@ -1418,8 +1593,8 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     )
                 ) {
-                    Text("Save")
-                }
+                                    Text(if (isEditing) "Update" else "Save")
+                                }
             }
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(
@@ -1576,8 +1751,10 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
-                Text(repeatChoice, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f))
+                Text(if (isEditing && repeatChoice == "Custom" && existing.repeatRule.isNotBlank())
+                                        repeatLabel(existing.repeatRule) else repeatChoice,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f))
                 Text("▾", style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1618,9 +1795,27 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showDeadlineDialog = false }) { Text("Close") }
-                    })
-            }
+                                            TextButton(onClick = { showDeadlineDialog = false }) { Text("Close") }
+                                        })
+                                }
+                                // Reminder offset (only meaningful with a deadline set).
+                                if (hasDeadline) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clickable { showReminderPicker = true }) {
+                                        Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Reminder", style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f))
+                                        Text(if (reminderMinutes > 0) reminderLabel(reminderMinutes) else "Off",
+                                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("▾", style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
             Spacer(Modifier.height(6.dp))
             HorizontalDivider()
             Spacer(Modifier.height(4.dp))
@@ -1660,18 +1855,92 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                         TextButton(onClick = { showDetailsDialog = false }) { Text("Cancel") }
                     })
             }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ListAlt, contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("My Tasks", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
+            // Reminder offset picker: Off / 10m / 30m / 1h / 1d before the deadline.
+                        if (showReminderPicker) {
+                            val options = listOf(0 to "Off", 10 to "10 minutes before", 30 to "30 minutes before",
+                                60 to "1 hour before", 1440 to "1 day before")
+                            AlertDialog(
+                                onDismissRequest = { showReminderPicker = false },
+                                title = { Text("Reminder", fontWeight = FontWeight.Bold) },
+                                text = {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        options.forEach { (minutes, label) ->
+                                            Row(Modifier.fillMaxWidth()
+                                                .clickable { reminderMinutes = minutes; showReminderPicker = false }
+                                                .padding(vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = reminderMinutes == minutes, onClick = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showReminderPicker = false }) { Text("Close") }
+                                })
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clickable { showListPicker = true }) {
+                            val currentListName = taskLists.firstOrNull { it.id == selectedListId }?.name ?: "My Tasks"
+                            Icon(Icons.Outlined.ListAlt, contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("List", style = MaterialTheme.typography.bodyMedium)
+                                Text(currentListName, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("▾", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        // Task list picker: choose a list, or create a new one inline.
+                        if (showListPicker) {
+                            var newListName by remember { mutableStateOf("") }
+                            AlertDialog(
+                                onDismissRequest = { showListPicker = false },
+                                title = { Text("Task list", fontWeight = FontWeight.Bold) },
+                                text = {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        taskLists.forEach { list ->
+                                            Row(Modifier.fillMaxWidth()
+                                                .clickable { selectedListId = list.id; showListPicker = false }
+                                                .padding(vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = selectedListId == list.id, onClick = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Box(Modifier.size(10.dp).background(Color(list.colorArgb), CircleShape))
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(list.name, style = MaterialTheme.typography.bodyLarge)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        HorizontalDivider()
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            OutlinedTextField(value = newListName, onValueChange = { newListName = it },
+                                                placeholder = { Text("New list name") }, singleLine = true,
+                                                modifier = Modifier.weight(1f))
+                                            Spacer(Modifier.width(8.dp))
+                                            TextButton(enabled = newListName.isNotBlank(), onClick = {
+                                                scope.launch {
+                                                    val id = repo.taskLists.insert(
+                                                        TaskListEntity(name = newListName.trim()))
+                                                    selectedListId = id
+                                                    newListName = ""
+                                                }
+                                            }) { Text("Create") }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showListPicker = false }) { Text("Close") }
+                                })
+                        }
         }
     }
 
