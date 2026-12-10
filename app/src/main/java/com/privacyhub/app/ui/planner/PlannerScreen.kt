@@ -705,19 +705,15 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 day = sheetDay,
                 withDate = sheetWithDate,
                 initialTitle = sheetInitialTitle,
-                onSave = { title, day, allDay, hour, minute, deadlineDay, hasDeadline, details, repeatRule, listId, subtasks ->
-                                                                    // The sheet always carries a date row, so every task created
-                                                                    // here is scheduled: all-day at midnight, timed at the picked hour.
-                                                                    val start = dayStartOf(day) + if (allDay) 0L else hour * 3600000L + minute * 60000L
-                                                                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
-                                                                    scope.launch {
-                                                                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
-                                                                            durationMinutes = if (allDay) 0 else 25, deadlineAt = deadline,
-                                                                            details = details, repeatRule = repeatRule, listId = listId,
-                                                                            projectId = sheetProjectId, subtasks = subtasks))
-                                                                    }
-                                                                    sheetOpen = false
-                                                                },
+                onSave = { title, startTime, endTime, details, subtasks ->
+                                                                                    scope.launch {
+                                                                                        repo.todos.insert(TodoItemEntity(title = title.trim(), scheduledAt = startTime,
+                                                                                            durationMinutes = 25, deadlineAt = endTime,
+                                                                                            details = details, listId = 1L,
+                                                                                            projectId = sheetProjectId, subtasks = subtasks))
+                                                                                    }
+                                                                                    sheetOpen = false
+                                                                                },
                 onDismiss = { sheetOpen = false })
         }
 
@@ -1532,7 +1528,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                             editingTodo = null
                                         },
                                         onDismiss = { editingTodo = null },
-                                        onSave = { _, _, _, _, _, _, _, _, _, _, _ -> })
+                                        onSave = { _, _, _, _, _ -> })
                     }
                 }
 
@@ -1624,42 +1620,32 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long, Boolean, Int, Int, Long, Boolean, String, String, Long, String) -> Unit,
+                            onSave: (String, Long, Long, String, String) -> Unit,
                             onDismiss: () -> Unit,
                             existing: TodoItemEntity? = null,
                             onUpdate: (TodoItemEntity) -> Unit = {}) {
     val isEditing = existing != null
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
-    val existingAllDay = existing?.scheduledAt?.let { it == dayStartOf(it) } ?: true
-    var selectedDay by remember { mutableLongStateOf(existing?.scheduledAt?.let { dayStartOf(it) } ?: day) }
-    var allDay by remember { mutableStateOf(existingAllDay) }
-    var timeHour by remember { mutableIntStateOf(existing?.scheduledAt?.let { minuteOfDay(it) / 60 } ?: 9) }
-    var timeMinute by remember { mutableIntStateOf(existing?.scheduledAt?.let { minuteOfDay(it) % 60 } ?: 0) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var startTime by remember { mutableLongStateOf(existing?.scheduledAt ?: day) }
+    var endTime by remember { mutableLongStateOf(existing?.deadlineAt ?: existing?.scheduledAt?.let { it + 3600000L } ?: day + 3600000L) }
     val context = LocalContext.current
     val is24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
-    var showMiniCal by remember { mutableStateOf(false) }
-    var showAllDayCalDialog by remember { mutableStateOf(false) }
-    val decoded = remember(existing?.repeatRule) {
-        decodeRepeatRule(existing?.repeatRule ?: "", existing?.deadlineAt ?: day)
-    }
-    var repeatChoice by remember { mutableStateOf(if (isEditing) decoded.choice else "Does not repeat") }
-    var showRepeatPicker by remember { mutableStateOf(false) }
-    var showCustomRecurrence by remember { mutableStateOf(false) }
-    var repeatEvery by remember { mutableStateOf(decoded.every) }
-    var repeatUnit by remember { mutableStateOf(decoded.unit) }
-    var selectedWeekdays by remember { mutableStateOf(decoded.weekdays) }
-    var repeatEndType by remember { mutableStateOf(if (isEditing) decoded.endType else "Never") }
-    var repeatEndDate by remember { mutableLongStateOf(decoded.endDate) }
-    var repeatOccurrences by remember { mutableStateOf(decoded.occurrences) }
-    var hasDeadline by remember { mutableStateOf(existing?.deadlineAt != null) }
-    var reminderMinutes by remember { mutableStateOf(existing?.reminderMinutes ?: 0) }
-    var showReminderPicker by remember { mutableStateOf(false) }
-    var showDeadlineDialog by remember { mutableStateOf(false) }
-    var deadlineDay by remember { mutableLongStateOf(existing?.deadlineAt ?: day) }
-    var deadlineLabel by remember { mutableStateOf(
-        existing?.deadlineAt?.let { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(it)) } ?: "") }
+    var showStartTimeCalDialog by remember { mutableStateOf(false) }
+    var showEndTimeCalDialog by remember { mutableStateOf(false) }
+    var showStartTimePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
+    var pHour by remember { mutableIntStateOf(9) }
+    var pMinuteIndex by remember { mutableIntStateOf(0) }
+    var pAm by remember { mutableStateOf(true) }
+    var startTimeLabel by remember { mutableStateOf(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTime))) }
+    var endTimeLabel by remember { mutableStateOf(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endTime))) }
+    var startDay by remember { mutableLongStateOf(dayStartOf(startTime)) }
+    var endDay by remember { mutableLongStateOf(dayStartOf(endTime)) }
+    var showStartTimeDialog by remember { mutableStateOf(false) }
+    var showEndTimeDialog by remember { mutableStateOf(false) }
     var showDetailsDialog by remember { mutableStateOf(false) }
+
+    fun timeOfDayMs(ms: Long): Long = ms - dayStartOf(ms)
         var detailsText by remember { mutableStateOf(existing?.details ?: "") }
     // Subtasks editor (the task card's Subtasks / Subtitles section).
     var subtaskDraft by remember { mutableStateOf("") }
@@ -1684,26 +1670,19 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 Button(
                                                     enabled = saveEnabled,
                                                     onClick = {
-                                                        val rule = encodeRepeatRule(repeatChoice, repeatEvery, repeatUnit,
-                                                            selectedWeekdays, repeatEndType, repeatEndDate, repeatOccurrences)
-                                                        val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
-                                                        val start = dayStartOf(selectedDay) +
-                                                            if (allDay) 0L else timeHour * 3600000L + timeMinute * 60000L
                                                         if (isEditing) {
-                                                                                                                    onUpdate(existing.copy(
-                                                                                                                        title = title.trim(),
-                                                                                                                        scheduledAt = start,
-                                                                                                                        durationMinutes = if (allDay) 0 else 25,
-                                                                                                                        deadlineAt = deadline,
-                                                                                                                        details = detailsText,
-                                                                                                                        repeatRule = rule,
-                                                                                                                                                                                        listId = selectedListId,
-                                                                                                                                                                                        subtasks = encodeSubtasks(subtaskItems.toList())))
-                                                                                                                                                                                } else {
-                                                                                                                                                                                    onSave(title.trim(), selectedDay, allDay, timeHour, timeMinute,
-                                                                                                                                                                                        deadlineDay, hasDeadline, detailsText, rule, selectedListId,
-                                                                                                                                                                                        encodeSubtasks(subtaskItems.toList()))
-                                                                                                                                                                                }
+                                                            onUpdate(existing.copy(
+                                                                title = title.trim(),
+                                                                scheduledAt = startTime,
+                                                                durationMinutes = 25,
+                                                                deadlineAt = endTime,
+                                                                details = detailsText,
+                                                                listId = selectedListId,
+                                                                subtasks = encodeSubtasks(subtaskItems.toList())))
+                                                        } else {
+                                                            onSave(title.trim(), startTime, endTime, detailsText,
+                                                                encodeSubtasks(subtaskItems.toList()))
+                                                        }
                                                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
@@ -1722,222 +1701,8 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                 placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth())
-            // Task-only creation sheet: Event/Birthday chips removed.
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
+                        // Details (moved up per spec)
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("All-day", style = MaterialTheme.typography.bodyMedium)
-                                        Text(
-                                            SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(selectedDay)),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.clickable { showAllDayCalDialog = true })
-                                    }
-                                    Switch(
-                                                                            checked = allDay,
-                                                                            onCheckedChange = { allDay = it })
-                                                                    }
-                                                // Timed start (hidden for all-day tasks).
-                                                if (!allDay) {
-                                                    Spacer(Modifier.height(8.dp))
-                                                    Row(verticalAlignment = Alignment.CenterVertically,
-                                                        modifier = Modifier.clickable { showTimePicker = true }) {
-                                                        Icon(Icons.Outlined.Schedule, contentDescription = null,
-                                                            modifier = Modifier.size(20.dp),
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                        Spacer(Modifier.width(12.dp))
-                                                        Text("Starts at", style = MaterialTheme.typography.bodyMedium,
-                                                            modifier = Modifier.weight(1f))
-                                                        val timeLabel = if (is24) "%02d:%02d".format(timeHour, timeMinute)
-                                                            else remember(timeHour, timeMinute) {
-                                                                val h12 = if (timeHour % 12 == 0) 12 else timeHour % 12
-                                                                val ap = if (timeHour < 12) "AM" else "PM"
-                                                                "$h12:%02d $ap".format(timeMinute)
-                                                            }
-                                                        Text(timeLabel, style = MaterialTheme.typography.bodyMedium,
-                                                            fontWeight = FontWeight.Bold)
-                                                        Spacer(Modifier.width(4.dp))
-                                                        Text("▾", style = MaterialTheme.typography.bodyMedium,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                }
-            // Calendar popup on date-text tap (independent of switch state).
-            if (showAllDayCalDialog) {
-                AlertDialog(
-                    onDismissRequest = { showAllDayCalDialog = false },
-                    title = { Text("Select date", fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                            InlineMonthCalendar(
-                                selectedDay = selectedDay,
-                                onSelect = { picked ->
-                                    selectedDay = picked
-                                    showAllDayCalDialog = false
-                                })
-                        }
-                    },
-                    confirmButton = {
-                                            TextButton(onClick = { showAllDayCalDialog = false }) { Text("Close") }
-                                        })
-                                }
-                                // Time picker (timed tasks only): hour + minute wheels, AM/PM in 12h mode.
-                                if (showTimePicker) {
-                                    var pHour by remember { mutableIntStateOf(if (is24) timeHour else (if (timeHour % 12 == 0) 12 else timeHour % 12)) }
-                                    var pMinuteIndex by remember { mutableIntStateOf(timeMinute / 5) }
-                                    var pAm by remember { mutableStateOf(timeHour < 12) }
-                                    AlertDialog(
-                                        onDismissRequest = { showTimePicker = false },
-                                        title = { Text("Start time", fontWeight = FontWeight.Bold) },
-                                        text = {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                val hours = if (is24) (0..23).map { it } else (1..12).map { it }
-                                                LazyColumn(Modifier.weight(1f).height(132.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                                    items(hours.size) { i ->
-                                                        val h = hours[i]
-                                                        val sel = h == pHour
-                                                        Box(Modifier.fillMaxWidth()
-                                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                                                                RoundedCornerShape(8.dp))
-                                                            .clickable { pHour = h }
-                                                            .padding(vertical = 5.dp),
-                                                            contentAlignment = Alignment.Center) {
-                                                            Text(if (is24) "%02d".format(h) else "$h",
-                                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                                                        }
-                                                    }
-                                                }
-                                                val minutes = (0..11).map { it * 5 }
-                                                LazyColumn(Modifier.weight(1f).height(132.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                                    items(minutes.size) { i ->
-                                                        val m = minutes[i]
-                                                        val sel = i == pMinuteIndex
-                                                        Box(Modifier.fillMaxWidth()
-                                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                                                                RoundedCornerShape(8.dp))
-                                                            .clickable { pMinuteIndex = i }
-                                                            .padding(vertical = 5.dp),
-                                                            contentAlignment = Alignment.Center) {
-                                                            Text("%02d".format(m),
-                                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                                                        }
-                                                    }
-                                                }
-                                                if (!is24) {
-                                                    Column(Modifier.width(48.dp)) {
-                                                        listOf("AM", "PM").forEach { label ->
-                                                            val isAm = label == "AM"
-                                                            val sel = pAm == isAm
-                                                            Box(Modifier.fillMaxWidth()
-                                                                .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                                                                    RoundedCornerShape(8.dp))
-                                                                .clickable { pAm = isAm }
-                                                                .padding(vertical = 5.dp),
-                                                                contentAlignment = Alignment.Center) {
-                                                                Text(label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        confirmButton = {
-                                            TextButton(onClick = {
-                                                timeHour = if (is24) pHour else { val h = pHour % 12; if (pAm) h else h + 12 }
-                                                timeMinute = pMinuteIndex * 5
-                                                showTimePicker = false
-                                            }) { Text("Set") }
-                                        },
-                                        dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } }
-                                    )
-                                }
-                                Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { showRepeatPicker = true }) {
-                Icon(Icons.Outlined.Event, contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Text(if (isEditing && repeatChoice == "Custom" && existing.repeatRule.isNotBlank())
-                                        repeatLabel(existing.repeatRule) else repeatChoice,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f))
-                Text("▾", style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { showDeadlineDialog = true }) {
-                Icon(Icons.Outlined.Schedule, contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Add deadline", style = MaterialTheme.typography.bodyMedium)
-                    Text(deadlineLabel.ifEmpty { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(deadlineDay)) },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Icon(Icons.Outlined.Event, contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // Deadline date picker popup window.
-            if (showDeadlineDialog) {
-                AlertDialog(
-                    onDismissRequest = { showDeadlineDialog = false },
-                    title = { Text("Select date", fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                            InlineMonthCalendar(
-                                selectedDay = deadlineDay,
-                                onSelect = { picked ->
-                                    deadlineDay = picked
-                                    deadlineLabel = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(picked))
-                                    hasDeadline = true
-                                    showDeadlineDialog = false
-                                })
-                        }
-                    },
-                    confirmButton = {
-                                            TextButton(onClick = { showDeadlineDialog = false }) { Text("Close") }
-                                        })
-                                }
-                                // Reminder offset (only meaningful with a deadline set).
-                                if (hasDeadline) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clickable { showReminderPicker = true }) {
-                                        Icon(Icons.Outlined.AccessAlarm, contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Spacer(Modifier.width(12.dp))
-                                        Text("Reminder", style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.weight(1f))
-                                        Text(if (reminderMinutes > 0) reminderLabel(reminderMinutes) else "Off",
-                                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("▾", style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable { showDetailsDialog = true }) {
                 Icon(Icons.Outlined.Details, contentDescription = null,
@@ -1968,198 +1733,285 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                             modifier = Modifier.fillMaxWidth().height(120.dp))
                     },
                     confirmButton = {
-                                            TextButton(onClick = { showDetailsDialog = false }) { Text("Save") }
-                                        },
-                                        dismissButton = {
-                                            TextButton(onClick = { showDetailsDialog = false }) { Text("Cancel") }
-                                        })
-                                }
-                                // Subtasks / Subtitles: added lines show checkable on the task card.
-                                Spacer(Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable { showSubtasksDialog = true }) {
-                                    Icon(Icons.Outlined.ListAlt, contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Subtasks", style = MaterialTheme.typography.bodyMedium)
-                                        Text(if (subtaskItems.isEmpty()) "None" else "${subtaskItems.size} added",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { showDetailsDialog = false }) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDetailsDialog = false }) { Text("Cancel") }
+                    })
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            // Add start time (date + time)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showStartTimeDialog = true }) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Add start time", style = MaterialTheme.typography.bodyMedium)
+                    Text(startTimeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Outlined.Event, contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // Start time dialog: calendar + time wheels
+            if (showStartTimeDialog) {
+                var sh by remember { mutableIntStateOf(if (is24) (minuteOfDay(startTime) / 60).coerceIn(0, 23) else { val h = minuteOfDay(startTime) / 60; if (h % 12 == 0) 12 else h % 12 }) }
+                var sm by remember { mutableIntStateOf(minuteOfDay(startTime) / 5) }
+                var sam by remember { mutableStateOf(minuteOfDay(startTime) < 12 * 60 * 60000) }
+                AlertDialog(
+                    onDismissRequest = { showStartTimeDialog = false },
+                    title = { Text("Start time", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            Spacer(Modifier.height(8.dp))
+                            InlineMonthCalendar(
+                                selectedDay = startDay,
+                                onSelect = { picked ->
+                                    startDay = picked
+                                    startTime = picked + timeOfDayMs(startTime)
+                                    startTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTime))
+                                    showStartTimeDialog = false
+                                })
+                            Spacer(Modifier.height(16.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val hours = if (is24) (0..23).map { it } else (1..12).map { it }
+                                LazyColumn(Modifier.weight(1f).height(132.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    items(hours.size) { i ->
+                                        val h = hours[i]
+                                        val sel = h == sh
+                                        Box(Modifier.fillMaxWidth()
+                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                RoundedCornerShape(8.dp))
+                                            .clickable { sh = h }
+                                            .padding(vertical = 5.dp),
+                                            contentAlignment = Alignment.Center) {
+                                            Text(if (is24) "%02d".format(h) else "$h",
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                        }
                                     }
                                 }
-                                if (showSubtasksDialog) {
-                                    AlertDialog(
-                                        onDismissRequest = { showSubtasksDialog = false },
-                                        title = { Text("Subtasks", fontWeight = FontWeight.Bold) },
-                                        text = {
-                                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                                subtaskItems.toList().forEachIndexed { i, sub ->
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text("— ${sub.first}", style = MaterialTheme.typography.bodyMedium,
-                                                            modifier = Modifier.weight(1f))
-                                                        IconButton(onClick = { subtaskItems.removeAt(i) }) {
-                                                            Icon(Icons.Filled.Close, contentDescription = "Remove subtask",
-                                                                modifier = Modifier.size(16.dp))
-                                                        }
-                                                    }
-                                                }
-                                                Spacer(Modifier.height(8.dp))
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    OutlinedTextField(value = subtaskDraft, onValueChange = { subtaskDraft = it },
-                                                        placeholder = { Text("Add a subtask") }, singleLine = true,
-                                                        modifier = Modifier.weight(1f))
-                                                    Spacer(Modifier.width(8.dp))
-                                                    TextButton(enabled = subtaskDraft.isNotBlank(), onClick = {
-                                                        subtaskItems.add(subtaskDraft.trim() to false)
-                                                        subtaskDraft = ""
-                                                    }) { Text("Add") }
-                                                }
-                                            }
-                                        },
-                                        confirmButton = {
-                                            TextButton(onClick = { showSubtasksDialog = false }) { Text("Done") }
-                                        })
+                                val minutes = (0..11).map { it * 5 }
+                                LazyColumn(Modifier.weight(1f).height(132.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    items(minutes.size) { i ->
+                                        val m = minutes[i]
+                                        val sel = i == sm
+                                        Box(Modifier.fillMaxWidth()
+                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                RoundedCornerShape(8.dp))
+                                            .clickable { sm = i }
+                                            .padding(vertical = 5.dp),
+                                            contentAlignment = Alignment.Center) {
+                                            Text("%02d".format(m),
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
                                 }
-            // Reminder offset picker: Off / 10m / 30m / 1h / 1d before the deadline.
-                        if (showReminderPicker) {
-                            val options = listOf(0 to "Off", 10 to "10 minutes before", 30 to "30 minutes before",
-                                60 to "1 hour before", 1440 to "1 day before")
-                            AlertDialog(
-                                onDismissRequest = { showReminderPicker = false },
-                                title = { Text("Reminder", fontWeight = FontWeight.Bold) },
-                                text = {
-                                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                                        options.forEach { (minutes, label) ->
-                                            Row(Modifier.fillMaxWidth()
-                                                .clickable { reminderMinutes = minutes; showReminderPicker = false }
-                                                .padding(vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = reminderMinutes == minutes, onClick = null)
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                if (!is24) {
+                                    Column(Modifier.width(48.dp)) {
+                                        listOf("AM", "PM").forEach { label ->
+                                            val isAm = label == "AM"
+                                            val sel = sam == isAm
+                                            Box(Modifier.fillMaxWidth()
+                                                .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                    RoundedCornerShape(8.dp))
+                                                .clickable { sam = isAm }
+                                                .padding(vertical = 5.dp),
+                                                contentAlignment = Alignment.Center) {
+                                                Text(label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                             }
                                         }
                                     }
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { showReminderPicker = false }) { Text("Close") }
-                                })
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        HorizontalDivider()
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.clickable { showListPicker = true }) {
-                            val currentListName = taskLists.firstOrNull { it.id == selectedListId }?.name ?: "My Tasks"
-                            Icon(Icons.Outlined.ListAlt, contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("List", style = MaterialTheme.typography.bodyMedium)
-                                Text(currentListName, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                            Text("▾", style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        // Task list picker: choose a list, or create a new one inline.
-                        if (showListPicker) {
-                            var newListName by remember { mutableStateOf("") }
-                            AlertDialog(
-                                onDismissRequest = { showListPicker = false },
-                                title = { Text("Task list", fontWeight = FontWeight.Bold) },
-                                text = {
-                                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                                        taskLists.forEach { list ->
-                                            Row(Modifier.fillMaxWidth()
-                                                .clickable { selectedListId = list.id; showListPicker = false }
-                                                .padding(vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = selectedListId == list.id, onClick = null)
-                                                Spacer(Modifier.width(8.dp))
-                                                Box(Modifier.size(10.dp).background(Color(list.colorArgb), CircleShape))
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(list.name, style = MaterialTheme.typography.bodyLarge)
-                                            }
-                                        }
-                                        Spacer(Modifier.height(8.dp))
-                                        HorizontalDivider()
-                                        Spacer(Modifier.height(8.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            OutlinedTextField(value = newListName, onValueChange = { newListName = it },
-                                                placeholder = { Text("New list name") }, singleLine = true,
-                                                modifier = Modifier.weight(1f))
-                                            Spacer(Modifier.width(8.dp))
-                                            TextButton(enabled = newListName.isNotBlank(), onClick = {
-                                                scope.launch {
-                                                    val id = repo.taskLists.insert(
-                                                        TaskListEntity(name = newListName.trim()))
-                                                    selectedListId = id
-                                                    newListName = ""
-                                                }
-                                            }) { Text("Create") }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val hh = if (is24) sh else { val h = sh % 12; if (sam) h else h + 12 }
+                            startTime = startDay + hh * 3600000L + sm * 5 * 60000L
+                            startTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTime))
+                            showStartTimeDialog = false
+                        }) { Text("Set") }
+                    },
+                    dismissButton = { TextButton(onClick = { showStartTimeDialog = false }) { Text("Cancel") } }
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            // End time (date + time)
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showEndTimeDialog = true }) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("End time", style = MaterialTheme.typography.bodyMedium)
+                    Text(endTimeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Outlined.Event, contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // End time dialog: calendar + time wheels
+            if (showEndTimeDialog) {
+                var eh by remember { mutableIntStateOf(if (is24) (minuteOfDay(endTime) / 60).coerceIn(0, 23) else { val h = minuteOfDay(endTime) / 60; if (h % 12 == 0) 12 else h % 12 }) }
+                var em by remember { mutableIntStateOf(minuteOfDay(endTime) / 5) }
+                var eam by remember { mutableStateOf(minuteOfDay(endTime) < 12 * 60 * 60000) }
+                AlertDialog(
+                    onDismissRequest = { showEndTimeDialog = false },
+                    title = { Text("End time", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            Spacer(Modifier.height(8.dp))
+                            InlineMonthCalendar(
+                                selectedDay = endDay,
+                                onSelect = { picked ->
+                                    endDay = picked
+                                    endTime = picked + timeOfDayMs(endTime)
+                                    endTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endTime))
+                                    showEndTimeDialog = false
+                                })
+                            Spacer(Modifier.height(16.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val hours = if (is24) (0..23).map { it } else (1..12).map { it }
+                                LazyColumn(Modifier.weight(1f).height(132.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    items(hours.size) { i ->
+                                        val h = hours[i]
+                                        val sel = h == eh
+                                        Box(Modifier.fillMaxWidth()
+                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                RoundedCornerShape(8.dp))
+                                            .clickable { eh = h }
+                                            .padding(vertical = 5.dp),
+                                            contentAlignment = Alignment.Center) {
+                                            Text(if (is24) "%02d".format(h) else "$h",
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                         }
                                     }
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { showListPicker = false }) { Text("Close") }
-                                })
+                                }
+                                val minutes = (0..11).map { it * 5 }
+                                LazyColumn(Modifier.weight(1f).height(132.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    items(minutes.size) { i ->
+                                        val m = minutes[i]
+                                        val sel = i == em
+                                        Box(Modifier.fillMaxWidth()
+                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                RoundedCornerShape(8.dp))
+                                            .clickable { em = i }
+                                            .padding(vertical = 5.dp),
+                                            contentAlignment = Alignment.Center) {
+                                            Text("%02d".format(m),
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
+                                }
+                                if (!is24) {
+                                    Column(Modifier.width(48.dp)) {
+                                        listOf("AM", "PM").forEach { label ->
+                                            val isAm = label == "AM"
+                                            val sel = eam == isAm
+                                            Box(Modifier.fillMaxWidth()
+                                                .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                    RoundedCornerShape(8.dp))
+                                                .clickable { eam = isAm }
+                                                .padding(vertical = 5.dp),
+                                                contentAlignment = Alignment.Center) {
+                                                Text(label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val hh = if (is24) eh else { val h = eh % 12; if (eam) h else h + 12 }
+                            endTime = endDay + hh * 3600000L + em * 5 * 60000L
+                            endTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endTime))
+                            showEndTimeDialog = false
+                        }) { Text("Set") }
+                    },
+                    dismissButton = { TextButton(onClick = { showEndTimeDialog = false }) { Text("Cancel") } }
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            // Subtasks / Subtitles: added lines show checkable on the task card.
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { showSubtasksDialog = true }) {
+                Icon(Icons.Outlined.ListAlt, contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Subtasks", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (subtaskItems.isEmpty()) "None" else "${subtaskItems.size} added",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (showSubtasksDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSubtasksDialog = false },
+                    title = { Text("Subtasks", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            subtaskItems.toList().forEachIndexed { i, sub ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("— ${sub.first}", style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { subtaskItems.removeAt(i) }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Remove subtask",
+                                            modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(value = subtaskDraft, onValueChange = { subtaskDraft = it },
+                                    placeholder = { Text("Add a subtask") }, singleLine = true,
+                                    modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
+                                TextButton(enabled = subtaskDraft.isNotBlank(), onClick = {
+                                    subtaskItems.add(subtaskDraft.trim() to false)
+                                    subtaskDraft = ""
+                                }) { Text("Add") }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showSubtasksDialog = false }) { Text("Done") }
+                    })
+                                }
+            }
         }
     }
-
-    if (showCustomRecurrence) {
-        CustomRecurrencePicker(
-            onDone = { every, unit, weekdays, endType, endDate, occurrences ->
-                repeatEvery = every
-                repeatUnit = unit
-                selectedWeekdays = weekdays
-                repeatEndType = endType
-                repeatEndDate = endDate
-                repeatOccurrences = occurrences
-                repeatChoice = buildCustomLabel(every, unit, weekdays, endType, endDate, occurrences)
-                showCustomRecurrence = false
-            },
-            onCancel = { showCustomRecurrence = false },
-            initialEvery = repeatEvery,
-            initialUnit = repeatUnit,
-            initialWeekdays = selectedWeekdays,
-            initialEndType = repeatEndType,
-            initialEndDate = repeatEndDate,
-            initialOccurrences = repeatOccurrences)
-    } else if (showRepeatPicker) {
-        val options = listOf("Does not repeat", "Every day", "Every week", "Every month", "Every year", "Custom")
-        AlertDialog(
-            onDismissRequest = { showRepeatPicker = false },
-            title = { Text("Repeat", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    options.forEach { opt ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            if (opt == "Custom") {
-                                showRepeatPicker = false
-                                showCustomRecurrence = true
-                            } else {
-                                repeatChoice = opt
-                                showRepeatPicker = false
-                            }
-                        }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = repeatChoice == opt, onClick = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(opt, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showRepeatPicker = false }) { Text("Close") }
-            })
-    }
-}
 
 /**
  * Builds a human-readable label for a custom repeat rule.
