@@ -12,6 +12,7 @@ import com.privacyhub.app.data.db.DetoxWebRuleEntity
 import com.privacyhub.app.data.db.FocusMapDatabase
 import com.privacyhub.app.data.db.NodeDetoxEntity
 import com.privacyhub.app.data.db.ProjectTemplateEntity
+import com.privacyhub.app.data.db.TaskListEntity
 import com.privacyhub.app.data.db.TollEventEntity
 import com.privacyhub.app.data.db.TollPassEntity
 import com.privacyhub.app.domain.detox.DetoxCoordinator
@@ -54,6 +55,14 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val routines = db.routineDao()
     val planned = db.plannedSessionDao()
     val todos = db.todoItemDao()
+    val taskLists = db.taskListDao()
+
+    /** Fresh installs create an empty task_lists table; seed the default list. */
+    suspend fun ensureDefaultTaskList() {
+        if (taskLists.count() == 0) {
+            taskLists.insert(TaskListEntity(id = 1, name = "My Tasks", colorArgb = 0xFF1976D2.toInt()))
+        }
+    }
     val reflections = db.weeklyReflectionDao()
     val detox = db.detoxDao()
     val tollDao = db.tollDao()

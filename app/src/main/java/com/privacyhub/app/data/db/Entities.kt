@@ -547,4 +547,20 @@ data class TodoItemEntity(
     val durationMinutes: Int = 25,
     val deadlineAt: Long? = null,
     val details: String = "",
+    // Recurrence, encoded as "TYPE:...|END:..." (e.g. "N_WEEKLY:2:1,3|AFTER:5").
+    // Blank = does not repeat. Expanded in memory for calendar display.
+    val repeatRule: String = "",
+    // Task list membership; 1 = default "My Tasks" list.
+    val listId: Long = 1L,
+    // Minutes before deadlineAt the reminder fires; 0 = no reminder.
+    val reminderMinutes: Int = 0,
+)
+
+/** User-created task list (Google Calendar's "My Tasks" list). */
+@Entity(tableName = "task_lists")
+data class TaskListEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val colorArgb: Int = 0xFF1976D2.toInt(),
+    val createdAt: Long = System.currentTimeMillis(),
 )

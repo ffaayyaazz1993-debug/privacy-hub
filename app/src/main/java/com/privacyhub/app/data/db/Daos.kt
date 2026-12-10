@@ -181,6 +181,18 @@ interface TodoItemDao {
     @Delete suspend fun delete(t: TodoItemEntity)
     @Query("DELETE FROM todo_items WHERE id = :id") suspend fun deleteById(id: Long)
     @Query("DELETE FROM todo_items WHERE done = 1") suspend fun deleteDone()
+    @Query("SELECT * FROM todo_items WHERE id = :id") suspend fun get(id: Long): TodoItemEntity?
+}
+
+@Dao
+interface TaskListDao {
+    @Query("SELECT * FROM task_lists ORDER BY createdAt ASC") fun observeAll(): Flow<List<TaskListEntity>>
+    @Query("SELECT * FROM task_lists ORDER BY createdAt ASC") suspend fun getAll(): List<TaskListEntity>
+    @Query("SELECT COUNT(*) FROM task_lists") suspend fun count(): Int
+    @Query("SELECT * FROM task_lists WHERE id = :id") suspend fun get(id: Long): TaskListEntity?
+    @Insert suspend fun insert(l: TaskListEntity): Long
+    @Update suspend fun update(l: TaskListEntity)
+    @Query("DELETE FROM task_lists WHERE id = :id") suspend fun deleteById(id: Long)
 }
 
 @Dao

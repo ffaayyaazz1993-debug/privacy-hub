@@ -1,6 +1,8 @@
 package com.privacyhub.app.ui.planner
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,6 +111,121 @@ private fun viewLabel(view: PlannerView): String = when (view) {
     PlannerView.THREE_DAY -> "3 days"
     PlannerView.DAY -> "Day"
     PlannerView.TODO -> "Todo"
+}
+
+// ---------- Task recurrence: rule encoding + in-memory expansion ----------
+// Rule grammar: "TYPE:PARAMS|END_TYPE:END_VALUE"
+//   TYPE: DAILY | WEEKLY:1,3 | MONTHLY | YEARLY
+//         N_DAILY:n | N_WEEKLY:n:1,3 | N_MONTHLY:n | N_YEARLY:n
+//   END:  NEVER:0 | ON:epochMillis | AFTER:n
+
+/** ISO weekday, Monday=1..Sunday=7. */
+internal fun isoWeekdayOf(ms: Long): Int {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
+    return ((c.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
+}
+
+/** CustomRecurrencePicker weekdays are Sun-first; encode them ISO (Mon=1..Sun=7). */
+private fun isoWeekdaysOf(weekdays: BooleanArray): String =
+    (0..6).filter { weekdays[it] }.map { if (it == 0) 7 else it }.sorted().joinToString(",")
+
+internal fun encodeRepeatRule(choice: String, every: Int, unit: String, weekdays: BooleanArray,
+                              endType: String, endDate: Long, occurrences: Int): String {
+    if (choice == "Does not repeat") return ""
+    val core = when (choice) {
+        "Every day" -> "DAILY"
+        "Every week" -> "WEEKLY:" + isoWeekdaysOf(weekdays).ifEmpty { "1,2,3,4,5,6,7" }
+        "Every month" -> "MONTHLY"
+        "Every year" -> "YEARLY"
+        else -> when (unit) { // Custom
+            "Day" -> "N_DAILY:$every"
+            "Week" -> "N_WEEKLY:$every:" + isoWeekdaysOf(weekdays)
+                .ifEmpty { "${isoWeekdayOf(System.currentTimeMillis())}" }
+            "Month" -> "N_MONTHLY:$every"
+            "Year" -> "N_YEARLY:$every"
+            else -> ""
+        }
+    }
+    if (core.isEmpty()) return ""
+    val end = when (endType) {
+        "On" -> "ON:$endDate"
+        "After" -> "AFTER:$occurrences"
+        else -> "NEVER:0"
+    }
+    return "$core|$end"
+}
+
+internal fun repeatLabel(rule: String): String {
+    if (rule.isBlank()) return ""
+    val seg = rule.split("|")[0].split(":")
+    return when (seg[0]) {
+        "DAILY" -> "Repeats daily"
+        "WEEKLY" -> "Repeats weekly"
+        "MONTHLY" -> "Repeats monthly"
+        "YEARLY" -> "Repeats yearly"
+        "N_DAILY" -> "Repeats every ${seg.getOrNull(1)} days"
+        "N_WEEKLY" -> "Repeats every ${seg.getOrNull(1)} weeks"
+        "N_MONTHLY" -> "Repeats every ${seg.getOrNull(1)} months"
+        "N_YEARLY" -> "Repeats every ${seg.getOrNull(1)} years"
+        else -> ""
+    }
+}
+
+/**
+ * Materialises recurring task instances between fromMs and toMs. The stored
+ * row keeps its first occurrence as the base; copies carry shifted
+ * scheduledAt so the calendar grid shows them like Google Calendar does.
+ */
+internal fun expandRepeating(base: TodoItemEntity, fromMs: Long, toMs: Long): List<TodoItemEntity> {
+    val start = base.scheduledAt ?: return listOf(base)
+    if (base.repeatRule.isBlank()) return listOf(base)
+    val parts = base.repeatRule.split("|")
+    val core = parts[0].split(":")
+    val endSeg = parts.getOrNull(1)?.split(":") ?: listOf("NEVER", "0")
+    val totalCap = if (endSeg[0] == "AFTER") (endSeg[1].toIntOrNull() ?: 500).coerceAtLeast(1) else 500
+    val endDateMs = if (endSeg[0] == "ON") endSeg[1].toLongOrNull() ?: Long.MAX_VALUE else Long.MAX_VALUE
+    val type = core[0]
+    val every: Int
+    val weekdays: Set<Int>
+    when (type) {
+        "DAILY", "MONTHLY", "YEARLY" -> { every = 1; weekdays = emptySet() }
+        "N_DAILY", "N_MONTHLY", "N_YEARLY" -> {
+            every = (core.getOrNull(1)?.toIntOrNull() ?: 1).coerceAtLeast(1); weekdays = emptySet()
+        }
+        "WEEKLY" -> { every = 1; weekdays = core.getOrNull(1).orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }.toSet() }
+        "N_WEEKLY" -> {
+            every = (core.getOrNull(1)?.toIntOrNull() ?: 1).coerceAtLeast(1)
+            weekdays = core.getOrNull(2).orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                .ifEmpty { setOf(isoWeekdayOf(start)) }
+        }
+        else -> return listOf(base)
+    }
+    val timeOfDay = start - dayStartOf(start)
+    val out = mutableListOf(base)
+    val cal = Calendar.getInstance().apply { timeInMillis = start }
+    var produced = 1
+    while (produced < totalCap) {
+        when (type) {
+            "DAILY", "N_DAILY" -> cal.add(Calendar.DAY_OF_YEAR, every)
+            "WEEKLY", "N_WEEKLY" -> {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                var guard = 0
+                while (guard < 400) {
+                    val iso = isoWeekdayOf(cal.timeInMillis)
+                    val weeks = ((dayStartOf(cal.timeInMillis) - dayStartOf(start)) / (7 * DAY_MS)).toInt()
+                    if (iso in weekdays && (every == 1 || weeks % every == 0)) break
+                    cal.add(Calendar.DAY_OF_YEAR, 1); guard++
+                }
+            }
+            "MONTHLY", "N_MONTHLY" -> cal.add(Calendar.MONTH, every)
+            "YEARLY", "N_YEARLY" -> cal.add(Calendar.YEAR, every)
+        }
+        val t = dayStartOf(cal.timeInMillis) + timeOfDay
+        if (t > toMs || t > endDateMs) break
+        out.add(base.copy(scheduledAt = t))
+        produced++
+    }
+    return out
 }
 
 private fun statusColor(status: String): Color = when (status) {
@@ -239,14 +356,27 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     var showRoutines by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        repo.markMissed(System.currentTimeMillis())
-        while (true) { delay(30_000); tick = System.currentTimeMillis() }
-    }
+            repo.markMissed(System.currentTimeMillis())
+            runCatching { repo.ensureDefaultTaskList() }
+            while (true) { delay(30_000); tick = System.currentTimeMillis() }
+        }
 
     val byDay = remember(planned) { planned.groupBy { dayStartOf(it.scheduledAt) } }
-    val tasksByDay = remember(tasks) {
-        tasks.filter { it.scheduledAt != null }.groupBy { dayStartOf(it.scheduledAt!!) }
-    }
+        // Recurring tasks are stored once and expanded in memory over a window
+        // around the visible period, so Month/Week/3-day views show every instance.
+        val windowFrom = remember(anchor) {
+            val c = Calendar.getInstance().apply { timeInMillis = anchor }
+            c.add(Calendar.DAY_OF_YEAR, -40); dayStartOf(c.timeInMillis)
+        }
+        val windowTo = remember(anchor) {
+            val c = Calendar.getInstance().apply { timeInMillis = anchor }
+            c.add(Calendar.DAY_OF_YEAR, 40); dayStartOf(c.timeInMillis)
+        }
+        val tasksByDay = remember(tasks, windowFrom, windowTo) {
+            tasks.filter { it.scheduledAt != null }
+                .flatMap { expandRepeating(it, windowFrom, windowTo) }
+                .groupBy { dayStartOf(it.scheduledAt!!) }
+        }
     // Intra-only surfaces (task dots/blocks/list) respect the intra toggle; inter
     // mode keeps the planned-session calendar shared with the rest of the app.
     val intraTasksByDay = if (intraEnabled) tasksByDay else emptyMap()
@@ -487,17 +617,18 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 day = sheetDay,
                 withDate = sheetWithDate,
                 initialTitle = sheetInitialTitle,
-                onSave = { title, day, allDay, deadlineDay, hasDeadline, details ->
-                    val start = if (sheetWithDate) {
-                        if (allDay) dayStartOf(day) else dayStartOf(day) + 9L * 60L * 60_000L
-                    } else null
-                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
-                    scope.launch {
-                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
-                            durationMinutes = 0, deadlineAt = deadline, details = details))
-                    }
-                    sheetOpen = false
-                },
+                onSave = { title, day, allDay, hour, minute, deadlineDay, hasDeadline, details, repeatRule ->
+                                    // The sheet always carries a date row, so every task created
+                                    // here is scheduled: all-day at midnight, timed at the picked hour.
+                                    val start = dayStartOf(day) + if (allDay) 0L else hour * 3600000L + minute * 60000L
+                                    val deadline = if (hasDeadline) dayStartOf(deadlineDay) else null
+                                    scope.launch {
+                                        repo.todos.insert(TodoItemEntity(title = title, scheduledAt = start,
+                                            durationMinutes = if (allDay) 0 else 25, deadlineAt = deadline,
+                                            details = details, repeatRule = repeatRule))
+                                    }
+                                    sheetOpen = false
+                                },
                 onDismiss = { sheetOpen = false })
         }
 
@@ -1156,6 +1287,10 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                     }
                     Spacer(Modifier.height(4.dp))
                 }
+                if (todoDetail.repeatRule.isNotBlank()) {
+                    Text("Repeat: ${repeatLabel(todoDetail.repeatRule)}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                }
                 todoDetail.deadlineAt?.let { deadlineMs ->
                     Text("Deadline: ${SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(deadlineMs))}",
                         style = MaterialTheme.typography.bodyMedium)
@@ -1210,7 +1345,8 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
                         if (item.durationMinutes > 0) " · ${item.durationMinutes}m" else "")
                 }
                 nodeTitle?.let { add("Node: $it") }
-            }.joinToString(" · ")
+                                if (item.repeatRule.isNotBlank()) add(repeatLabel(item.repeatRule))
+                            }.joinToString(" · ")
             if (taskMeta.isNotBlank()) Text(taskMeta,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1231,10 +1367,16 @@ private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long, Boolean, Long, Boolean, String) -> Unit, onDismiss: () -> Unit) {
+                            onSave: (String, Long, Boolean, Int, Int, Long, Boolean, String, String) -> Unit,
+                            onDismiss: () -> Unit) {
     var title by remember { mutableStateOf(initialTitle) }
     var selectedDay by remember { mutableLongStateOf(day) }
     var allDay by remember { mutableStateOf(true) }
+    var timeHour by remember { mutableIntStateOf(9) }
+    var timeMinute by remember { mutableIntStateOf(0) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val is24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
     var showMiniCal by remember { mutableStateOf(false) }
     var showAllDayCalDialog by remember { mutableStateOf(false) }
     var repeatChoice by remember { mutableStateOf("Does not repeat") }
@@ -1262,8 +1404,13 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
                 Button(
-                    enabled = saveEnabled,
-                    onClick = { onSave(title.trim(), selectedDay, allDay, deadlineDay, hasDeadline, detailsText) },
+                                    enabled = saveEnabled,
+                                    onClick = {
+                                        val rule = encodeRepeatRule(repeatChoice, repeatEvery, repeatUnit,
+                                            selectedWeekdays, repeatEndType, repeatEndDate, repeatOccurrences)
+                                        onSave(title.trim(), selectedDay, allDay, timeHour, timeMinute,
+                                            deadlineDay, hasDeadline, detailsText, rule)
+                                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
@@ -1299,9 +1446,33 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                             modifier = Modifier.clickable { showAllDayCalDialog = true })
                                     }
                                     Switch(
-                                        checked = allDay,
-                                        onCheckedChange = { allDay = it })
-                                }
+                                                                            checked = allDay,
+                                                                            onCheckedChange = { allDay = it })
+                                                                    }
+                                                // Timed start (hidden for all-day tasks).
+                                                if (!allDay) {
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Row(verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.clickable { showTimePicker = true }) {
+                                                        Icon(Icons.Outlined.Schedule, contentDescription = null,
+                                                            modifier = Modifier.size(20.dp),
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        Spacer(Modifier.width(12.dp))
+                                                        Text("Starts at", style = MaterialTheme.typography.bodyMedium,
+                                                            modifier = Modifier.weight(1f))
+                                                        val timeLabel = if (is24) "%02d:%02d".format(timeHour, timeMinute)
+                                                            else remember(timeHour, timeMinute) {
+                                                                val h12 = if (timeHour % 12 == 0) 12 else timeHour % 12
+                                                                val ap = if (timeHour < 12) "AM" else "PM"
+                                                                "$h12:%02d $ap".format(timeMinute)
+                                                            }
+                                                        Text(timeLabel, style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold)
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("▾", style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
             // Calendar popup on date-text tap (independent of switch state).
             if (showAllDayCalDialog) {
                 AlertDialog(
@@ -1318,10 +1489,85 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showAllDayCalDialog = false }) { Text("Close") }
-                    })
-            }
-            Spacer(Modifier.height(16.dp))
+                                            TextButton(onClick = { showAllDayCalDialog = false }) { Text("Close") }
+                                        })
+                                }
+                                // Time picker (timed tasks only): hour + minute wheels, AM/PM in 12h mode.
+                                if (showTimePicker) {
+                                    var pHour by remember { mutableIntStateOf(if (is24) timeHour else (if (timeHour % 12 == 0) 12 else timeHour % 12)) }
+                                    var pMinuteIndex by remember { mutableIntStateOf(timeMinute / 5) }
+                                    var pAm by remember { mutableStateOf(timeHour < 12) }
+                                    AlertDialog(
+                                        onDismissRequest = { showTimePicker = false },
+                                        title = { Text("Start time", fontWeight = FontWeight.Bold) },
+                                        text = {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                val hours = if (is24) (0..23).map { it } else (1..12).map { it }
+                                                LazyColumn(Modifier.weight(1f).height(132.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    items(hours.size) { i ->
+                                                        val h = hours[i]
+                                                        val sel = h == pHour
+                                                        Box(Modifier.fillMaxWidth()
+                                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                                RoundedCornerShape(8.dp))
+                                                            .clickable { pHour = h }
+                                                            .padding(vertical = 5.dp),
+                                                            contentAlignment = Alignment.Center) {
+                                                            Text(if (is24) "%02d".format(h) else "$h",
+                                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                                        }
+                                                    }
+                                                }
+                                                val minutes = (0..11).map { it * 5 }
+                                                LazyColumn(Modifier.weight(1f).height(132.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    items(minutes.size) { i ->
+                                                        val m = minutes[i]
+                                                        val sel = i == pMinuteIndex
+                                                        Box(Modifier.fillMaxWidth()
+                                                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                                RoundedCornerShape(8.dp))
+                                                            .clickable { pMinuteIndex = i }
+                                                            .padding(vertical = 5.dp),
+                                                            contentAlignment = Alignment.Center) {
+                                                            Text("%02d".format(m),
+                                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                                        }
+                                                    }
+                                                }
+                                                if (!is24) {
+                                                    Column(Modifier.width(48.dp)) {
+                                                        listOf("AM", "PM").forEach { label ->
+                                                            val isAm = label == "AM"
+                                                            val sel = pAm == isAm
+                                                            Box(Modifier.fillMaxWidth()
+                                                                .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                                                                    RoundedCornerShape(8.dp))
+                                                                .clickable { pAm = isAm }
+                                                                .padding(vertical = 5.dp),
+                                                                contentAlignment = Alignment.Center) {
+                                                                Text(label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                                                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = {
+                                                timeHour = if (is24) pHour else { val h = pHour % 12; if (pAm) h else h + 12 }
+                                                timeMinute = pMinuteIndex * 5
+                                                showTimePicker = false
+                                            }) { Text("Set") }
+                                        },
+                                        dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } }
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically,

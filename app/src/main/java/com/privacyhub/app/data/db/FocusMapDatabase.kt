@@ -297,6 +297,28 @@ val MIGRATION_29_30 = object : Migration(29, 30) {
 }
 
 /**
+ * v30 → v31: full task features. Todo items gain a recurrence rule, task-list
+ * membership, and a reminder offset; new task_lists table holds the lists
+ * (seeded with the default "My Tasks").
+ */
+val MIGRATION_30_31 = object : Migration(30, 31) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `todo_items` ADD COLUMN `repeatRule` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `todo_items` ADD COLUMN `listId` INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE `todo_items` ADD COLUMN `reminderMinutes` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `task_lists` (
+            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            `name` TEXT NOT NULL,
+            `colorArgb` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL
+        )""")
+        val myTasksColor = 0xFF1976D2.toInt()
+        db.execSQL("INSERT INTO `task_lists` (`id`, `name`, `colorArgb`, `createdAt`) " +
+            "VALUES (1, 'My Tasks', $myTasksColor, ${System.currentTimeMillis()})")
+    }
+}
+
+/**
  * v25 → v26: to-do items for the Planner's Todo view. Additive table.
  */
 val MIGRATION_25_26 = object : Migration(25, 26) {
@@ -428,8 +450,9 @@ val MIGRATION_23_24 = object : Migration(23, 24) {
     DetoxGlobalAppEntity::class, DetoxWebRuleEntity::class,
     TollPassEntity::class, TollEventEntity::class,
     CustomTimerEntity::class, RelationshipConnector::class, MindMapSummary::class,
-    DetoxLockRunEntity::class, PomodoroMarkEntity::class,    TodoItemEntity::class],
-    version = 30,
+    DetoxLockRunEntity::class, PomodoroMarkEntity::class,    TodoItemEntity::class,
+    TaskListEntity::class],
+    version = 31,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -453,6 +476,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
     abstract fun connectorDao(): RelationshipConnectorDao
     abstract fun summaryDao(): MindMapSummaryDao
     abstract fun todoItemDao(): TodoItemDao
+    abstract fun taskListDao(): TaskListDao
 
 
     companion object {
@@ -460,7 +484,7 @@ abstract class FocusMapDatabase : RoomDatabase() {
         fun get(context: Context): FocusMapDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, FocusMapDatabase::class.java, "focusmap.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_7_9, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31).build().also { instance = it }
         }
     }
 }
