@@ -97,11 +97,19 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class PlannerView { MONTH, WEEK, DAY, TODO }
+private enum class PlannerView { MONTH, WEEK, THREE_DAY, DAY, TODO }
 
 private const val DAY_MS = 86_400_000L
 private const val HOUR_DP = 52f
 private const val WEEK_HOUR_DP = 60f
+
+private fun viewLabel(view: PlannerView): String = when (view) {
+    PlannerView.MONTH -> "Month"
+    PlannerView.WEEK -> "Week"
+    PlannerView.THREE_DAY -> "3 days"
+    PlannerView.DAY -> "Day"
+    PlannerView.TODO -> "Todo"
+}
 
 private fun statusColor(status: String): Color = when (status) {
     "COMPLETED" -> Color(0xFF2E7D32)
@@ -140,6 +148,7 @@ private fun shiftAnchor(anchor: Long, view: PlannerView, dir: Int): Long {
     when (view) {
         PlannerView.MONTH -> c.add(Calendar.MONTH, dir)
         PlannerView.WEEK -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
+        PlannerView.THREE_DAY -> c.add(Calendar.DAY_OF_YEAR, 3 * dir)
         PlannerView.DAY -> c.add(Calendar.DAY_OF_YEAR, dir)
         PlannerView.TODO -> c.add(Calendar.DAY_OF_YEAR, dir)
     }
@@ -153,6 +162,11 @@ private fun periodTitle(view: PlannerView, anchor: Long): String = when (view) {
         val end = start + 6 * DAY_MS
         val f = SimpleDateFormat("d MMM", Locale.getDefault())
         f.format(Date(start)) + " - " + f.format(Date(end))
+    }
+    PlannerView.THREE_DAY -> {
+        val end = anchor + 2 * DAY_MS
+        val f = SimpleDateFormat("d MMM", Locale.getDefault())
+        f.format(Date(anchor)) + " - " + f.format(Date(end))
     }
     PlannerView.DAY -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(anchor))
     PlannerView.TODO -> "To-do"
@@ -269,24 +283,27 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "Calendar ▾",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (calSelected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            DropdownMenu(expanded = calExpanded, onDismissRequest = { calExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text("Month") },
-                    onClick = { viewOrdinal = PlannerView.MONTH.ordinal; calExpanded = false })
-                DropdownMenuItem(
-                    text = { Text("Week") },
-                    onClick = { viewOrdinal = PlannerView.WEEK.ordinal; calExpanded = false })
-                DropdownMenuItem(
-                    text = { Text("Day") },
-                    onClick = { viewOrdinal = PlannerView.DAY.ordinal; calExpanded = false })
-            }
+                            (if (calSelected) viewLabel(view) else "Calendar") + " ▾",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (calSelected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        DropdownMenu(expanded = calExpanded, onDismissRequest = { calExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Month") },
+                                onClick = { viewOrdinal = PlannerView.MONTH.ordinal; calExpanded = false })
+                            DropdownMenuItem(
+                                text = { Text("Week") },
+                                onClick = { viewOrdinal = PlannerView.WEEK.ordinal; calExpanded = false })
+                            DropdownMenuItem(
+                                text = { Text("3 days") },
+                                onClick = { viewOrdinal = PlannerView.THREE_DAY.ordinal; calExpanded = false })
+                            DropdownMenuItem(
+                                text = { Text("Day") },
+                                onClick = { viewOrdinal = PlannerView.DAY.ordinal; calExpanded = false })
+                        }
         }
         val todoSelected = view == PlannerView.TODO
         Box(
@@ -375,7 +392,8 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                         Spacer(Modifier.height(12.dp))
                     }
                 }
-                PlannerView.WEEK -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle) { detailId = it }
+                PlannerView.WEEK -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle, { detailId = it }, dayCount = 7)
+                                PlannerView.THREE_DAY -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle, { detailId = it }, dayCount = 3)
                 PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
                     onBlock = { detailId = it.id },
                     onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
@@ -663,21 +681,24 @@ private fun TaskBlock(title: String, scheduledAt: Long, durationMinutes: Int, ti
 }
 
 /**
- * Google-Calendar style week grid: fixed day-header row (Sun..Sat + date
- * numbers), a left hourly time gutter, and 7 vertically-scrolling day
- * columns with hour rules. Sessions take the left half of a day column,
- * intra tasks the right half.
+ * Google-Calendar style multi-day grid: fixed day-header row (weekday + date
+ * numbers, today highlighted), a left hourly time gutter, and `dayCount`
+ * vertically-scrolling day columns with hour rules. Sessions take the left
+ * half of a day column, intra tasks the right half. Week view passes 7
+ * (columns start Monday); the 3-day view passes 3 (columns start at anchor).
  */
 @Composable
 private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
                         taskByDay: Map<Long, List<TodoItemEntity>>,
-                        titleOf: (PlannedSessionEntity) -> String, onBlock: (Long) -> Unit) {
+                        titleOf: (PlannedSessionEntity) -> String, onBlock: (Long) -> Unit,
+                        dayCount: Int = 7) {
     val context = LocalContext.current
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     val hourLabelFmt = remember(is24) { SimpleDateFormat(if (is24) "HH" else "h a", Locale.getDefault()) }
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
-    val start = weekStartOf(anchor)
-    val today = dayStartOf(System.currentTimeMillis())
+    // Week view starts on Monday; the 3-day view starts at the anchor day.
+        val start = if (dayCount == 7) weekStartOf(anchor) else anchor
+        val today = dayStartOf(System.currentTimeMillis())
     val totalH = (24 * WEEK_HOUR_DP).dp
     val gutterW = 52.dp
     val density = LocalDensity.current
@@ -690,7 +711,7 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             verticalAlignment = Alignment.Bottom) {
             Spacer(Modifier.width(gutterW))
-            for (i in 0 until 7) {
+            for (i in 0 until dayCount) {
                 val day = start + i * DAY_MS
                 Column(
                     Modifier.weight(1f).padding(bottom = 4.dp)
@@ -723,7 +744,7 @@ private fun WeekColumns(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity
                 }
             }
             // Day columns.
-            for (i in 0 until 7) {
+            for (i in 0 until dayCount) {
                 val day = start + i * DAY_MS
                 val daySessions = byDay[day].orEmpty()
                 val dayTasks = taskByDay[day].orEmpty()
