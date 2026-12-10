@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,7 +146,7 @@ fun FocusMapApp() {
                 }
             }
         ) { padding ->
-            NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding)) {
+            NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize()) {
                 composable(Routes.HOME) { IosScreenEnter {
                     HomeScreen(
                         onOpenProject = { nav.navigate(Routes.canvas(it)) },

@@ -29,7 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1203,6 +1203,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
     // My Projects switcher
     val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
     var selectedProjectId by remember { mutableStateOf<Long?>(null) }
+    var newProjectTitle by remember { mutableStateOf("") }
+    var showProjectDialog by remember { mutableStateOf(false) }
+    var showCreateMenu by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
         var selectedTodoId by remember { mutableStateOf<Long?>(null) }
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
@@ -1265,10 +1268,17 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f))
                     IconButton(onClick = { selectedProjectId = nextId }, enabled = projList.isNotEmpty()) {
-                        Icon(Icons.Default.ArrowForward, contentDescription = "Next project")
-                    }
-                }
-        val pn = if (interEnabled) pendingNode else null
+                                            Icon(Icons.Default.ArrowForward, contentDescription = "Next project")
+                                        }
+                                    }
+                            // Project window title: visible only while a project is open (arrow navigation).
+                            val currentProject = projects.firstOrNull { it.id == selectedProjectId }
+                            if (currentProject != null) {
+                                Text(currentProject.title, style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                            }
+                            val pn = if (interEnabled) pendingNode else null
         if (pn != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Node: ${pn.title}", style = MaterialTheme.typography.bodySmall,
@@ -1315,13 +1325,44 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                             }
                                                                         }
                                                 }
-                                                                        // Create Task: bottom-right FAB, opens the shared task creation sheet.
-                                                                                                        ExtendedFloatingActionButton(
-                                                                    onClick = { add() },
-                                                                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                                                                    icon = { Icon(Icons.Default.Add, contentDescription = "Create task") },
-                                                                    text = { Text("Create Task") })
+                                                                        // Plus symbol: bottom-right. Opens the Create Task / Create Project menu.
+                                                                                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                                                                                    FloatingActionButton(onClick = { showCreateMenu = true }) {
+                                                                                        Icon(Icons.Default.Add, contentDescription = "Create")
+                                                                                    }
+                                                                                    DropdownMenu(expanded = showCreateMenu, onDismissRequest = { showCreateMenu = false }) {
+                                                                                        DropdownMenuItem(text = { Text("Create Task") },
+                                                                                            onClick = { showCreateMenu = false; add() })
+                                                                                        DropdownMenuItem(text = { Text("Create Project") },
+                                                                                            onClick = { showCreateMenu = false; showProjectDialog = true })
+                                                                                    }
+                                                                                }
+                                                                                // Create Project: name the project, then the window navigates into it.
+                                                                                if (showProjectDialog) {
+                                                                                    AlertDialog(
+                                                                                        onDismissRequest = { showProjectDialog = false },
+                                                                                        title = { Text("Create Project", fontWeight = FontWeight.Bold) },
+                                                                                        text = {
+                                                                                            OutlinedTextField(value = newProjectTitle, onValueChange = { newProjectTitle = it },
+                                                                                                placeholder = { Text("Project name") }, singleLine = true,
+                                                                                                modifier = Modifier.fillMaxWidth())
+                                                                                        },
+                                                                                        confirmButton = {
+                                                                                            TextButton(onClick = {
+                                                                                                if (newProjectTitle.isNotBlank()) {
+                                                                                                    scope.launch {
+                                                                                                        val pid = repo.createProject(newProjectTitle.trim())
+                                                                                                        selectedProjectId = pid
+                                                                                                        newProjectTitle = ""
+                                                                                                    }
                                                                                                 }
+                                                                                                showProjectDialog = false
+                                                                                            }) { Text("Create") }
+                                                                                        },
+                                                                                        dismissButton = { TextButton(onClick = { showProjectDialog = false }) { Text("Cancel") } }
+                                                                                    )
+                                                                                }
+                                                                            }
 
     // Todo detail bottom sheet: shows all task data on tap.
     val todoDetail = selectedTodoId?.let { id -> todos.firstOrNull { it.id == id } }
