@@ -43,6 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -682,7 +683,8 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                                 scope.launch {
                                     repo.planned.deleteById(gone.id)
                                     detailId = null
-                                    val res = snackbar.showSnackbar("Session deleted", actionLabel = "Undo")
+                                    val res = snackbar.showSnackbar("Session deleted", actionLabel = "Undo",
+                                        duration = SnackbarDuration.Short)
                                     if (res == SnackbarResult.ActionPerformed) repo.planned.insert(gone)
                                 }
                             }, modifier = Modifier.weight(1f)) {
@@ -1337,12 +1339,15 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                             }
                                         },
                                         onDelete = {
-                                            scope.launch {
-                                                repo.todos.deleteById(item.id)
-                                                val res = snackbar.showSnackbar("Task deleted", actionLabel = "Undo")
-                                                if (res == SnackbarResult.ActionPerformed) repo.todos.insert(item)
-                                            }
-                                        },
+                                                                                    scope.launch {
+                                                                                        repo.todos.deleteById(item.id)
+                                                                                        // Undo snackbars must auto-dismiss: Material3 defaults an
+                                                                                        // action-labelled snackbar to Indefinite.
+                                                                                        val res = snackbar.showSnackbar("Task deleted", actionLabel = "Undo",
+                                                                                            duration = SnackbarDuration.Short)
+                                                                                        if (res == SnackbarResult.ActionPerformed) repo.todos.insert(item)
+                                                                                    }
+                                                                                },
                                         onClick = { selectedTodoId = item.id })
                                 }
                             }
