@@ -2,6 +2,12 @@ package com.privacyhub.app.data.repo
 
 import androidx.room.Transaction
 import androidx.room.withTransaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import com.privacyhub.app.data.db.DetoxActivationEntity
 import com.privacyhub.app.data.db.DetoxAppEntity
 import com.privacyhub.app.data.db.DetoxGlobalAppEntity
@@ -56,6 +62,30 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val planned = db.plannedSessionDao()
     val todos = db.todoItemDao()
     val taskLists = db.taskListDao()
+
+    // Warm cache for the planner's hot tables. Without this, every tab entry
+    // re-subscribes a cold Room Flow: the first frame waits on a fresh SELECT
+    // before it can draw (measured: a 200-350ms stutter per Planner entry on the
+    // Nokia C12 Pro). A process-level StateFlow keeps the last list in memory and
+    // replays it instantly on re-entry; Room refresh lands in the background.
+    // Same pattern as MultiTimerMonitor (WhileSubscribed with a short timeout).
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val observeProjects: StateFlow<List<com.privacyhub.app.data.db.ProjectEntity>> =
+        projects.observeAll()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val observeNodes: StateFlow<List<com.privacyhub.app.data.db.NodeEntity>> =
+        nodes.observeAll()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val observeRoutines: StateFlow<List<com.privacyhub.app.data.db.RoutineEntity>> =
+        routines.observeAll()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val observePlanned: StateFlow<List<com.privacyhub.app.data.db.PlannedSessionEntity>> =
+        planned.observeAll()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val observeScheduledTasks: StateFlow<List<com.privacyhub.app.data.db.TodoItemEntity>> =
+        todos.observeScheduled()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Fresh installs create an empty task_lists table; seed the default list. */
     suspend fun ensureDefaultTaskList() {

@@ -419,11 +419,13 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val routines by repo.routines.observeAll().collectAsStateWithLifecycle(emptyList())
-    val planned by repo.planned.observeAll().collectAsStateWithLifecycle(emptyList())
-    val tasks by repo.todos.observeScheduled().collectAsStateWithLifecycle(emptyList())
-    val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
-    val nodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
+    // Warm-cached StateFlows: the first frame after a tab switch replays the last
+        // list instantly instead of waiting on a fresh Room SELECT (see repository).
+        val routines by repo.observeRoutines.collectAsStateWithLifecycle(emptyList())
+        val planned by repo.observePlanned.collectAsStateWithLifecycle(emptyList())
+        val tasks by repo.observeScheduledTasks.collectAsStateWithLifecycle(emptyList())
+        val projects by repo.observeProjects.collectAsStateWithLifecycle(emptyList())
+        val nodes by repo.observeNodes.collectAsStateWithLifecycle(emptyList())
     val manager = remember(repo) { FocusSessionManager(repo) }
     val plannerSettings by repo.observeSettings()
         .collectAsStateWithLifecycle(UserSettingsEntity())
