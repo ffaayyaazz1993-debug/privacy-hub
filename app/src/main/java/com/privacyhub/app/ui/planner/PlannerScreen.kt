@@ -447,7 +447,6 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     var sheetWithDate by remember { mutableStateOf(true) }
     var sheetInitialTitle by remember { mutableStateOf("") }
     var sheetProjectId by remember { mutableStateOf<Long?>(null) }
-        var showRoutines by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
             repo.markMissed(System.currentTimeMillis())
@@ -483,12 +482,8 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
             PlannerBlockedPanel()
         } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Planner", style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { anchor = dayStartOf(System.currentTimeMillis()) }) { Text("Today") }
-                TextButton(onClick = { showRoutines = true }) { Text("Routines") }
-            }
+            // No "Planner" title row: the Calendar/Todo segment bar is the top row now.
+            // Today and Routines moved into the Calendar dropdown menu below.
     // Calendar (Month/Week/Day) via dropdown; Todo stays a plain segment next to it.
     var calExpanded by remember { mutableStateOf(false) }
     Row(
@@ -516,6 +511,10 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                         )
                         DropdownMenu(expanded = calExpanded, onDismissRequest = { calExpanded = false }) {
                                                     DropdownMenuItem(
+                                                        text = { Text("Today") },
+                                                        onClick = { anchor = dayStartOf(System.currentTimeMillis()); calExpanded = false })
+                                                    HorizontalDivider()
+                                                    DropdownMenuItem(
                                                         text = { Text("Month") },
                                                         onClick = { viewOrdinal = PlannerView.MONTH.ordinal; calExpanded = false })
                                                     DropdownMenuItem(
@@ -530,6 +529,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                                                     DropdownMenuItem(
                                                         text = { Text("Schedule") },
                                                         onClick = { viewOrdinal = PlannerView.SCHEDULE.ordinal; calExpanded = false })
+
                                                 }
         }
         val todoSelected = view == PlannerView.TODO
@@ -758,9 +758,6 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
             )
         }
 
-        if (showRoutines) {
-            RoutinesDialog(routines, projects, nodes, onDismiss = { showRoutines = false })
-        }
     }
 }
 
@@ -1257,143 +1254,6 @@ private fun ScheduleDayRow(day: Long, isToday: Boolean, hourLabelFmt: SimpleDate
             }
         }
     }
-}
-
-        @OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RoutinesDialog(routines: List<RoutineEntity>,
-                           projects: List<com.privacyhub.app.data.db.ProjectEntity>,
-                           nodes: List<com.privacyhub.app.data.db.NodeEntity>,
-                           onDismiss: () -> Unit) {
-    val repo = repository()
-    val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var proj by remember { mutableStateOf(projects.firstOrNull()?.id) }
-    var node by remember { mutableStateOf<Long?>(null) }
-    var days by remember { mutableStateOf(setOf(0, 2, 4)) }
-    var startHour by remember { mutableIntStateOf(9) }
-    var startMin by remember { mutableIntStateOf(0) }
-    var dur by remember { mutableStateOf("25") }
-    var target by remember { mutableStateOf("3") }
-    var reminder by remember { mutableStateOf("15") }
-    var colorSel by remember { mutableIntStateOf(0) }
-    val swatches = listOf(0, 0xFF1976D2.toInt(), 0xFF2E7D32.toInt(), 0xFFC62828.toInt(),
-        0xFFEF6C00.toInt(), 0xFF6A1B9A.toInt(), 0xFF00838F.toInt())
-    val dayNames = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Routines") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                routines.forEach { r ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val dotColor = if (r.colorArgb != 0) Color(r.colorArgb) else Color(0xFF1976D2)
-                                Box(Modifier.size(12.dp).background(dotColor, CircleShape))
-                                Spacer(Modifier.width(8.dp))
-                                Text(r.title, style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f))
-                                Switch(checked = r.active, onCheckedChange = { on ->
-                                    scope.launch { repo.saveRoutine(r.copy(active = on)) }
-                                })
-                            }
-                            val h = r.startMinute / 60; val m = r.startMinute % 60
-                            Text("${projects.firstOrNull { it.id == r.projectId }?.title ?: "?"} - " +
-                                "starts %02d:%02d - ${r.durationMinutes}m - target ${r.weeklyTarget}/wk".format(h, m),
-                                style = MaterialTheme.typography.bodySmall)
-                            Row {
-                                TextButton(onClick = { scope.launch { repo.generatePlanned(r, System.currentTimeMillis()) } }) { Text("Generate") }
-                                TextButton(onClick = { scope.launch { repo.deleteRoutine(r.id) } }) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("New routine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(value = title, onValueChange = { title = it },
-                    label = { Text("Routine name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = dur, onValueChange = { dur = it },
-                        label = { Text("Minutes") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = target, onValueChange = { target = it },
-                        label = { Text("Target/wk") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = reminder, onValueChange = { reminder = it },
-                        label = { Text("Remind min") }, modifier = Modifier.weight(1f), singleLine = true)
-                }
-                Text("Days", style = MaterialTheme.typography.labelMedium)
-                // FlowRow, not Row: seven day chips overflow a phone width in
-                // a plain Row, hiding Fr/Sa/Su off-screen (persona-walk find).
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    dayNames.forEachIndexed { idx, d ->
-                        FilterChip(selected = idx in days,
-                            onClick = { days = if (idx in days) days - idx else days + idx },
-                            label = { Text(d) })
-                    }
-                }
-                Text("Starts at", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21).forEach { h ->
-                        FilterChip(selected = startHour == h, onClick = { startHour = h },
-                            label = { Text("$h") })
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(0, 15, 30, 45).forEach { m ->
-                        FilterChip(selected = startMin == m, onClick = { startMin = m },
-                            label = { Text("%02d".format(m)) })
-                    }
-                }
-                Text("Project", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    projects.take(3).forEach { p ->
-                        FilterChip(selected = proj == p.id, onClick = { proj = p.id; node = null },
-                            label = { Text(p.title, maxLines = 1) })
-                    }
-                }
-                Text("Node", style = MaterialTheme.typography.labelMedium)
-                nodes.filter { proj == null || it.projectId == proj }.take(8).forEach { n ->
-                    FilterChip(selected = node == n.id, onClick = { node = n.id },
-                        label = { Text(n.title, maxLines = 1) })
-                }
-                Text("Colour", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    swatches.forEach { argb ->
-                        val c = if (argb == 0) MaterialTheme.colorScheme.outlineVariant else Color(argb)
-                        Box(Modifier.size(28.dp)
-                            .then(if (colorSel == argb) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                            .background(c, CircleShape)
-                            .clickable { colorSel = argb })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Button(enabled = proj != null, onClick = {
-                    val pid = proj ?: return@Button
-                    scope.launch {
-                        val id = repo.saveRoutine(RoutineEntity(
-                            title = title.ifBlank { "Study" }, projectId = pid, nodeId = node,
-                            weekdays = days.sorted().joinToString(","),
-                            durationMinutes = dur.toIntOrNull() ?: 25,
-                            weeklyTarget = target.toIntOrNull() ?: 3,
-                            reminderMinutes = reminder.toIntOrNull() ?: 0,
-                            startMinute = startHour * 60 + startMin,
-                            colorArgb = colorSel))
-                        repo.routines.get(id)?.let { repo.generatePlanned(it, System.currentTimeMillis()) }
-                    }
-                    title = ""
-                }, modifier = Modifier.fillMaxWidth()) { Text("Create routine") }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
 }
 
 /** To-do list: add / check off / delete (with undo) / clear completed. */
