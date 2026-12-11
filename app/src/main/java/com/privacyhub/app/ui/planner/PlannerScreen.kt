@@ -481,7 +481,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
         if (plannerBlocked) {
             PlannerBlockedPanel()
         } else {
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).padding(top = 20.dp)) {
             // No "Planner" title row: the Calendar/Todo segment bar is the top row now.
             // Today and Routines moved into the Calendar dropdown menu below.
     // Calendar (Month/Week/Day) via dropdown; Todo stays a plain segment next to it.
