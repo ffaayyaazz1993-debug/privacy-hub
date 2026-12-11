@@ -58,23 +58,6 @@ fun SettingsScreen(onGoDetoxSettings: () -> Unit) {
         } }
 
         Card { Column(Modifier.padding(16.dp)) {
-            Text("Planner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Controls how much Planner talks to the rest of FocusMap. Independent toggles; both can be on or off together.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            SwitchRow("Intra-operability", s.plannerIntraEnabled) { v -> vm.update { it.copy(plannerIntraEnabled = v) } }
-            Text("Planner stays self-contained — calendar, tasks and agenda live inside Planner. No Mind Map, Focus or Detox links.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            SwitchRow("Inter-operability", s.plannerInterEnabled) { v -> vm.update { it.copy(plannerInterEnabled = v) } }
-            Text("Planner works as a hub — adding tasks links Mind Map nodes, Focus timers and Detox shields across sections.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } }
-
-        Card { Column(Modifier.padding(16.dp)) {
             Text("Mind Map", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Controls how much Mind Map talks to the rest of FocusMap. Independent toggles; both can be on or off together.",
                 style = MaterialTheme.typography.bodySmall,
@@ -87,6 +70,57 @@ fun SettingsScreen(onGoDetoxSettings: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             SwitchRow("Inter-operability", s.mindMapInterEnabled) { v -> vm.update { it.copy(mindMapInterEnabled = v) } }
             Text("Mind Map works as a hub — nodes link out to Focus timers, Planner tasks and Detox profiles across sections.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+
+        Card { Column(Modifier.padding(16.dp)) {
+            Text("Focus", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Controls how much Focus talks to the rest of FocusMap. Independent toggles; both can be on or off together.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Intra-operability", s.focusIntraEnabled) { v -> vm.update { it.copy(focusIntraEnabled = v) } }
+            Text("Focus stays self-contained — the timer, your sessions and focus profiles. No Detox arming from the Focus screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Inter-operability", s.focusInterEnabled) { v -> vm.update { it.copy(focusInterEnabled = v) } }
+            Text("Focus works as a hub — sessions can arm a Detox profile on the timer screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+
+        Card { Column(Modifier.padding(16.dp)) {
+            Text("Detox", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Controls how much Detox talks to the rest of FocusMap. Independent toggles; both can be on or off together.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Intra-operability", s.detoxIntraEnabled) { v -> vm.update { it.copy(detoxIntraEnabled = v) } }
+            Text("Detox stays self-contained — profiles, rules and schedules. No cross-section links.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Inter-operability", s.detoxInterEnabled) { v -> vm.update { it.copy(detoxInterEnabled = v) } }
+            Text("Detox arms from other sections — Focus timer links and Mind Map nodes can attach Detox profiles.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+
+        Card { Column(Modifier.padding(16.dp)) {
+            Text("Planner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Controls how much Planner talks to the rest of FocusMap. Independent toggles; both can be on or off together.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Intra-operability", s.plannerIntraEnabled) { v -> vm.update { it.copy(plannerIntraEnabled = v) } }
+            Text("Planner stays self-contained — calendar, tasks and agenda live inside Planner. No Mind Map, Focus or Detox links.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Inter-operability", s.plannerInterEnabled) { v -> vm.update { it.copy(plannerInterEnabled = v) } }
+            Text("Planner works as a hub — adding tasks links Mind Map nodes, Focus timers and Detox shields across sections.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }

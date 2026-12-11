@@ -141,6 +141,10 @@ data class UserSettingsEntity(
     val plannerInterEnabled: Boolean = false,
     val mindMapIntraEnabled: Boolean = true,
     val mindMapInterEnabled: Boolean = false,
+    val focusIntraEnabled: Boolean = true,
+    val focusInterEnabled: Boolean = false,
+    val detoxIntraEnabled: Boolean = true,
+    val detoxInterEnabled: Boolean = false,
 )
 
 /** A recall question attached to one mind-map node. Extensible content type for future media. */

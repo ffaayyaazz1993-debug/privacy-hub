@@ -59,7 +59,7 @@ fun MapsScreen(onOpenProject: (Long) -> Unit) {
     var renameTarget by remember { mutableStateOf<Long?>(null) }
 
     if (blocked) {
-        MindMapBlockedPanel()
+        SectionBlockedPanel("Mind Map")
         return
     }
     Scaffold(

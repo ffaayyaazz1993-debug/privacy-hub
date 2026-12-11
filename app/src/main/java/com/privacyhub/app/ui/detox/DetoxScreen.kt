@@ -54,6 +54,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.data.db.UserSettingsEntity
+import com.privacyhub.app.ui.maps.SectionBlockedPanel
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
@@ -79,6 +81,8 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     // Warm cache: replays the last list on re-entry instead of a fresh Room SELECT.
     val profiles by repo.observeDetoxProfiles.collectAsStateWithLifecycle(emptyList())
+    val detoxSettings by repo.observeSettingsWarm.collectAsStateWithLifecycle(UserSettingsEntity())
+    val detoxBlocked = !detoxSettings.detoxIntraEnabled && !detoxSettings.detoxInterEnabled
         var showCreate by remember { mutableStateOf(false) }
 
         // Accessibility guard state, refreshed whenever the screen resumes
@@ -94,6 +98,10 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
+    if (detoxBlocked) {
+        SectionBlockedPanel("Detox")
+        return
+    }
     // Row menu targets — dialogs resolve the profile from the live list by id.
     var renamingId by remember { mutableStateOf<Long?>(null) }
     var deletingId by remember { mutableStateOf<Long?>(null) }

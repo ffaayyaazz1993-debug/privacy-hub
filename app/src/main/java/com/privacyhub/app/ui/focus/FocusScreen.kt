@@ -111,6 +111,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.ui.maps.SectionBlockedPanel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -167,6 +168,12 @@ fun FocusScreen(onGoMaps: () -> Unit,
     val customTimers by vm.customTimers.collectAsStateWithLifecycle(emptyList())
     val profileEntries by vm.profiles.collectAsStateWithLifecycle(emptyList())
     val timerRows by MultiTimerMonitor.rows.collectAsStateWithLifecycle()
+    val focusIntra = settings.focusIntraEnabled
+    val focusInter = settings.focusInterEnabled
+    if (!focusIntra && !focusInter) {
+        SectionBlockedPanel("Focus")
+        return
+    }
         val view = LocalView.current
 
     var mode by remember { mutableStateOf(TimerType.POMODORO) }
@@ -311,7 +318,7 @@ fun FocusScreen(onGoMaps: () -> Unit,
                             onClick = { s?.let { onOpenSession(it.id) } })
         }
 
-        if (detoxSummary.isNotBlank()) {
+        if (detoxSummary.isNotBlank() && focusInter) {
             Spacer(Modifier.height(10.dp))
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
@@ -389,6 +396,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     val repo = repository()
     val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val focusInter = settings.focusInterEnabled
     val activeTimers by vm.activeTimers.collectAsStateWithLifecycle()
     val profileEntries by vm.profiles.collectAsStateWithLifecycle()
     val timer by vm.timer.collectAsStateWithLifecycle()
@@ -824,7 +832,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 // Focus <-> Detox link. Between the dial and the timer actions, so the
                 // user toggles Detox on and picks a profile BEFORE starting the clock.
                 // The Focus tab owns the link; the Short break tab has nothing to link.
-                if (dialTarget == "Focus") {
+                if (dialTarget == "Focus" && focusInter) {
                     TimerDetoxLink(
                                             enabled = detoxEnabled,
                                             profiles = detoxProfiles,

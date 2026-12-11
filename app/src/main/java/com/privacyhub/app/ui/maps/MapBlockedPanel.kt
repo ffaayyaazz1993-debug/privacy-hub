@@ -15,17 +15,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
+/** Full-screen placeholder shown when a section's intra/inter switches are both off. */
 @Composable
-fun MindMapBlockedPanel() {
+fun SectionBlockedPanel(section: String) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Mind Map is off",
+        Text("$section is off",
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Turn on Intra-operability or Inter-operability in Settings > Mind Map to use this section.",
+        Text("Turn on Intra-operability or Inter-operability in Settings > $section to use this section.",
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -71,7 +71,7 @@ fun statusColor(s: NodeStatus): Color = when (s) {
 @Composable
 fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStartFocus: () -> Unit,
                    onPlanner: () -> Unit = {},
-                   intraEnabled: Boolean = true, interEnabled: Boolean = true,
+                   intraEnabled: Boolean = true, showFocus: Boolean = true, showPlanner: Boolean = true, showDetox: Boolean = true,
                    onChild: () -> Unit = {}, onSibling: () -> Unit = {},
                    onBoundary: () -> Unit = {},
               onHistory: () -> Unit, onRecall: () -> Unit, onReview: () -> Unit, onProgress: () -> Unit,
@@ -123,10 +123,10 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
             if (showExtras) {
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (interEnabled) AssistChip(onClick = onStartFocus, label = { Text("Start focus") })
-                    if (interEnabled) AssistChip(onClick = onPlanner, label = { Text("Planner") })
+                    if (showFocus) AssistChip(onClick = onStartFocus, label = { Text("Start focus") })
+                    if (showPlanner) AssistChip(onClick = onPlanner, label = { Text("Planner") })
                     if (intraEnabled) AssistChip(onClick = onBoundary, label = { Text("Boundary") })
-                    if (interEnabled) AssistChip(onClick = onDetox, label = { Text("Detox profile") })
+                    if (showDetox) AssistChip(onClick = onDetox, label = { Text("Detox profile") })
                 }
             }
         }
