@@ -309,7 +309,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                                 Toast.LENGTH_SHORT).show()
                             vm.startConnect(source.id)
                         } else {
-                            vm.selectedConnectorId = attached.first().id
+                            val pick = attached.firstOrNull { it.id == vm.selectedConnectorId }
+                                ?: attached.first()
+                            vm.selectedConnectorId = pick.id
                             connectorPanelOpen = true
                         }
                     }
@@ -405,8 +407,9 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                             .padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             attached.forEach { c ->
                                 AssistChip(onClick = {
+                                    // Select + highlight only; opening the panel is the
+                                    // pencil (Edit) -> Relationship Connector flow, never a bare tap.
                                     vm.selectedConnectorId = c.id
-                                    connectorPanelOpen = true
                                 },
                                     label = { Text(c.label.ifBlank { "Connector #${c.id}" }) })
                                 Spacer(Modifier.padding(4.dp))
