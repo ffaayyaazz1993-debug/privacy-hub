@@ -3,6 +3,7 @@ package com.privacyhub.app.ui.planner
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -549,8 +550,9 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
         }
     }
             Spacer(Modifier.height(8.dp))
-                        // The < title > period row is calendar-only; the To-do view hides it.
-                        if (view != PlannerView.TODO) {
+                        // The < title > period row is calendar-only; To-do and the
+                                                // continuous Schedule view hide it (Schedule scrolls all days).
+                                                if (view != PlannerView.TODO && view != PlannerView.SCHEDULE) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { anchor = shiftAnchor(anchor, view, -1) }) {
                                 Text("<", style = MaterialTheme.typography.titleLarge)
@@ -1096,192 +1098,199 @@ private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, d
          */
         @Composable
         private fun ScheduleView(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
-                                 taskByDay: Map<Long, List<TodoItemEntity>>,
-                                 titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
-                                 onBlock: (Long) -> Unit) {
-            val context = LocalContext.current
-            val is24 = android.text.format.DateFormat.is24HourFormat(context)
-            val hourLabelFmt = remember(is24) { SimpleDateFormat(if (is24) "HH" else "h a", Locale.getDefault()) }
-            val start = weekStartOf(anchor)
-            val today = dayStartOf(System.currentTimeMillis())
-            val dayCount = 7
-            val hourDp = 48.dp
+                         taskByDay: Map<Long, List<TodoItemEntity>>,
+                         titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
+                         onBlock: (Long) -> Unit) {
+    val context = LocalContext.current
+    val is24 = android.text.format.DateFormat.is24HourFormat(context)
+    val hourLabelFmt = remember(is24) { SimpleDateFormat(if (is24) "HH" else "h a", Locale.getDefault()) }
+    val today = dayStartOf(System.currentTimeMillis())
+    // Continuous timeline: every day from ~6 months before the anchor week to
+    // ~18 months after, stacked in one vertical scroll (no week paging).
+    val startDay = dayStartOf(weekStartOf(anchor) - 26 * 7 * DAY_MS)
+    val endDay = dayStartOf(weekStartOf(anchor) + 78 * 7 * DAY_MS)
+    val days = remember(startDay) { (startDay until endDay step DAY_MS).toList() }
+    val listState = rememberLazyListState()
+    // Open the list scrolled to today on first composition.
+    LaunchedEffect(Unit) {
+        val idx = days.indexOfFirst { it >= today }
+        if (idx > 0) listState.scrollToItem(idx)
+    }
 
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                for (i in 0 until dayCount) {
-                    val day = start + i * DAY_MS
-                    val daySessions = byDay[day].orEmpty()
-                        .sortedBy { it.scheduledAt }
-                    val dayTasks = taskByDay[day].orEmpty()
-                        .filter { it.scheduledAt != null }
-                        .sortedBy { it.scheduledAt!! }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        items(days, key = { it }) { day ->
+            ScheduleDayRow(day, isToday = day == today, hourLabelFmt = hourLabelFmt,
+                sessions = byDay[day].orEmpty().sortedBy { it.scheduledAt },
+                tasks = taskByDay[day].orEmpty().filter { it.scheduledAt != null }
+                    .sortedBy { it.scheduledAt!! },
+                titleOf = titleOf, onBlock = onBlock)
+        }
+    }
+}
 
-                    // Day header
-                    val isToday = day == today
+/** One day of the continuous Schedule list: header (weekday + date, TODAY badge)
+ *  followed by that day's sessions and tasks in time order. */
+@Composable
+private fun ScheduleDayRow(day: Long, isToday: Boolean, hourLabelFmt: SimpleDateFormat,
+                           sessions: List<PlannedSessionEntity>,
+                           tasks: List<TodoItemEntity>,
+                           titleOf: (PlannedSessionEntity) -> String, onBlock: (Long) -> Unit) {
+    val context = LocalContext.current
+    val is24 = android.text.format.DateFormat.is24HourFormat(context)
+    Column(Modifier.fillMaxWidth()) {
+        // Day header
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .then(if (isToday) Modifier
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .padding(12.dp) else Modifier
+                    .padding(12.dp))
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(day)),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Text(SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(day)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (isToday) {
                     Box(
                         Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .then(if (isToday) Modifier
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                                .padding(12.dp) else Modifier
-                                .padding(12.dp))
+                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Row(horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column {
-                                    Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(day)),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                                    Text(SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(day)),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                if (isToday) {
-                                    Box(
-                                        Modifier.padding(8.dp, 4.dp)
-                                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
-                                    ) {
-                                        Text("TODAY", style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Events list for this day
-                    if (daySessions.isEmpty() && dayTasks.isEmpty()) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text("No events", style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 56.dp))
-                        }
-                    } else {
-                        Column(Modifier.padding(horizontal = 12.dp)) {
-                            // Merge sessions and tasks by time
-                            val allItems = mutableListOf<Any>()
-                            daySessions.forEach { allItems.add(it) }
-                            dayTasks.forEach { allItems.add(it) }
-                            allItems.sortBy { when (it) {
-                                is PlannedSessionEntity -> it.scheduledAt
-                                is TodoItemEntity -> it.scheduledAt ?: Long.MAX_VALUE
-                                else -> Long.MAX_VALUE
-                            }}
-
-                            allItems.forEach { item ->
-                                when (item) {
-                                    is PlannedSessionEntity -> {
-                                        val startMin = minuteOfDay(item.scheduledAt)
-                                        val timeLabel = hourLabelFmt.format(Date(item.scheduledAt))
-                                        Row(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 4.dp, vertical = 6.dp)
-                                                .clickable { onBlock(item.id) }
-                                                .background(Color.Transparent, RoundedCornerShape(8.dp))
-                                        ) {
-                                            // Time label on left
-                                            Text(timeLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.width(48.dp).padding(top = 2.dp))
-                                            // Event block
-                                            Box(
-                                                Modifier
-                                                    .weight(1f)
-                                                    .padding(vertical = 6.dp, horizontal = 8.dp)
-                                                    .background(
-                                                        MaterialTheme.colorScheme.primaryContainer,
-                                                        RoundedCornerShape(8.dp))
-                                            ) {
-                                                Column(Modifier.fillMaxWidth()) {
-                                                    Text(titleOf(item),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                                    if (item.durationMinutes > 0) {
-                                                        val endMin = startMin + item.durationMinutes
-                                                        val endHour = endMin / 60
-                                                        val endMinute = endMin % 60
-                                                        val endLabel = if (is24)
-                                                            "%02d:%02d".format(endHour, endMinute)
-                                                        else {
-                                                            val h12 = if (endHour % 12 == 0) 12 else endHour % 12
-                                                            val ap = if (endHour < 12) "AM" else "PM"
-                                                            "$h12:%02d $ap".format(endMinute)
-                                                        }
-                                                        Text("$timeLabel - $endLabel",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    is TodoItemEntity -> {
-                                        val at = item.scheduledAt ?: return@forEach
-                                        val startMin = minuteOfDay(at)
-                                        val timeLabel = hourLabelFmt.format(Date(at))
-                                        Row(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 4.dp, vertical = 6.dp)
-                                                .background(Color.Transparent, RoundedCornerShape(8.dp))
-                                        ) {
-                                            Text(timeLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.width(48.dp).padding(top = 2.dp))
-                                            Box(
-                                                Modifier
-                                                    .weight(1f)
-                                                    .padding(vertical = 6.dp, horizontal = 8.dp)
-                                                    .background(
-                                                        MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                        RoundedCornerShape(8.dp))
-                                            ) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    val strike = if (item.done) TextDecoration.LineThrough else null
-                                                    Text(item.title,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        textDecoration = strike,
-                                                        color = MaterialTheme.colorScheme.onSurface)
-                                                    Spacer(Modifier.width(8.dp))
-                                                    val dur = item.durationMinutes
-                                                    if (dur > 0) {
-                                                        Text("${dur}m",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                    if (item.done) {
-                                                                                                                                                                Text("✓",
-                                                                                                                style = MaterialTheme.typography.labelLarge,
-                                                                                                                fontWeight = FontWeight.Bold,
-                                                                                                                color = MaterialTheme.colorScheme.primary)
-                                                                                                                                                            }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (i < dayCount - 1) {
-                        HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                        Text("TODAY", style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
-                Spacer(Modifier.height(24.dp))
             }
         }
+
+        // Events list for this day
+        if (sessions.isEmpty() && tasks.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text("No events", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 56.dp))
+            }
+        } else {
+            // Merge sessions and tasks by time
+            val allItems = mutableListOf<Any>()
+            sessions.forEach { allItems.add(it) }
+            tasks.forEach { allItems.add(it) }
+            allItems.sortBy { when (it) {
+                is PlannedSessionEntity -> it.scheduledAt
+                is TodoItemEntity -> it.scheduledAt ?: Long.MAX_VALUE
+                else -> Long.MAX_VALUE
+            }}
+
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                allItems.forEach { item ->
+                    when (item) {
+                        is PlannedSessionEntity -> {
+                            val startMin = minuteOfDay(item.scheduledAt)
+                            val timeLabel = hourLabelFmt.format(Date(item.scheduledAt))
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                                    .clickable { onBlock(item.id) }
+                            ) {
+                                Text(timeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(48.dp).padding(top = 2.dp))
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 6.dp, horizontal = 8.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.primaryContainer,
+                                            RoundedCornerShape(8.dp))
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(titleOf(item),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        if (item.durationMinutes > 0) {
+                                            val endMin = startMin + item.durationMinutes
+                                            val endHour = endMin / 60
+                                            val endMinute = endMin % 60
+                                            val endLabel = if (is24)
+                                                "%02d:%02d".format(endHour, endMinute)
+                                            else {
+                                                val h12 = if (endHour % 12 == 0) 12 else endHour % 12
+                                                val ap = if (endHour < 12) "AM" else "PM"
+                                                "$h12:%02d $ap".format(endMinute)
+                                            }
+                                            Text("$timeLabel - $endLabel",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        is TodoItemEntity -> {
+                            val at = item.scheduledAt ?: return@forEach
+                            val timeLabel = hourLabelFmt.format(Date(at))
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Text(timeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(48.dp).padding(top = 2.dp))
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 6.dp, horizontal = 8.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            RoundedCornerShape(8.dp))
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val strike = if (item.done) TextDecoration.LineThrough else null
+                                        Text(item.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textDecoration = strike,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        Spacer(Modifier.width(8.dp))
+                                        val dur = item.durationMinutes
+                                        if (dur > 0) {
+                                            Text("${dur}m",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (item.done) {
+                                            Text("✓",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(start = 56.dp))
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
 
         @OptIn(ExperimentalLayoutApi::class)
 @Composable
