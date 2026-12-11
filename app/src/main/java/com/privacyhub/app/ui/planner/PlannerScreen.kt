@@ -30,9 +30,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -1233,9 +1233,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
     val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
     var selectedProjectId by remember { mutableStateOf<Long?>(null) }
     var newProjectTitle by remember { mutableStateOf("") }
-    var showProjectDialog by remember { mutableStateOf(false) }
-    var showCreateMenu by remember { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
+        var showProjectDialog by remember { mutableStateOf(false) }
+        var draft by rememberSaveable { mutableStateOf("") }
         var selectedTodoId by remember { mutableStateOf<Long?>(null) }
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
     // Add always responds: with a title it stashes it and opens the zen
@@ -1383,24 +1382,19 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         }
                                                                         }
                                                 }
-                                                                        // Plus symbol: bottom-right. Opens the Create Task / Create Project menu.
-                                                                                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                                                                                    FloatingActionButton(onClick = { showCreateMenu = true }) {
-                                                                                        Icon(Icons.Default.Add, contentDescription = "Create")
-                                                                                    }
-                                                                                    DropdownMenu(expanded = showCreateMenu, onDismissRequest = { showCreateMenu = false }) {
-                                                                                                    if (viewProject == null) {
-                                                                                                        DropdownMenuItem(text = { Text("Create Task") },
-                                                                                                            onClick = { showCreateMenu = false; add() })
-                                                                                                        DropdownMenuItem(text = { Text("Create Project") },
-                                                                                                            onClick = { showCreateMenu = false; showProjectDialog = true })
-                                                                                                    } else {
-                                                                                                        DropdownMenuItem(text = { Text("Create Task") },
-                                                                                                            onClick = { showCreateMenu = false; add() })
-                                                                                                    }
-                                                                                                }
-                                                                                }
-                                                                                // Create Project: name the project, then the window navigates into it.
+                                                                        // Plus symbol: bottom-right. My Projects -> Create Project directly; Project tab -> Create Task directly.
+                                                                                                                                                    FloatingActionButton(
+                                                                                                                                                        onClick = {
+                                                                                                                                                            if (viewProject == null) {
+                                                                                                                                                                showProjectDialog = true
+                                                                                                                                                            } else {
+                                                                                                                                                                add()
+                                                                                                                                                            }
+                                                                                                                                                        },
+                                                                                                                                                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                                                                                                                                                        Icon(Icons.Default.Add, contentDescription = if (viewProject == null) "Create Project" else "Create Task")
+                                                                                                                                                    }
+                                                                                                                                                    // Create Project: name the project, then the window navigates into it.
                                                                                 if (showProjectDialog) {
                                                                                     AlertDialog(
                                                                                         onDismissRequest = { showProjectDialog = false },
