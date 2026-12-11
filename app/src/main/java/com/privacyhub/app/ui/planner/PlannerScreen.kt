@@ -108,7 +108,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private enum class PlannerView { MONTH, WEEK, THREE_DAY, DAY, TODO }
+private enum class PlannerView { MONTH, WEEK, THREE_DAY, DAY, SCHEDULE, TODO }
 
 private const val DAY_MS = 86_400_000L
 private const val HOUR_DP = 52f
@@ -119,6 +119,7 @@ private fun viewLabel(view: PlannerView): String = when (view) {
     PlannerView.WEEK -> "Week"
     PlannerView.THREE_DAY -> "3 days"
     PlannerView.DAY -> "Day"
+    PlannerView.SCHEDULE -> "Schedule"
     PlannerView.TODO -> "Todo"
 }
 
@@ -349,6 +350,7 @@ private fun shiftAnchor(anchor: Long, view: PlannerView, dir: Int): Long {
         PlannerView.WEEK -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
         PlannerView.THREE_DAY -> c.add(Calendar.DAY_OF_YEAR, 3 * dir)
         PlannerView.DAY -> c.add(Calendar.DAY_OF_YEAR, dir)
+        PlannerView.SCHEDULE -> c.add(Calendar.DAY_OF_YEAR, 7 * dir)
         PlannerView.TODO -> c.add(Calendar.DAY_OF_YEAR, dir)
     }
     return dayStartOf(c.timeInMillis)
@@ -368,6 +370,12 @@ private fun periodTitle(view: PlannerView, anchor: Long): String = when (view) {
         f.format(Date(anchor)) + " - " + f.format(Date(end))
     }
     PlannerView.DAY -> SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(anchor))
+    PlannerView.SCHEDULE -> {
+        val start = weekStartOf(anchor)
+        val end = start + 6 * DAY_MS
+        val f = SimpleDateFormat("d MMM", Locale.getDefault())
+        f.format(Date(start)) + " - " + f.format(Date(end))
+    }
     PlannerView.TODO -> "To-do"
 }
 
@@ -504,19 +512,22 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                             textAlign = TextAlign.Center
                         )
                         DropdownMenu(expanded = calExpanded, onDismissRequest = { calExpanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Month") },
-                                onClick = { viewOrdinal = PlannerView.MONTH.ordinal; calExpanded = false })
-                            DropdownMenuItem(
-                                text = { Text("Week") },
-                                onClick = { viewOrdinal = PlannerView.WEEK.ordinal; calExpanded = false })
-                            DropdownMenuItem(
-                                text = { Text("3 days") },
-                                onClick = { viewOrdinal = PlannerView.THREE_DAY.ordinal; calExpanded = false })
-                            DropdownMenuItem(
-                                text = { Text("Day") },
-                                onClick = { viewOrdinal = PlannerView.DAY.ordinal; calExpanded = false })
-                        }
+                                                    DropdownMenuItem(
+                                                        text = { Text("Month") },
+                                                        onClick = { viewOrdinal = PlannerView.MONTH.ordinal; calExpanded = false })
+                                                    DropdownMenuItem(
+                                                        text = { Text("Week") },
+                                                        onClick = { viewOrdinal = PlannerView.WEEK.ordinal; calExpanded = false })
+                                                    DropdownMenuItem(
+                                                        text = { Text("3 days") },
+                                                        onClick = { viewOrdinal = PlannerView.THREE_DAY.ordinal; calExpanded = false })
+                                                    DropdownMenuItem(
+                                                        text = { Text("Day") },
+                                                        onClick = { viewOrdinal = PlannerView.DAY.ordinal; calExpanded = false })
+                                                    DropdownMenuItem(
+                                                        text = { Text("Schedule") },
+                                                        onClick = { viewOrdinal = PlannerView.SCHEDULE.ordinal; calExpanded = false })
+                                                }
         }
         val todoSelected = view == PlannerView.TODO
         Box(
@@ -611,9 +622,10 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                 PlannerView.WEEK -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle, { detailId = it }, dayCount = 7)
                                 PlannerView.THREE_DAY -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle, { detailId = it }, dayCount = 3)
                 PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
-                    onBlock = { detailId = it.id },
-                    onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
-                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled) { draft, projectId ->
+                                    onBlock = { detailId = it.id },
+                                    onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
+                                PlannerView.SCHEDULE -> ScheduleView(anchor, byDay, intraTasksByDay, ::displayTitle, timeFmt) { it }
+                                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled) { draft, projectId ->
                     // Intra: open the shared task creation sheet; typed title carries over,
                     // task stays unscheduled (Todo list only) since no date was picked.
                     sheetInitialTitle = draft
@@ -1074,10 +1086,204 @@ private fun DayTimeline(anchor: Long, daySessions: List<PlannedSessionEntity>, d
             }
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
+            }
+        }
 
-@OptIn(ExperimentalLayoutApi::class)
+        /**
+         * Google Calendar "Schedule" view: vertical list of days (one week starting from
+         * the week start of [anchor]), each day shows its sessions + tasks in a compact
+         * list with time labels on the left. Scrollable vertically.
+         */
+        @Composable
+        private fun ScheduleView(anchor: Long, byDay: Map<Long, List<PlannedSessionEntity>>,
+                                 taskByDay: Map<Long, List<TodoItemEntity>>,
+                                 titleOf: (PlannedSessionEntity) -> String, timeFmt: SimpleDateFormat,
+                                 onBlock: (Long) -> Unit) {
+            val context = LocalContext.current
+            val is24 = android.text.format.DateFormat.is24HourFormat(context)
+            val hourLabelFmt = remember(is24) { SimpleDateFormat(if (is24) "HH" else "h a", Locale.getDefault()) }
+            val start = weekStartOf(anchor)
+            val today = dayStartOf(System.currentTimeMillis())
+            val dayCount = 7
+            val hourDp = 48.dp
+
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                for (i in 0 until dayCount) {
+                    val day = start + i * DAY_MS
+                    val daySessions = byDay[day].orEmpty()
+                        .sortedBy { it.scheduledAt }
+                    val dayTasks = taskByDay[day].orEmpty()
+                        .filter { it.scheduledAt != null }
+                        .sortedBy { it.scheduledAt!! }
+
+                    // Day header
+                    val isToday = day == today
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .then(if (isToday) Modifier
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                                .padding(12.dp) else Modifier
+                                .padding(12.dp))
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    Text(SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(day)),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                    Text(SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(day)),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (isToday) {
+                                    Box(
+                                        Modifier.padding(8.dp, 4.dp)
+                                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                                    ) {
+                                        Text("TODAY", style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Events list for this day
+                    if (daySessions.isEmpty() && dayTasks.isEmpty()) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("No events", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 56.dp))
+                        }
+                    } else {
+                        Column(Modifier.padding(horizontal = 12.dp)) {
+                            // Merge sessions and tasks by time
+                            val allItems = mutableListOf<Any>()
+                            daySessions.forEach { allItems.add(it) }
+                            dayTasks.forEach { allItems.add(it) }
+                            allItems.sortBy { when (it) {
+                                is PlannedSessionEntity -> it.scheduledAt
+                                is TodoItemEntity -> it.scheduledAt ?: Long.MAX_VALUE
+                                else -> Long.MAX_VALUE
+                            }}
+
+                            allItems.forEach { item ->
+                                when (item) {
+                                    is PlannedSessionEntity -> {
+                                        val startMin = minuteOfDay(item.scheduledAt)
+                                        val timeLabel = hourLabelFmt.format(Date(item.scheduledAt))
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                                .clickable { onBlock(item.id) }
+                                                .background(Color.Transparent, RoundedCornerShape(8.dp))
+                                        ) {
+                                            // Time label on left
+                                            Text(timeLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.width(48.dp).padding(top = 2.dp))
+                                            // Event block
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .padding(vertical = 6.dp, horizontal = 8.dp)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primaryContainer,
+                                                        RoundedCornerShape(8.dp))
+                                            ) {
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    Text(titleOf(item),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                    if (item.durationMinutes > 0) {
+                                                        val endMin = startMin + item.durationMinutes
+                                                        val endHour = endMin / 60
+                                                        val endMinute = endMin % 60
+                                                        val endLabel = if (is24)
+                                                            "%02d:%02d".format(endHour, endMinute)
+                                                        else {
+                                                            val h12 = if (endHour % 12 == 0) 12 else endHour % 12
+                                                            val ap = if (endHour < 12) "AM" else "PM"
+                                                            "$h12:%02d $ap".format(endMinute)
+                                                        }
+                                                        Text("$timeLabel - $endLabel",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    is TodoItemEntity -> {
+                                        val at = item.scheduledAt ?: return@forEach
+                                        val startMin = minuteOfDay(at)
+                                        val timeLabel = hourLabelFmt.format(Date(at))
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                                .background(Color.Transparent, RoundedCornerShape(8.dp))
+                                        ) {
+                                            Text(timeLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.width(48.dp).padding(top = 2.dp))
+                                            Box(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .padding(vertical = 6.dp, horizontal = 8.dp)
+                                                    .background(
+                                                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                        RoundedCornerShape(8.dp))
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    val strike = if (item.done) TextDecoration.LineThrough else null
+                                                    Text(item.title,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        textDecoration = strike,
+                                                        color = MaterialTheme.colorScheme.onSurface)
+                                                    Spacer(Modifier.width(8.dp))
+                                                    val dur = item.durationMinutes
+                                                    if (dur > 0) {
+                                                        Text("${dur}m",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                    if (item.done) {
+                                                                                                                                                                Text("✓",
+                                                                                                                style = MaterialTheme.typography.labelLarge,
+                                                                                                                fontWeight = FontWeight.Bold,
+                                                                                                                color = MaterialTheme.colorScheme.primary)
+                                                                                                                                                            }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (i < dayCount - 1) {
+                        HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutinesDialog(routines: List<RoutineEntity>,
                            projects: List<com.privacyhub.app.data.db.ProjectEntity>,
