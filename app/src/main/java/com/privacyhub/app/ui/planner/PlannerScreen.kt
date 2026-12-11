@@ -578,35 +578,6 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                     }
                     Spacer(Modifier.height(10.dp))
                     val daySessions = byDay[anchor].orEmpty().sortedBy { it.scheduledAt }
-                    val dayTasks = intraTasksByDay[anchor].orEmpty().sortedBy { it.scheduledAt }
-                    if (intraEnabled) {
-                    Text("Tasks - " + SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(anchor)),
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                        if (dayTasks.isEmpty()) Text("No planner tasks for this day.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else dayTasks.forEach { task ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = task.done, onCheckedChange = { checked ->
-                                    scope.launch { repo.todos.update(task.copy(done = checked,
-                                        completedAt = if (checked) System.currentTimeMillis() else 0L)) }
-                                })
-                                Column(Modifier.weight(1f)) {
-                                    Text(task.title, style = MaterialTheme.typography.bodyMedium,
-                                        textDecoration = if (task.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
-                                    Text(task.scheduledAt?.let {
-                                            timeFmt.format(Date(it)) + (if (task.durationMinutes > 0) " - ${task.durationMinutes}m" else "")
-                                        } ?: "",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                    }
                     Text("Sessions - " + SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(anchor)),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
@@ -1268,13 +1239,7 @@ private fun ScheduleDayRow(day: Long, isToday: Boolean, hourLabelFmt: SimpleDate
                                             style = MaterialTheme.typography.bodyMedium,
                                             textDecoration = strike,
                                             color = MaterialTheme.colorScheme.onSurface)
-                                        Spacer(Modifier.width(8.dp))
-                                        val dur = item.durationMinutes
-                                        if (dur > 0) {
-                                            Text("${dur}m",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
+
                                         if (item.done) {
                                             Text("✓",
                                                 style = MaterialTheme.typography.labelLarge,
@@ -1831,7 +1796,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long, Long, String, String) -> Unit,
+                            onSave: (String, Long?, Long?, String, String) -> Unit,
                             onDismiss: () -> Unit,
                             existing: TodoItemEntity? = null,
                             onUpdate: (TodoItemEntity) -> Unit = {}) {
@@ -1839,6 +1804,8 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var startTime by remember { mutableLongStateOf(existing?.scheduledAt ?: day) }
     var endTime by remember { mutableLongStateOf(existing?.deadlineAt ?: existing?.scheduledAt?.let { it + 3600000L } ?: day + 3600000L) }
+    var startTouched by remember { mutableStateOf(existing?.scheduledAt != null) }
+    var endTouched by remember { mutableStateOf(existing?.deadlineAt != null) }
     val context = LocalContext.current
     val is24 = remember { android.text.format.DateFormat.is24HourFormat(context) }
     var showStartTimeCalDialog by remember { mutableStateOf(false) }
@@ -1891,7 +1858,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                                                 listId = selectedListId,
                                                                 subtasks = encodeSubtasks(subtaskItems.toList())))
                                                         } else {
-                                                            onSave(title.trim(), startTime, endTime, detailsText,
+                                                            onSave(title.trim(), if (startTouched) startTime else null, if (endTouched) endTime else null, detailsText,
                                                                 encodeSubtasks(subtaskItems.toList()))
                                                         }
                                                     },
@@ -1986,7 +1953,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                 selectedDay = startDay,
                                 onSelect = { picked ->
                                     startDay = picked
-                                    startTime = picked + timeOfDayMs(startTime)
+                                    startTime = picked + timeOfDayMs(startTime); startTouched = true
                                     startTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTime))
                                     showStartTimeDialog = false
                                 })
@@ -2051,7 +2018,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     confirmButton = {
                         TextButton(onClick = {
                             val hh = if (is24) sh else { val h = sh % 12; if (sam) h else h + 12 }
-                            startTime = startDay + hh * 3600000L + sm * 5 * 60000L
+                            startTime = startDay + hh * 3600000L + sm * 5 * 60000L; startTouched = true
                             startTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(startTime))
                             showStartTimeDialog = false
                         }) { Text("Set") }
@@ -2095,7 +2062,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                 selectedDay = endDay,
                                 onSelect = { picked ->
                                     endDay = picked
-                                    endTime = picked + timeOfDayMs(endTime)
+                                    endTime = picked + timeOfDayMs(endTime); endTouched = true
                                     endTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endTime))
                                     showEndTimeDialog = false
                                 })
@@ -2160,7 +2127,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     confirmButton = {
                         TextButton(onClick = {
                             val hh = if (is24) eh else { val h = eh % 12; if (eam) h else h + 12 }
-                            endTime = endDay + hh * 3600000L + em * 5 * 60000L
+                            endTime = endDay + hh * 3600000L + em * 5 * 60000L; endTouched = true
                             endTimeLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(endTime))
                             showEndTimeDialog = false
                         }) { Text("Set") }
