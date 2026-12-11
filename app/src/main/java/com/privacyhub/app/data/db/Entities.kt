@@ -139,6 +139,8 @@ data class UserSettingsEntity(
     val theme: String = "system",
     val plannerIntraEnabled: Boolean = true,
     val plannerInterEnabled: Boolean = false,
+    val mindMapIntraEnabled: Boolean = true,
+    val mindMapInterEnabled: Boolean = false,
 )
 
 /** A recall question attached to one mind-map node. Extensible content type for future media. */

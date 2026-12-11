@@ -75,6 +75,23 @@ fun SettingsScreen(onGoDetoxSettings: () -> Unit) {
         } }
 
         Card { Column(Modifier.padding(16.dp)) {
+            Text("Mind Map", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Controls how much Mind Map talks to the rest of FocusMap. Independent toggles; both can be on or off together.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Intra-operability", s.mindMapIntraEnabled) { v -> vm.update { it.copy(mindMapIntraEnabled = v) } }
+            Text("Mind Map stays self-contained — maps, nodes and editing all live inside the Mind Map section. No Planner, Focus or Detox links.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Inter-operability", s.mindMapInterEnabled) { v -> vm.update { it.copy(mindMapInterEnabled = v) } }
+            Text("Mind Map works as a hub — nodes link out to Focus timers, Planner tasks and Detox profiles across sections.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+
+        Card { Column(Modifier.padding(16.dp)) {
             Text("Detox settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Global detox rules: which apps are blocked during any detox session, and website rules.",
                 style = MaterialTheme.typography.bodySmall,

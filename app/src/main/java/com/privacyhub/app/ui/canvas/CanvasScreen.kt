@@ -74,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.data.db.UserSettingsEntity
+import com.privacyhub.app.ui.maps.MindMapBlockedPanel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -94,6 +96,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
                   onOpenPlanner: () -> Unit = {},
                   zenPick: Boolean = false, onPickZenNode: (NodeEntity) -> Unit = {}) {
     val repo = repository()
+    val mm by repo.observeSettingsWarm.collectAsStateWithLifecycle(UserSettingsEntity())
+    val mindMapIntra = mm.mindMapIntraEnabled
+    val mindMapInter = mm.mindMapInterEnabled
+    val mindMapBlocked = !mindMapIntra && !mindMapInter
     val context = LocalContext.current
     val vm: CanvasViewModel = viewModel(factory = viewModelFactory { initializer { CanvasViewModel(repo, projectId) } })
     val project by vm.project.collectAsStateWithLifecycle()
@@ -140,6 +146,10 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
     val scope = rememberCoroutineScope()
     var labelEditFor by remember { mutableStateOf<Long?>(null) }
 
+    if (mindMapBlocked) {
+        MindMapBlockedPanel()
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         MindMapCanvas(vm, onNodeLongPress = { id ->
             vm.selectedId = id
@@ -329,6 +339,7 @@ fun CanvasScreen(projectId: Long, onBack: () -> Unit, onStartFocus: (NodeEntity)
         }
         if (selected != null) {
             NodePanel(vm, selected, onEdit = { editing = selected }, onStartFocus = { onStartFocus(selected) },
+                intraEnabled = mindMapIntra, interEnabled = mindMapInter,
                 onPlanner = onOpenPlanner,
                 onChild = { vm.addChild(selected.id) }, onSibling = { vm.addSibling(selected.id) },
                 onHistory = { historyFor = selected.id }, onRecall = { onRecall(selected) },

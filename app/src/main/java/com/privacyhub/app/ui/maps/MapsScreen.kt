@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.data.db.UserSettingsEntity
+import com.privacyhub.app.ui.repository
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -48,12 +50,18 @@ fun MapsScreen(onOpenProject: (Long) -> Unit) {
     val repo = repository()
     val vm: MapsViewModel = viewModel(factory = viewModelFactory { initializer { MapsViewModel(repo) } })
     val projects by vm.projects.collectAsStateWithLifecycle()
+    val mm by repo.observeSettingsWarm.collectAsStateWithLifecycle(UserSettingsEntity())
+    val blocked = !mm.mindMapIntraEnabled && !mm.mindMapInterEnabled
     var query by remember { mutableStateOf("") }
     var showCreate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
     var menuFor by remember { mutableStateOf<Long?>(null) }
     var renameTarget by remember { mutableStateOf<Long?>(null) }
 
+    if (blocked) {
+        MindMapBlockedPanel()
+        return
+    }
     Scaffold(
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { showCreate = true }) {
