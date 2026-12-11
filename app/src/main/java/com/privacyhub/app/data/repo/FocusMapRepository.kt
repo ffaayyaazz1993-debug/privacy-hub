@@ -86,6 +86,15 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val observeScheduledTasks: StateFlow<List<com.privacyhub.app.data.db.TodoItemEntity>> =
         todos.observeScheduled()
             .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val observeActiveSession: StateFlow<FocusSessionEntity?> =
+        sessions.observeActive()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), null)
+    val observeActiveTimers: StateFlow<List<FocusSessionEntity>> =
+        sessions.observeActiveTimers()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val observeSettingsWarm: StateFlow<UserSettingsEntity> =
+        observeSettings()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), UserSettingsEntity())
 
     /** Fresh installs create an empty task_lists table; seed the default list. */
     suspend fun ensureDefaultTaskList() {
@@ -95,6 +104,10 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     }
     val reflections = db.weeklyReflectionDao()
     val detox = db.detoxDao()
+
+    val observeDetoxProfiles: StateFlow<List<com.privacyhub.app.data.db.DetoxProfileEntity>> =
+        detox.observeProfiles()
+            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val tollDao = db.tollDao()
     val projectTemplates = db.projectTemplateDao()
     val customTimers = db.customTimerDao()

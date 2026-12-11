@@ -77,7 +77,8 @@ private fun isGuardEnabled(context: Context): Boolean {
 fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
     val repo = repository()
     val scope = rememberCoroutineScope()
-    val profiles by repo.observeProfiles().collectAsStateWithLifecycle(emptyList())
+    // Warm cache: replays the last list on re-entry instead of a fresh Room SELECT.
+    val profiles by repo.observeDetoxProfiles.collectAsStateWithLifecycle(emptyList())
         var showCreate by remember { mutableStateOf(false) }
 
         // Accessibility guard state, refreshed whenever the screen resumes

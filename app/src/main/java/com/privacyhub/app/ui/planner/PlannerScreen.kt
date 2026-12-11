@@ -427,7 +427,7 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
         val projects by repo.observeProjects.collectAsStateWithLifecycle(emptyList())
         val nodes by repo.observeNodes.collectAsStateWithLifecycle(emptyList())
     val manager = remember(repo) { FocusSessionManager(repo) }
-    val plannerSettings by repo.observeSettings()
+    val plannerSettings by repo.observeSettingsWarm
         .collectAsStateWithLifecycle(UserSettingsEntity())
     val intraEnabled = plannerSettings.plannerIntraEnabled
     val interEnabled = plannerSettings.plannerInterEnabled

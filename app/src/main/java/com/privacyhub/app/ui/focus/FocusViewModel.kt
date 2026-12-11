@@ -48,17 +48,16 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     }
     private val gson = Gson()
 
-    val settings: StateFlow<UserSettingsEntity> = repo.observeSettings()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettingsEntity())
+    // Repo-level warm cache: survives this VM's death (tab switches) and replays
+    // the last value instantly on re-entry — same speed treatment as Planner.
+    val settings: StateFlow<UserSettingsEntity> = repo.observeSettingsWarm
     val suggestedNode: StateFlow<NodeEntity?> = repo.nodes.observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val active: StateFlow<FocusSessionEntity?> = repo.sessions.observeActive()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val active: StateFlow<FocusSessionEntity?> = repo.observeActiveSession
 
     /** Every live (RUNNING/PAUSED) session, profile-linked or node-started. */
-    val activeTimers: StateFlow<List<FocusSessionEntity>> = repo.sessions.observeActiveTimers()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val activeTimers: StateFlow<List<FocusSessionEntity>> = repo.observeActiveTimers
 
     // Which session the dial clock follows. 0 = newest active (the legacy
     // single-timer assumption). The profile screen binds this to its own linked
