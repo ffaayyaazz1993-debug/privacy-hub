@@ -1952,7 +1952,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
             Spacer(Modifier.height(16.dp))
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
-            // Add start time (date + time)
+            // Start time (date + time)
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable { showStartTimeDialog = true }) {
                 Icon(Icons.Outlined.Schedule, contentDescription = null,
@@ -1960,7 +1960,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Add start time", style = MaterialTheme.typography.bodyMedium)
+                    Text("Start time", style = MaterialTheme.typography.bodyMedium)
                     Text(startTimeLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
