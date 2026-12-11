@@ -136,7 +136,12 @@ fun NodePanel(vm: CanvasViewModel, node: NodeEntity, onEdit: () -> Unit, onStart
 
 data class NodeAttachment(val name: String, val uri: String, val mime: String, val size: Long = 0L)
 
-private val attachmentType = object : TypeToken<List<NodeAttachment>>() {}.type
+// No anonymous TypeToken subclass: R8 full mode strips the generic Signature
+// attribute off anonymous classes, which crashed the Canvas screen in release
+// builds ("TypeToken must be created with a type argument"). getParameterized
+// builds the same java.lang.reflect.Type without any reflection signature.
+private val attachmentType: java.lang.reflect.Type =
+    TypeToken.getParameterized(List::class.java, NodeAttachment::class.java).type
 
 private fun parseAttachments(json: String): List<NodeAttachment> = try {
     if (json.isBlank()) emptyList()

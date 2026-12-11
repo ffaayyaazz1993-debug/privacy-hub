@@ -12,6 +12,9 @@
 -keep class com.privacyhub.app.data.db.** { *; }
 -keep class com.privacyhub.app.data.export.BackupManager$Backup { *; }
 -keep class com.google.gson.** { *; }
+# Belt-and-braces for any future anonymous TypeToken subclass: R8 full mode
+# strips the generic Signature attribute off anonymous classes.
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
 -dontwarn sun.misc.**
 
 # Compose / coroutines
