@@ -145,6 +145,8 @@ data class UserSettingsEntity(
     val focusInterEnabled: Boolean = false,
     val detoxIntraEnabled: Boolean = true,
     val detoxInterEnabled: Boolean = false,
+    val focusSingleTimerEnabled: Boolean = false,
+    val focusMultiTimerEnabled: Boolean = true,
 )
 
 /** A recall question attached to one mind-map node. Extensible content type for future media. */

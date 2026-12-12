@@ -181,9 +181,26 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         if (s != null) repo.nodes.observe(s.nodeId) else flowOf(null)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    /**
+     * Single Timer mode (single ON, multi OFF): at most one timer may be active
+     * at any moment — focus or break. Returns true (and tells the user why) when
+     * a new start must be blocked. Both switches OFF keeps the default multi
+     * behaviour, so existing installs never change.
+     */
+    private suspend fun blockIfSingleTimerBusy(): Boolean {
+        val s = repo.settings.get() ?: UserSettingsEntity()
+        if (!s.focusSingleTimerEnabled || s.focusMultiTimerEnabled) return false
+        if (activeTimers.value.isEmpty()) return false
+        android.widget.Toast.makeText(app,
+            "Single Timer is ON — stop the running timer first.",
+            android.widget.Toast.LENGTH_SHORT).show()
+        return true
+    }
+
     fun startFocus(projectId: Long, nodeId: Long) {
         viewModelScope.launch {
             val settings = repo.settings.get() ?: com.privacyhub.app.data.db.UserSettingsEntity()
+            if (blockIfSingleTimerBusy()) return@launch
             manager.startTimer("Pomodoro", projectId, nodeId, SessionType.FOCUS, settings.focusDurationSeconds)
             FocusSessionService.start(app)
         }
@@ -243,7 +260,8 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
                                            plannedSeconds: Int, config: TimerConfig,
                                            sessionName: String, profileId: Long,
                                            sessionType: SessionType) {
-        // Every mode writes its config, not just INTERVAL/CUSTOM. The session row
+        if (blockIfSingleTimerBusy()) return
+        // Every mode writes its config, not just INTERVAL/CUSTOM.
         // is the only place FocusSessionManager can read the detox link back from,
         // so a countdown or stopwatch session that dropped it would fall back to
         // auto-resolution and block the wrong profile's apps.

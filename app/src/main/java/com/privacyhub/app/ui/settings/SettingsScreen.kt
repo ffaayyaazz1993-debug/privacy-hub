@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
@@ -87,6 +88,21 @@ fun SettingsScreen(onGoDetoxSettings: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             SwitchRow("Inter-operability", s.focusInterEnabled) { v -> vm.update { it.copy(focusInterEnabled = v) } }
             Text("Focus works as a hub — sessions can arm a Detox profile on the timer screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            Text("Timer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            SwitchRow("Single Timer", s.focusSingleTimerEnabled) { v ->
+                vm.update { it.copy(focusSingleTimerEnabled = v, focusMultiTimerEnabled = !v) } }
+            Text("Only one timer runs at a time (focus or break). Starting another is blocked until you stop the running one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Multi Timer", s.focusMultiTimerEnabled) { v ->
+                vm.update { it.copy(focusMultiTimerEnabled = v, focusSingleTimerEnabled = !v) } }
+            Text("Run several timers side by side, each on its own profile (default). Turning one mode ON turns the other OFF.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
