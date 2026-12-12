@@ -99,10 +99,16 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
         }
 
     if (detoxBlocked) {
-        SectionBlockedPanel("Detox")
-        return
-    }
-    // Row menu targets — dialogs resolve the profile from the live list by id.
+            SectionBlockedPanel("Detox")
+            return
+        }
+        // Intra-operability wins when on (even if Inter is on too): the section tab
+        // shows the full-screen lock screen instead of the detox profile list.
+        if (detoxSettings.detoxIntraEnabled) {
+            DetoxIntraLockScreen()
+            return
+        }
+        // Row menu targets — dialogs resolve the profile from the live list by id.
     var renamingId by remember { mutableStateOf<Long?>(null) }
     var deletingId by remember { mutableStateOf<Long?>(null) }
     var editDraft by remember { mutableStateOf("") }
