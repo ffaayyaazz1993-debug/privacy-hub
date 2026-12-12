@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -187,6 +188,18 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
      * a new start must be blocked. Both switches OFF keeps the default multi
      * behaviour, so existing installs never change.
      */
+    /** Id of the first real profile (non-activity-record), or 0 when none exists. */
+    suspend fun firstProfileId(): Long {
+        val rows = repo.observeCustomTimers().first()
+        return rows.firstOrNull { t ->
+            runCatching {
+                gson.fromJson(t.configJson, TimerConfig::class.java)
+                    ?.let { !it.elapsedRecord && (it.profileId == 0L || it.profileId == t.id) }
+                    ?: true
+            }.getOrDefault(true)
+        }?.id ?: 0L
+    }
+
     private suspend fun blockIfSingleTimerBusy(): Boolean {
         val s = repo.settings.get() ?: UserSettingsEntity()
         if (!s.focusSingleTimerEnabled || s.focusMultiTimerEnabled) return false

@@ -32,6 +32,12 @@ data class TimerConfig(
     // profile's Saved Pomodoro Activities dialog can show each tab only its
     // own kind of record (focus saves vs break saves never mix).
     val shortBreak: Boolean = false,
+    // Planner project this profile is attached to (Inter mode). Name kept
+    // alongside the id so the profile card can render without a join.
+    val plannerProjectId: Long = 0L,
+    val plannerProjectName: String = "",
+    // Profile-level priority for contexts with no node (NONE/PROJECT modes).
+    val priority: Int = 0,
     // Auto-recorded event type for the FAB dialog: PAUSE, RESUME, STOP, COMPLETE.
     // When set, this row is an activity entry (elapsedRecord=true) created
     // automatically on state transitions, not a manual save.

@@ -69,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -119,6 +120,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.privacyhub.app.data.db.FocusSessionEntity
 import com.privacyhub.app.data.db.NodeEntity
+import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.domain.model.NodePriority
 import com.privacyhub.app.domain.model.NodeStatus
 import com.privacyhub.app.domain.model.SessionStatus
@@ -259,7 +261,7 @@ fun FocusScreen(onGoMaps: () -> Unit,
                         "$kind · ${it.status} · ${it.display}"
                     },
                     nodeTitle = rowNode?.title,
-                    nodeProject = e.projectTitle ?: project?.title,
+                    nodeProject = e.projectTitle,
                     nodeDone = rowNode?.status == NodeStatus.COMPLETED,
                     nodeDoneSessions = rowNode?.completedSessions ?: 0,
                     nodePlanned = rowNode?.estimatedSessions ?: 0,
@@ -384,11 +386,16 @@ private fun IosActionButton(label: String, icon: ImageVector, onClick: () -> Uni
     }
 }
 
+enum class FocusSelectionMode { NODE, PROJECT, NONE }
+
 @Composable
 fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                        onStarted: () -> Unit = onBack,
                        onChooseNode: () -> Unit, pickedNode: NodeEntity?,
-                       boundSessionId: Long = 0L) {
+                       boundSessionId: Long = 0L,
+                       pickedProject: ProjectEntity? = null,
+                       onChooseProject: () -> Unit = {},
+                       selectionMode: FocusSelectionMode = FocusSelectionMode.NODE) {
     // The id this screen acts on. Starts as the route argument (0 for a brand-new
     // profile) and is replaced by the real id as soon as an auto-save creates the
     // row, so the screen keeps showing the live timer instead of a dead one.
@@ -581,8 +588,24 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // global suggestion — that showed another profile's node (Branch 3) here.
     val node = pickedNode
             ?: profileEntries.firstOrNull { it.timer.id == profileId }?.node
-    val name = node?.title?.trim().orEmpty().ifBlank { savedName }
-    val priority = NodePriority.from(node?.priority ?: 0)
+    var cfgPriority by remember { mutableIntStateOf(0) }
+    LaunchedEffect(loadedConfig) { cfgPriority = loadedConfig?.priority ?: 0 }
+    val savedPlannerName = loadedConfig?.plannerProjectName.orEmpty()
+    val savedPlannerId = loadedConfig?.plannerProjectId ?: 0L
+    val projectName = pickedProject?.title?.takeIf { it.isNotBlank() } ?: savedPlannerName
+    val name = when (selectionMode) {
+        FocusSelectionMode.PROJECT ->
+            pickedProject?.title?.trim()?.ifBlank { null }
+                ?: savedPlannerName.ifBlank { null }
+                ?: savedName
+        else -> node?.title?.trim().orEmpty().ifBlank { savedName }
+    }
+    val priority = if (selectionMode == FocusSelectionMode.NODE)
+        NodePriority.from(node?.priority ?: 0)
+    else NodePriority.from(cfgPriority)
+    val effProjectId = pickedProject?.id?.takeIf { it != 0L } ?: savedPlannerId
+    val effProjectName = pickedProject?.title?.takeIf { it.isNotBlank() } ?: savedPlannerName
+    val effNodeId = node?.id ?: 0L
 
     // Back to the original top-to-bottom order the profile screen always had: the
         // profile title, then Priority, then Timer mode, then the dial — one centred
@@ -653,22 +676,38 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                          else if (profileId == 0L) "New focus profile" else "Edit focus profile",
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
-                // The node picker, its title and the priority pill share one compact row
+                // Selection row: node picker (NODE), planner project picker (PROJECT)
+                // or nothing at all (NONE — single timer inside a self-contained Focus).
+                if (selectionMode != FocusSelectionMode.NONE) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onChooseNode, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp))
+                    if (selectionMode == FocusSelectionMode.NODE) {
+                        IconButton(onClick = onChooseNode, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Hub, contentDescription = "Choose a node",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    } else {
+                        IconButton(onClick = onChooseProject, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Outlined.ListAlt, contentDescription = "Choose a project",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(projectName.ifBlank { "Select project" },
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.width(4.dp))
-                    Text(node?.title?.takeIf { it.isNotBlank() } ?: "No node selected",
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
                     if (priority != NodePriority.NONE) {
                         Spacer(Modifier.width(4.dp))
                         PriorityPill(priority)
                     }
+                }
                 }
                 // Priority (left) and Timer mode (right) share one top line,
                 // mirrored across the screen width.
@@ -700,7 +739,24 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                     DropdownMenuItem(text = { Text(p.label) },
                                         onClick = {
                                             priorityOpen = false
-                                            if (node != null) vm.setNodePriority(node, p)
+                                            if (selectionMode == FocusSelectionMode.NODE && node != null) {
+                                                vm.setNodePriority(node, p)
+                                            } else {
+                                                cfgPriority = p.value
+                                                if (profileId != 0L) {
+                                                    val cfg = (loadedConfig ?: TimerConfig(rounds = 1)).copy(
+                                                        workSeconds = focusMinutes * 60 + focusSeconds,
+                                                        restSeconds = breakMinutes * 60 + breakSeconds,
+                                                        label = name, priority = p.value,
+                                                        detoxEnabled = detoxEnabled,
+                                                        detoxProfileId = detoxProfileId,
+                                                        plannerProjectId = pickedProject?.id ?: savedPlannerId,
+                                                        plannerProjectName = pickedProject?.title ?: savedPlannerName)
+                                                    vm.saveProfile(
+                                                        name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
+                                                        mode, cfg, id = profileId)
+                                                }
+                                            }
                                         })
                                 }
                             }
@@ -870,7 +926,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                                 // sends it back to the top of the setpoint.
                                                                         OutlinedButton(
                                                                             onClick = {
-                                                                                if (node != null) {
+                                                                                if (node != null || selectionMode != FocusSelectionMode.NODE) {
                                                                                     // The dial's break length is the planned duration,
                                                                                     // so the hands sweep exactly from the setpoint
                                                                                     // the user sees.
@@ -882,14 +938,16 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                                                                         val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                                                                                             .copy(workSeconds = focusMinutes * 60 + focusSeconds,
                                                                                                   restSeconds = plannedBreak,
-                                                                                                  label = name, nodeId = node?.id)
+                                                                                                  label = name, nodeId = node?.id,
+                                                                                                  plannerProjectId = effProjectId,
+                                                                                                  plannerProjectName = effProjectName)
                                                                                         vm.saveProfile(saveName, mode, cfg, 0L) { newId ->
                                                                                             profileId = newId
-                                                                                            vm.startBreak(node.projectId, node.id, newId,
+                                                                                            vm.startBreak(node?.projectId ?: effProjectId, node?.id ?: 0L, newId,
                                                                                                 overrideSeconds = plannedBreak)
                                                                                         }
                                                                                     } else {
-                                                                                        vm.startBreak(node.projectId, node.id, profileId,
+                                                                                        vm.startBreak(node?.projectId ?: effProjectId, node?.id ?: 0L, profileId,
                                                                                             overrideSeconds = plannedBreak)
                                                                                     }
                                                                                 }
@@ -913,20 +971,23 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             if (linked == null) {
             val startCtx = LocalContext.current
             Button(onClick = {
-                // A session must run on a real node. A new profile starts with
-                // no node until one is picked, so say that instead of quietly
-                // starting a session on node 0.
-                if (node == null) {
+                // A session used to require a real node. In PROJECT/NONE mode
+                // the profile runs without one, so the node is only mandatory
+                // in NODE (Intra) mode.
+                if (selectionMode == FocusSelectionMode.NODE && node == null) {
                     Toast.makeText(startCtx, "Pick a node first", Toast.LENGTH_SHORT).show()
                 } else {
                 val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
                     .copy(workSeconds = focusMinutes * 60 + focusSeconds,
                           restSeconds = breakMinutes * 60 + breakSeconds,
                           label = name,
+                          nodeId = node?.id,
                           // The detox link must ride along into the session,
                           // or FocusSessionManager has nothing to activate.
                           detoxEnabled = detoxEnabled,
-                          detoxProfileId = detoxProfileId)
+                          detoxProfileId = detoxProfileId,
+                          plannerProjectId = effProjectId,
+                          plannerProjectName = effProjectName)
                 if (profileId == 0L) {
                     // A brand-new profile has no row yet, so a session cannot
                     // attach to it — and this screen would never show it as
@@ -934,15 +995,15 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     // in place: the dial goes live here, the user stays put,
                     // and the profile card appears on the dashboard.
                     val saveName = name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" }
-                    vm.saveProfile(saveName, mode, cfg.copy(nodeId = node.id), 0L) { newId ->
+                    vm.saveProfile(saveName, mode, cfg, 0L) { newId ->
                         profileId = newId
-                        vm.startTimer(mode, node.projectId, node.id, planned,
-                            cfg.copy(profileId = newId, nodeId = node.id), sessionName = saveName,
+                        vm.startTimer(mode, node?.projectId ?: effProjectId, node?.id ?: 0L, planned,
+                            cfg.copy(profileId = newId), sessionName = saveName,
                             profileId = newId)
                     }
                     Toast.makeText(startCtx, "Saved \"$saveName\" — timer started", Toast.LENGTH_SHORT).show()
                 } else {
-                vm.startTimer(mode, node.projectId, node.id, planned, cfg,
+                vm.startTimer(mode, node?.projectId ?: effProjectId, node?.id ?: 0L, planned, cfg,
                     sessionName = name.ifBlank { mode.name }, profileId = profileId)
                 // Stay on this screen: the very same slot must now render as
                 // Restart so the user sees the button flip in place.
@@ -960,7 +1021,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                               label = name,
                               detoxEnabled = detoxEnabled,
                               detoxProfileId = detoxProfileId)
-                    vm.skipBreakAndResume(node?.projectId ?: 0L, node?.id ?: 0L, profileId,
+                    vm.skipBreakAndResume(node?.projectId ?: effProjectId, node?.id ?: 0L, profileId,
                         resumeType = mode, plannedSeconds = planned, config = cfg,
                         sessionName = name)
                 }, contentPadding = pad) { Text("Skip", maxLines = 1) }
@@ -984,7 +1045,9 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                           profileId = profileId,
                           nodeId = node?.id,
                           detoxEnabled = detoxEnabled,
-                          detoxProfileId = detoxProfileId)
+                          detoxProfileId = detoxProfileId,
+                          plannerProjectId = pickedProject?.id ?: savedPlannerId,
+                          plannerProjectName = pickedProject?.title ?: savedPlannerName)
                 // saveProfile (not saveCustomTimer) so a first-time save stamps
                 // the row with its real id and adopts this screen's unclaimed
                 // elapsed records instead of leaking them into other profiles.

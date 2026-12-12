@@ -39,6 +39,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -55,6 +58,10 @@ import com.privacyhub.app.ui.analytics.AnalyticsScreen
 import com.privacyhub.app.ui.canvas.CanvasScreen
 import com.privacyhub.app.ui.focus.FocusScreen
 import com.privacyhub.app.ui.focus.FocusProfileScreen
+import com.privacyhub.app.ui.focus.FocusSelectionMode
+import com.privacyhub.app.ui.focus.FocusViewModel
+import com.privacyhub.app.ui.picker.ProjectPickScreen
+import com.privacyhub.app.data.db.ProjectEntity
 import com.privacyhub.app.ui.home.HomeScreen
 import com.privacyhub.app.ui.maps.MapsScreen
 import com.privacyhub.app.ui.planner.PlannerScreen
@@ -85,7 +92,13 @@ fun FocusMapApp() {
     var onboardingDone by remember { mutableStateOf(false) }
     val nav = rememberNavController()
     var pickedNode by remember { mutableStateOf<NodeEntity?>(null) }
+    var pickedProject by remember { mutableStateOf<ProjectEntity?>(null) }
     var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
+    val focusSelectionMode = when {
+        settings.focusInterEnabled -> FocusSelectionMode.PROJECT
+        settings.focusSingleTimerEnabled && settings.focusIntraEnabled -> FocusSelectionMode.NONE
+        else -> FocusSelectionMode.NODE
+    }
     LaunchedEffect(Unit) { if (repo.sessions.getActive() != null) FocusSessionService.start(context) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // "Start focus" never starts a timer directly: it opens the node-first picker.
@@ -160,6 +173,28 @@ fun FocusMapApp() {
                 composable(Routes.MAPS_PICK) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvasPick(it)) }) }
                 composable(Routes.MAPS_MOVE) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvasPick(it)) }) }
                 composable(Routes.FOCUS) { IosScreenEnter {
+                    val focusVm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
+                    val direct = settings.focusSingleTimerEnabled && !settings.focusMultiTimerEnabled &&
+                        (settings.focusIntraEnabled || settings.focusInterEnabled)
+                    if (direct) {
+                        // Single Timer + Intra/Inter: the dashboard is gone — the section
+                        // opens straight into the profile (Dialer, Priority, Timer mode,
+                        // Start). First real profile is reused; zero means a fresh one.
+                        var firstId by remember { mutableStateOf<Long?>(null) }
+                        LaunchedEffect(Unit) { firstId = focusVm.firstProfileId() }
+                        val fid = firstId
+                        if (fid != null) {
+                            FocusProfileScreen(
+                                initialProfileId = fid,
+                                onBack = { nav.popBackStack() },
+                                onStarted = { nav.popBackStack() },
+                                onChooseNode = {},
+                                pickedNode = null,
+                                pickedProject = pickedProject,
+                                onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
+                                selectionMode = focusSelectionMode)
+                        }
+                    } else {
                     FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) },
                         onChooseNode = {
                             pickReturnRoute = Routes.FOCUS
@@ -180,6 +215,7 @@ fun FocusMapApp() {
                                 nav.navigate(Routes.focusSessionDial(sid))
                             }
                         })
+                    }
                 } }
                 composable(Routes.FOCUS_PROFILE) { IosScreenEnter {
                     FocusProfileScreen(
@@ -189,7 +225,10 @@ fun FocusMapApp() {
                             pickReturnRoute = Routes.FOCUS_PROFILE
                             nav.navigate(Routes.MAPS_MOVE)
                         },
-                        pickedNode = pickedNode)
+                        pickedNode = pickedNode,
+                        pickedProject = pickedProject,
+                        onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
+                        selectionMode = focusSelectionMode)
                 } }
                 composable(
                     route = Routes.FOCUS_PROFILE_EDIT,
@@ -205,7 +244,10 @@ fun FocusMapApp() {
                                 pickReturnRoute = Routes.focusProfileEdit(id)
                                 nav.navigate(Routes.MAPS_MOVE)
                             },
-                            pickedNode = pickedNode)
+                            pickedNode = pickedNode,
+                            pickedProject = pickedProject,
+                            onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
+                            selectionMode = focusSelectionMode)
                     }
                 }
                 composable(
@@ -222,9 +264,17 @@ fun FocusMapApp() {
                                 pickReturnRoute = Routes.focusSessionDial(sid)
                                 nav.navigate(Routes.MAPS_MOVE)
                             },
-                            pickedNode = pickedNode)
+                            pickedNode = pickedNode,
+                            pickedProject = pickedProject,
+                            onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
+                            selectionMode = focusSelectionMode)
                     }
                 }
+                composable(Routes.PROJECT_PICK) { IosScreenEnter {
+                    ProjectPickScreen(
+                        onPick = { pickedProject = it; nav.popBackStack() },
+                        onBack = { nav.popBackStack() })
+                } }
                 composable(Routes.PLANNER) { IosScreenEnter {
                     PlannerScreen(
                         pickedNode = pickedNode,
