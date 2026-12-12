@@ -414,6 +414,9 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     var profileActivities by remember { mutableStateOf<List<Pair<CustomTimerEntity, TimerConfig>>>(emptyList()) }
         var showActivitiesDialog by remember { mutableStateOf(false) }
     var savedName by remember { mutableStateOf("") }
+    // Intra mode: the profile name is typed here, not derived from a node or project.
+    // null means "not typed yet" -> falls back to the saved row name.
+    var profileNameInput by remember { mutableStateOf<String?>(null) }
     // Name the user types for the paused elapsed-time snapshot.
     var elapsedName by remember { mutableStateOf("") }
     // Floating action button position — draggable within profile bounds only.
@@ -510,6 +513,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             if (profileId != 0L) {
                 vm.loadCustomTimer(profileId)?.let { (t, cfg) ->
                     savedName = t.name
+                    profileNameInput = t.name
                     mode = t.timerType
                     loadedConfig = cfg
                     if (cfg.workSeconds > 0) {
@@ -598,6 +602,8 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             pickedProject?.title?.trim()?.ifBlank { null }
                 ?: savedPlannerName.ifBlank { null }
                 ?: savedName
+        FocusSelectionMode.NONE ->
+            profileNameInput?.trim()?.ifBlank { null } ?: savedName
         else -> node?.title?.trim().orEmpty().ifBlank { savedName }
     }
     val priority = if (selectionMode == FocusSelectionMode.NODE)
@@ -676,8 +682,8 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                          else if (profileId == 0L) "New focus profile" else "Edit focus profile",
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
-                // Selection row: node picker (NODE), planner project picker (PROJECT)
-                // or nothing at all (NONE — single timer inside a self-contained Focus).
+                // Selection row: node picker (NODE), planner project picker (PROJECT),
+                // typed profile name (NONE — self-contained Intra Focus).
                 if (selectionMode != FocusSelectionMode.NONE) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (selectionMode == FocusSelectionMode.NODE) {
@@ -708,6 +714,15 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         PriorityPill(priority)
                     }
                 }
+                }
+                if (selectionMode == FocusSelectionMode.NONE) {
+                    OutlinedTextField(
+                        value = profileNameInput.orEmpty(),
+                        onValueChange = { profileNameInput = it },
+                        placeholder = { Text("Profile name") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                 }
                 // Priority (left) and Timer mode (right) share one top line,
                 // mirrored across the screen width.

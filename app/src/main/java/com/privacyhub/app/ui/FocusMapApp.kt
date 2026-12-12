@@ -95,8 +95,11 @@ fun FocusMapApp() {
     var pickedProject by remember { mutableStateOf<ProjectEntity?>(null) }
     var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
     val focusSelectionMode = when {
+        // Inter wins when both are on: project selection + Detox is the richer mode.
         settings.focusInterEnabled -> FocusSelectionMode.PROJECT
-        settings.focusSingleTimerEnabled && settings.focusIntraEnabled -> FocusSelectionMode.NONE
+        // Intra (Single or Multi) means self-contained: no node, no project,
+        // no Detox — profiles carry their own typed names.
+        settings.focusIntraEnabled -> FocusSelectionMode.NONE
         else -> FocusSelectionMode.NODE
     }
     LaunchedEffect(Unit) { if (repo.sessions.getActive() != null) FocusSessionService.start(context) }
