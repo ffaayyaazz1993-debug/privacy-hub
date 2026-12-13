@@ -41,8 +41,24 @@ object DetoxCoordinator {
             .toSet()
 
     /**
+     * Lock Now's own profiles. The Lock Now selector manages these two rows
+     * itself (Phone Lock re-fills blocked apps with every launchable app on
+     * each run), so they must never be picked by the generic focus-session
+     * fallback below: an unconfigured Pomodoro session would otherwise
+     * resolve to "Phone Lock" and block the whole phone.
+     */
+    val LOCK_NOW_PROFILE_NAMES = setOf("Phone Lock", "App Lock")
+
+    /**
      * Predictable priority: explicit session selection → node override →
      * project default → global default. Returns null when Detox must stay off.
+     *
+     * The global-default fallback skips the Lock Now managed profiles
+     * ([LOCK_NOW_PROFILE_NAMES]): they exist for the manual lock selector,
+     * not as shields for focus sessions. Without this exclusion the first
+     * project-less profile — "Phone Lock", whose detox_apps row set is every
+     * launchable app — became the default shield for every auto-activated
+     * session, so an App Lock selection could never narrow the block.
      */
     fun resolveProfile(explicitId: Long?, nodeId: Long?, projectId: Long?,
                        profiles: List<DetoxProfileEntity>,
@@ -51,7 +67,7 @@ object DetoxCoordinator {
         explicitId?.let { id -> profiles.firstOrNull { it.id == id }?.let { return it } }
         nodeId?.let { n -> nodeOverrides[n]?.let { pid -> profiles.firstOrNull { it.id == pid }?.let { return it } } }
         projectId?.let { p -> profiles.firstOrNull { it.projectId == p && !it.isDefault }?.let { return it } }
-        return profiles.firstOrNull { it.isDefault && it.projectId == null }
-            ?: profiles.firstOrNull { it.projectId == null }
+        val fallbackPool = profiles.filter { it.projectId == null && it.name !in LOCK_NOW_PROFILE_NAMES }
+        return fallbackPool.firstOrNull { it.isDefault } ?: fallbackPool.firstOrNull()
     }
 }

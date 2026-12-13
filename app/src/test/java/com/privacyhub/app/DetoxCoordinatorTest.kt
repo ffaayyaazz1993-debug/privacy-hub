@@ -48,4 +48,27 @@ class DetoxCoordinatorTest {
             profiles.associateBy { it.id }, mapOf(1L to listOf("a.pkg"), 2L to listOf("b.pkg", "a.pkg")), acts, now)
         assertEquals(setOf("a.pkg", "b.pkg"), out)
     }
+
+    // Lock Now regression: the Lock Now selector manages "Phone Lock" and
+    // "App Lock" itself. "Phone Lock" holds every launchable app, so the
+    // generic focus-session fallback must never resolve to it — an
+    // unconfigured session would block the whole phone and an App Lock
+    // selection could never narrow the block.
+    private val lockNowProfiles = listOf(
+        DetoxProfileEntity(id = 1, name = "Phone Lock"),
+        DetoxProfileEntity(id = 2, name = "App Lock"),
+    )
+
+    @Test fun `fallback never resolves to a Lock Now managed profile`() {
+        assertNull(DetoxCoordinator.resolveProfile(null, null, null, lockNowProfiles, emptyMap()))
+    }
+
+    @Test fun `fallback skips Lock Now profiles and picks the real default`() {
+        val mixed = lockNowProfiles + DetoxProfileEntity(id = 3, name = "My shield", isDefault = true)
+        assertEquals(3L, DetoxCoordinator.resolveProfile(null, null, null, mixed, emptyMap())?.id)
+    }
+
+    @Test fun `explicit selection still wins over the Lock Now exclusion`() {
+        assertEquals(1L, DetoxCoordinator.resolveProfile(1, null, null, lockNowProfiles, emptyMap())?.id)
+    }
 }

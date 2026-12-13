@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,9 +59,6 @@ import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
 
-/** True when the accessibility guard (DetoxGuardService) is enabled in
- *  system Accessibility settings. Only then can blocked apps be stopped
- *  automatically without a notification tap. */
 private fun isGuardEnabled(context: Context): Boolean {
     val enabled = Settings.Secure.getString(
         context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -70,149 +66,139 @@ private fun isGuardEnabled(context: Context): Boolean {
     return enabled.split(':').any { it.contains("DetoxGuardService") }
 }
 
-/**
- * Detox dashboard. Green "Begin Your Detox" header, a plain list of created
- * profile names, and the "+" FAB. Tapping a name opens that profile inside;
- * the three-dot menu on each row renames or deletes it.
- */
+@Composable
+private fun GuardStatusCard() {
+    val context = LocalContext.current
+    val guardEnabled = isGuardEnabled(context)
+    Card(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("Auto-block guard", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    if (guardEnabled) "On - blocked apps are stopped automatically."
+                    else "Off - blocked apps can open freely. Turn the guard on so they are stopped automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (guardEnabled) {
+                Text("On", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+            } else {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }) { Text("Turn on") }
+            }
+        }
+    }
+}
+
 @Composable
 fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
     val repo = repository()
     val scope = rememberCoroutineScope()
-    // Warm cache: replays the last list on re-entry instead of a fresh Room SELECT.
     val profiles by repo.observeDetoxProfiles.collectAsStateWithLifecycle(emptyList())
     val detoxSettings by repo.observeSettingsWarm.collectAsStateWithLifecycle(UserSettingsEntity())
     val detoxBlocked = !detoxSettings.detoxIntraEnabled && !detoxSettings.detoxInterEnabled
-        var showCreate by remember { mutableStateOf(false) }
 
-        // Accessibility guard state, refreshed whenever the screen resumes
-        // (the user returns here right after toggling it in system settings).
-        val context = LocalContext.current
-        var guardEnabled by remember { mutableStateOf(isGuardEnabled(context)) }
-        val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) guardEnabled = isGuardEnabled(context)
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-
-    if (detoxBlocked) {
-            SectionBlockedPanel("Detox")
-            return
-        }
-        // Intra-operability wins when on (even if Inter is on too): the section tab
-        // shows the full-screen lock screen instead of the detox profile list.
-        if (detoxSettings.detoxIntraEnabled) {
-            DetoxIntraLockScreen()
-            return
-        }
-        // Row menu targets — dialogs resolve the profile from the live list by id.
     var renamingId by remember { mutableStateOf<Long?>(null) }
     var deletingId by remember { mutableStateOf<Long?>(null) }
     var editDraft by remember { mutableStateOf("") }
+    var showCreate by remember { mutableStateOf(false) }
+    var showScheduleLock by remember { mutableStateOf(false) }
+    var fabMenuOpen by remember { mutableStateOf(false) }
     val renaming = profiles.firstOrNull { it.id == renamingId }
     val deleting = profiles.firstOrNull { it.id == deletingId }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            NatureHeader()
-                        Spacer(Modifier.height(12.dp))
+    if (detoxBlocked) {
+        SectionBlockedPanel("Detox")
+        return
+    }
+    if (detoxSettings.detoxIntraEnabled) {
+        DetoxIntraLockScreen()
+        return
+    }
 
-                        // Auto-block guard: without the accessibility service enabled,
-                        // Android stops the poller from opening the Toll Gate over other
-                        // apps and blocked apps simply open. This card is the way in.
-                        Card(
-                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "Auto-block guard",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        if (guardEnabled) "On - blocked apps are stopped automatically."
-                                        else "Off - blocked apps can open freely. Turn the guard on so they are stopped automatically.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (guardEnabled) {
-                                    Text("On", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
-                                } else {
-                                    TextButton(onClick = {
-                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                    }) { Text("Turn on") }
-                                }
-                            }
-                        }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        NatureHeader()
+        Spacer(Modifier.height(12.dp))
 
-            // Profile names — tap opens, three-dot menu edits/deletes.
-            profiles.forEach { p ->
-                var menuOpen by remember { mutableStateOf(false) }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        p.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onOpenProfile(p.id) }
-                            .padding(vertical = 10.dp)
-                    )
-                    Box {
-                        IconButton(onClick = { menuOpen = true },
-                            modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Profile options",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp))
-                        }
-                        DropdownMenu(expanded = menuOpen,
-                            onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Edit", style = MaterialTheme.typography.labelMedium) },
-                                onClick = { menuOpen = false; editDraft = p.name; renamingId = p.id }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Delete", style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.error) },
-                                onClick = { menuOpen = false; deletingId = p.id }
-                            )
-                        }
+        GuardStatusCard()
+
+        profiles.forEach { p ->
+            var menuOpen by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    p.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .clickable { onOpenProfile(p.id) }
+                        .padding(vertical = 10.dp)
+                )
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Profile options",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Edit", style = MaterialTheme.typography.labelMedium) },
+                            onClick = { menuOpen = false; editDraft = p.name; renamingId = p.id }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) },
+                            onClick = { menuOpen = false; deletingId = p.id }
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(88.dp))
         }
+        Spacer(Modifier.height(88.dp))
+    }
 
+    // FAB with dropdown menu
+    Box(Modifier.fillMaxSize()) {
         FloatingActionButton(
-            onClick = { showCreate = true },
+            onClick = { fabMenuOpen = true },
             modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
             containerColor = MaterialTheme.colorScheme.tertiary,
             contentColor = MaterialTheme.colorScheme.onTertiary
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = "New detox profile",
-                modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Add, contentDescription = "Add detox item", modifier = Modifier.size(20.dp))
+        }
+        DropdownMenu(
+            expanded = fabMenuOpen,
+            onDismissRequest = { fabMenuOpen = false },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp, 72.dp, 0.dp, 0.dp)
+        ) {
+            DropdownMenuItem(
+                text = { Text("New Profile", style = MaterialTheme.typography.labelMedium) },
+                onClick = { fabMenuOpen = false; showCreate = true }
+            )
+            DropdownMenuItem(
+                text = { Text("Scheduler", style = MaterialTheme.typography.labelMedium) },
+                onClick = { fabMenuOpen = false; showScheduleLock = true }
+            )
+        }
+
+        if (showScheduleLock) {
+            DetoxScheduleLockScreen(onBack = { showScheduleLock = false })
         }
     }
 
-    // Create step: save the profile, then stay on the dashboard — the new
-    // name shows immediately.
     if (showCreate) {
         var draft by remember { mutableStateOf("") }
         AlertDialog(
@@ -243,7 +229,6 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
         )
     }
 
-    // Edit (rename): prefilled with the current name.
     if (renaming != null) {
         AlertDialog(
             onDismissRequest = { renamingId = null },
@@ -272,15 +257,12 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
         )
     }
 
-    // Delete: confirm first; the cascade clears apps, schedules, activations
-    // and node overrides that point at this profile.
     if (deleting != null) {
         AlertDialog(
             onDismissRequest = { deletingId = null },
             title = { Text("Delete profile?", style = MaterialTheme.typography.titleSmall) },
             text = {
-                Text("\"${deleting.name}\" and its allowed apps, schedules and overrides " +
-                    "will be removed.",
+                Text("\"${deleting.name}\" and its allowed apps, schedules and overrides will be removed.",
                     style = MaterialTheme.typography.labelMedium)
             },
             confirmButton = {
@@ -288,8 +270,7 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
                     scope.launch { repo.deleteProfile(deleting.id) }
                     deletingId = null
                 }) {
-                    Text("Delete", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error)
+                    Text("Delete", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -321,12 +302,7 @@ private fun NatureHeader() {
                         tint = Color.White, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(
-                    "Begin your detox",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Text("Begin your detox", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     repeat(3) {

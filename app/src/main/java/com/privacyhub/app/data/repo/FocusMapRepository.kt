@@ -427,6 +427,17 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
 
     suspend fun nodeDetox(nodeId: Long): NodeDetoxEntity? = detox.nodeConfig(nodeId)
 
+    /** Get or create the default profile for Schedule Lock tabs. */
+    suspend fun getProfileForScheduleLock(tabIndex: Int): DetoxProfileEntity {
+        val name = if (tabIndex == 0) "Phone Lock" else "App Lock"
+        val profiles = detox.observeProfiles().first()
+        val existing = profiles.firstOrNull { it.name == name }
+        if (existing != null) return existing
+        // Create if missing
+        val id = detox.insertProfile(DetoxProfileEntity(name = name, isDefault = false))
+        return detox.profile(id)!!
+    }
+
     suspend fun saveSchedule(s: DetoxScheduleEntity): Long =
         if (s.id == 0L) detox.insertSchedule(s) else { detox.updateSchedule(s); s.id }
 
@@ -536,6 +547,25 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
             sourceId = "manual-$now", profileId = profileId, startedAt = now,
             endsAt = if (durationMinutes <= 0) 0L else now + durationMinutes * 60_000L))
         return detox.activationFor("MANUAL", "manual-$now")!!
+    }
+
+    /**
+     * Lock Now is a single selector with Phone Lock and App Lock modes.
+     * Starting one mode replaces any older Lock Now manual activation so a
+     * stale Phone Lock (which targets every launchable app) cannot broaden a
+     * later App Lock selection. Pomodoro, scheduled, and other profile
+     * activations are deliberately left untouched.
+     */
+    suspend fun startLockNowDetox(profileId: Long, durationMinutes: Int): DetoxActivationEntity {
+        val lockNowProfileIds = (
+            profilesByName("Phone Lock") + profilesByName("App Lock")
+        ).map { it.id }.toSet() + profileId
+
+        currentActivations()
+            .filter { it.sourceType == DetoxSource.MANUAL.key && it.profileId in lockNowProfileIds }
+            .forEach { activation -> endManualDetox(activation.id) }
+
+        return startManualDetox(profileId, durationMinutes)
     }
 
     suspend fun endManualDetox(activationId: Long) {

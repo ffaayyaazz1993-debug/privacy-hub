@@ -48,36 +48,56 @@ class DetoxPollService : Service() {
     /** Last profileId set DND was applied for, so re-emissions cost nothing. */
     private var dndAppliedFor: Long = NO_DND
 
+    /** Most recent foreground package observed by UsageStats. */
+    @Volatile private var lastForegroundPackage: String? = null
+
     override fun onCreate() {
         super.onCreate()
         enforcer = DetoxEnforcer(this)
         startForeground(NOTIF_ID, buildNotification("Focus guard active"))
         val repo = FocusMapApplication.instance.repository
-        combine(repo.observeActivations(), repo.observeProfiles()) { a, p -> a to p }
-            .onEach { (activations, profiles) ->
-                val now = System.currentTimeMillis()
+        // Room flows emit when rows change, but an activation becoming expired
+        // is a time transition, not a database write. Add a one-second clock
+        // tick so live sources and their blocked packages are reevaluated even
+        // when Room has no new emission.
+        val expiryTicker = kotlinx.coroutines.flow.flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(POLL_MS)
+            }
+        }
+        combine(
+            repo.observeActivations(),
+            repo.observeProfiles(),
+            expiryTicker
+        ) { activations, profiles, now -> Triple(activations, profiles, now) }
+            .onEach { (activations, profiles, now) ->
                 val live = DetoxCoordinator.liveSources(activations, now)
-                enforcer.setLiveCount(live.size)
-                if (live.isEmpty()) {
-                                    Log.d("DetoxPoll", "no live activation -> stopping")
-                                    cancelGateNotification()
-                                    stopSelf()
-                                    return@onEach
-                                }
                 val packages = mutableSetOf<String>()
-                live.forEach { a -> packages += repo.blockedPackages(listOf(a.profileId)) }
-                enforcer.setBlocked(packages)
+                live.forEach { activation ->
+                    packages += repo.blockedPackages(listOf(activation.profileId))
+                }
+
+                // Update the enforcement snapshot atomically for this tick.
                 enforcer.refreshBlocked(activations, now, packages)
 
-                val dndSource = live.firstOrNull { l ->
-                    profiles.firstOrNull { it.id == l.profileId }?.dndEnabled == true
+                val dndSource = live.firstOrNull { activation ->
+                    profiles.firstOrNull { it.id == activation.profileId }?.dndEnabled == true
                 }?.profileId ?: NO_DND
-                // Apply DND only when the answer actually changes: every flow
-                // emission otherwise costs two NotificationManager binder calls.
                 if (dndSource != dndAppliedFor) {
                     if (dndSource == NO_DND) DndController.restore(this)
                     else DndController.applyAll(this)
                     dndAppliedFor = dndSource
+                }
+
+                if (live.isEmpty()) {
+                    Log.d("DetoxPoll", "no live activation at ${now} -> clearing guard and stopping")
+                    enforcer.setBlocked(emptySet())
+                    enforcer.setLiveCount(0)
+                    cancelGateNotification()
+                    com.privacyhub.app.ui.detox.TollGateActivity.dismissIfShowing()
+                    stopSelf()
+                    return@onEach
                 }
             }
             .launchIn(scope)
@@ -90,9 +110,11 @@ class DetoxPollService : Service() {
                     // queryEvents is an expensive binder IPC to system_server — it
                     // must never run on the main thread.
                     withContext(Dispatchers.IO) {
+                        val pkg = foregroundPackage()
                         if (enforcer.liveCount > 0 && enforcer.blocked.isNotEmpty()) {
-                            val pkg = foregroundPackage() ?: return@withContext
-                            val blocked = pkg in enforcer.blocked
+                            val foreground = pkg ?: return@withContext
+                            val blocked = foreground in enforcer.blocked
+                            val pkg = foreground
                             // Our own package is foreground only because the Toll
                             // Gate itself is showing — never dismiss it from here,
                             // and never re-launch a gate for our own activity.
@@ -137,26 +159,61 @@ class DetoxPollService : Service() {
             }
         }
 
-        /** Foreground package from the most recent ACTIVITY_RESUMED usage event. */
+        /**
+         * Foreground package from UsageStats. UsageEvents only emits a resume
+         * event when an activity changes state; querying only the last 2.5 s
+         * loses the foreground package as soon as the user stays in one app.
+         * Keep a cached last-resumed package and query a wider event window.
+         * UsageStats is a fallback for when the service starts after the
+         * foreground activity's resume event has already happened.
+         */
         private fun foregroundPackage(): String? {
             val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-                ?: return null
-            if (!hasUsageAccess()) return null
+                ?: return lastForegroundPackage
+            if (!hasUsageAccess()) return lastForegroundPackage
+
             val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - POLL_WINDOW_MS, now) ?: return null
+            val events = usm.queryEvents(now - FOREGROUND_EVENT_WINDOW_MS, now)
             val ev = UsageEvents.Event()
             var latest: String? = null
             var latestTs = 0L
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                    if (ev.getTimeStamp() > latestTs) {
-                        latestTs = ev.getTimeStamp()
+
+            if (events != null) {
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(ev)
+                    val resumed = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                        ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                    if (resumed && ev.timeStamp > latestTs) {
+                        latestTs = ev.timeStamp
                         latest = ev.packageName
                     }
                 }
             }
-            return latest
+
+            if (!latest.isNullOrBlank()) {
+                lastForegroundPackage = latest
+                return latest
+            }
+
+            // Events may be absent when the guard starts after the target app
+            // was already opened. DAILY stats retain its latest foreground-use
+            // timestamp, so use the newest one and cache it until a newer resume.
+            val stats = usm.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                now - USAGE_STATS_WINDOW_MS,
+                now
+            )
+            val mostRecent = stats
+                ?.asSequence()
+                ?.filter { it.lastTimeUsed > 0L && it.packageName.isNotBlank() }
+                ?.maxByOrNull { it.lastTimeUsed }
+                ?.packageName
+
+            if (!mostRecent.isNullOrBlank()) {
+                lastForegroundPackage = mostRecent
+                return mostRecent
+            }
+            return lastForegroundPackage
         }
 
     /** Full-screen-intent alert that opens the Toll Gate for [pkg]. Posted
@@ -260,6 +317,8 @@ class DetoxPollService : Service() {
             // resumed just before a tick is still seen.
             private const val POLL_MS = 1000L
             private const val POLL_WINDOW_MS = 2_500L
+            private const val FOREGROUND_EVENT_WINDOW_MS = 60_000L
+            private const val USAGE_STATS_WINDOW_MS = 24 * 60 * 60 * 1000L
 
         fun start(context: Context) {
             val i = Intent(context, DetoxPollService::class.java)

@@ -3,6 +3,8 @@ package com.privacyhub.app.ui.detox
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import android.provider.Settings
+import android.content.ComponentName
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -29,10 +31,22 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,18 +77,31 @@ import java.util.Locale
 
 private const val TAB_PHONE = "Phone Lock"
 private const val TAB_APP = "App Lock"
+private const val TAB_SCHEDULE = "Schedule Lock"
 
-/** Profile reused by the phone-wide lock; its detox_apps are set to every launchable app. */
 private const val PHONE_PROFILE = "Phone Lock"
-/** Profile reused by the app-scoped lock; its detox_apps are set to the chosen apps. */
 private const val APP_PROFILE = "App Lock"
 
-/** Never block the system settings app or the launcher/shell (mirrors AppPickerDialog). */
 private val PROTECTED_PKGS = setOf("com.android.settings", "com.android.systemui")
 
 private const val WHEEL_ROW_DP = 56
 
-/** Launchable apps as (package, label, icon), sorted by label. */
+private fun isDetoxAccessibilityEnabled(context: Context): Boolean {
+    val enabled = Settings.Secure.getInt(
+        context.contentResolver,
+        Settings.Secure.ACCESSIBILITY_ENABLED,
+        0
+    ) == 1
+    if (!enabled) return false
+    val enabledServices = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ).orEmpty()
+    val expected = ComponentName(context, com.privacyhub.app.detox.DetoxGuardService::class.java)
+        .flattenToString()
+    return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+}
+
 private fun launchableApps(context: Context): List<Triple<String, String, Drawable>> {
     val pm = context.packageManager
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -92,14 +119,7 @@ private fun launchableApps(context: Context): List<Triple<String, String, Drawab
 private fun timeLabel(millis: Long): String =
     SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
 
-/**
- * Detox Intra-operability lock screen. Replaces the detox dashboard while
- * Settings -> Detox -> Intra-operability is ON (Intra wins over Inter).
- *
- * The lock is the REAL detox mechanism: a detox profile whose blocked apps
- * are the target packages, plus a MANUAL activation (the same path the
- * profile screen's Start button uses) and the DetoxPollService poller.
- */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetoxIntraLockScreen() {
     val repo = repository()
@@ -107,139 +127,164 @@ fun DetoxIntraLockScreen() {
     val context = LocalContext.current
 
     var selectedTab by remember { mutableStateOf(TAB_PHONE) }
-    var days by remember { mutableStateOf(0) }
     var hours by remember { mutableStateOf(0) }
     var minutes by remember { mutableStateOf(0) }
-    // (package, label) pairs; held in memory so the choice survives recomposition.
     var chosenApps by remember { mutableStateOf(setOf<Pair<String, String>>()) }
     var pickerOpen by remember { mutableStateOf(false) }
-    // Ends-at of the lock this screen started, shown as a status line.
     var lockEndsAt by remember { mutableStateOf<Long?>(null) }
     var starting by remember { mutableStateOf(false) }
+    var fabMenuOpen by remember { mutableStateOf(false) }
 
-    val totalMinutes = days * 1440 + hours * 60 + minutes
-    val canLock = totalMinutes > 0 &&
-        (selectedTab == TAB_PHONE || chosenApps.isNotEmpty())
+    val totalMinutes = hours * 60 + minutes
+    val canLock = totalMinutes > 0 && (selectedTab == TAB_PHONE || chosenApps.isNotEmpty())
+    val showScheduleLock = selectedTab == TAB_SCHEDULE
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Heading pushed well down from the status bar.
-        Spacer(Modifier.height(72.dp))
-        Text(
-            "Lock Now",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(24.dp))
-
-        // Phone Lock / App Lock selector.
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TabChip(TAB_PHONE, selected = selectedTab == TAB_PHONE) { selectedTab = TAB_PHONE }
-            TabChip(TAB_APP, selected = selectedTab == TAB_APP) { selectedTab = TAB_APP }
-        }
-        Spacer(Modifier.height(28.dp))
-
-        // Three rolling number wheels: Days / Hours / Minutes.
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Top
+    if (showScheduleLock) {
+        DetoxScheduleLockScreen(onBack = { selectedTab = TAB_PHONE })
+    } else {
+        Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            NumberWheel(range = 100, label = "Days", onValueChange = { days = it })
-            NumberWheel(range = 24, label = "Hours", onValueChange = { hours = it })
-            NumberWheel(range = 60, label = "Minutes", onValueChange = { minutes = it })
-        }
-        Spacer(Modifier.height(28.dp))
-
-        // Clearance row: app picker vs whole-phone hint.
-        if (selectedTab == TAB_APP) {
-            TextButton(onClick = { pickerOpen = true }) {
-                Text(
-                    if (chosenApps.isEmpty()) "Choose apps" else "${chosenApps.size} apps chosen",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        } else {
+            Spacer(Modifier.height(72.dp))
             Text(
-                "Whole phone will be locked",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        lockEndsAt?.let { ends ->
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Lock running — ends at ${timeLabel(ends)}",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color(0xFF2E7D32),
+                if (showScheduleLock) "Schedule Lock" else "Lock Now",
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
+            Spacer(Modifier.height(24.dp))
+
+            TabRow(selectedTabIndex = if (selectedTab == TAB_APP) 1 else 0) {
+                Tab(selected = selectedTab == TAB_PHONE, onClick = { selectedTab = TAB_PHONE }) {
+                    Text(TAB_PHONE)
+                }
+                Tab(selected = selectedTab == TAB_APP, onClick = { selectedTab = TAB_APP }) {
+                    Text(TAB_APP)
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+
+            if (selectedTab == TAB_SCHEDULE) {
+                Text("Schedule Lock feature coming soon", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.Top) {
+                    NumberWheel(range = 24, label = "Hours", onValueChange = { hours = it })
+                    NumberWheel(range = 60, label = "Minutes", onValueChange = { minutes = it })
+                }
+                Spacer(Modifier.height(28.dp))
+
+                if (selectedTab == TAB_APP) {
+                    TextButton(onClick = { pickerOpen = true }) {
+                        Text(if (chosenApps.isEmpty()) "Choose apps" else "${chosenApps.size} apps chosen",
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                    }
+                } else {
+                    Text("Whole phone will be locked", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                lockEndsAt?.let { ends ->
+                    Spacer(Modifier.height(16.dp))
+                    Text("Lock running — ends at ${timeLabel(ends)}", style = MaterialTheme.typography.titleSmall,
+                        color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                }
+
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = {
+                    if (starting) return@Button
+                    if (!isDetoxAccessibilityEnabled(context)) {
+                        Toast.makeText(
+                            context,
+                            "Enable FocusMap Digital Detox in Accessibility settings to block apps.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Could not open Accessibility settings.", Toast.LENGTH_LONG).show()
+                        }
+                        return@Button
+                    }
+                    starting = true
+                    val phone = selectedTab == TAB_PHONE
+                    val picked = chosenApps
+                    scope.launch {
+                        try {
+                            val endsAt = withContext(Dispatchers.IO) {
+                                val targets = if (phone) launchableApps(context).map { it.first to it.second }
+                                else picked.toList()
+                                val profileName = if (phone) PHONE_PROFILE else APP_PROFILE
+                                val existing = repo.profilesByName(profileName).firstOrNull()
+                                val profileId = if (existing != null) {
+                                    repo.saveProfile(existing.copy(durationMinutes = totalMinutes))
+                                    existing.id
+                                } else {
+                                    repo.saveProfile(DetoxProfileEntity(name = profileName, durationMinutes = totalMinutes))
+                                        .let { 0L }
+                                    repo.profilesByName(profileName).firstOrNull()?.id ?: 0L
+                                }
+                                repo.clearProfileApps(profileId)
+                                targets.forEach { (pkg, label) -> repo.addBlockedApp(profileId, pkg, label) }
+                                repo.startLockNowDetox(profileId, totalMinutes).endsAt
+                            }
+                            lockEndsAt = endsAt
+                            // Manual Lock Now must explicitly start the foreground
+                            // guard; without it the activation is stored but no app
+                            // enforcement runs until another feature starts the poller.
+                            DetoxPollService.start(context)
+                            Toast.makeText(
+                                context,
+                                if (endsAt != null) "Detox lock activated" else "Detox lock started",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context,
+                                "Could not start Detox lock: ${e.message ?: "Please try again"}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } finally {
+                            starting = false
+                        }
+                    }
+                }, enabled = canLock, modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                ) {
+                    Text(if (showScheduleLock) "Schedule Lock" else "Lock Now",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+                Spacer(Modifier.height(48.dp))
+            }
         }
 
-        Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = {
-                if (starting) return@Button
-                starting = true
-                val phone = selectedTab == TAB_PHONE
-                val picked = chosenApps
-                scope.launch {
-                    try {
-                        val endsAt = withContext(Dispatchers.IO) {
-                            val targets = if (phone) launchableApps(context)
-                                .map { it.first to it.second }
-                            else picked.toList()
-                            val profileName = if (phone) PHONE_PROFILE else APP_PROFILE
-                            // Reuse the named profile so repeated locks update one row.
-                            val existing = repo.profilesByName(profileName).firstOrNull()
-                            val profileId = if (existing != null) {
-                                repo.saveProfile(existing.copy(durationMinutes = totalMinutes))
-                                existing.id
-                            } else {
-                                repo.saveProfile(
-                                    DetoxProfileEntity(
-                                        name = profileName,
-                                        durationMinutes = totalMinutes
-                                    )
-                                )
-                            }
-                            // Blocked apps are exactly the chosen packages.
-                            repo.clearProfileApps(profileId)
-                            targets.forEach { (pkg, label) ->
-                                repo.addBlockedApp(profileId, pkg, label)
-                            }
-                            // Existing activation path (same as the profile screen's Start).
-                            val activation = repo.startManualDetox(profileId, totalMinutes)
-                            DetoxPollService.start(context)
-                            activation.endsAt
-                        }
-                        lockEndsAt = endsAt
-                        Toast.makeText(context, "Lock started", Toast.LENGTH_SHORT).show()
-                    } finally {
-                        starting = false
-                    }
-                }
-            },
-            enabled = canLock,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+        // Keep the popup anchored to the FAB so it opens beside the plus button,
+        // not at the top-left of the available window.
+        Box(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
         ) {
-            Text(
-                "Lock Now",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
+            FloatingActionButton(
+                onClick = { fabMenuOpen = true },
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add schedule", modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(
+                expanded = fabMenuOpen,
+                onDismissRequest = { fabMenuOpen = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Scheduler", style = MaterialTheme.typography.labelMedium) },
+                    onClick = { fabMenuOpen = false; selectedTab = TAB_SCHEDULE }
+                )
+            }
         }
-        // Bottom breathing room so scrolling can reveal the whole column.
-        Spacer(Modifier.height(48.dp))
+
+    }
     }
 
     if (pickerOpen) {
@@ -250,7 +295,6 @@ fun DetoxIntraLockScreen() {
     }
 }
 
-/** Phone Lock / App Lock selector chip: filled when selected, outlined otherwise. */
 @Composable
 private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
     if (selected) {
@@ -272,15 +316,14 @@ private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/**
- * One rolling number wheel (luggage-lock style): a VerticalPager with a
- * fixed page size, the centred value large/bold and its neighbours small and
- * faded. The pager provides the snap-on-release behaviour for free.
- */
 @Composable
 private fun NumberWheel(range: Int, label: String, onValueChange: (Int) -> Unit) {
-    val state = rememberPagerState(initialPage = 0) { range }
-    LaunchedEffect(state.currentPage) { onValueChange(state.currentPage) }
+    // Keep the pager effectively infinite and start on a page divisible by
+    // lcm(24, 60) so both wheels display 00 initially and can wrap in either
+    // scroll direction without reaching an edge during normal use.
+    val initialPage = (Int.MAX_VALUE / 2 / 120) * 120
+    val state = rememberPagerState(initialPage = initialPage) { Int.MAX_VALUE }
+    LaunchedEffect(state.currentPage) { onValueChange(state.currentPage % range) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.height((WHEEL_ROW_DP * 3).dp).width(72.dp),
@@ -297,8 +340,7 @@ private fun NumberWheel(range: Int, label: String, onValueChange: (Int) -> Unit)
                 val selected = dist < 0.4f
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "%02d".format(page),
-                        // Interpolate the size/fade between the centre and the neighbours.
+                        text = "%02d".format(page % range),
                         fontSize = lerp(24.sp, 40.sp, 1f - dist.coerceIn(0f, 1f)),
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         color = if (selected) MaterialTheme.colorScheme.onSurface
@@ -319,11 +361,6 @@ private fun NumberWheel(range: Int, label: String, onValueChange: (Int) -> Unit)
     }
 }
 
-/**
- * Checkbox list of launchable apps for the App Lock mode. Selection is kept
- * in memory (package -> label) and handed back to the screen on close, so it
- * survives recomposition of the lock screen.
- */
 @Composable
 private fun AppLockPickerDialog(
     initiallySelected: Set<Pair<String, String>>,
@@ -331,8 +368,6 @@ private fun AppLockPickerDialog(
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    // Immutable set + reassign: mutating a MutableSet inside a state holder
-    // does not trigger recomposition, so the counter would never update.
     var selectedPkgs by remember {
         mutableStateOf(initiallySelected.map { it.first }.toSet())
     }
@@ -351,7 +386,7 @@ private fun AppLockPickerDialog(
         title = { Text("Choose apps to lock (${selectedPkgs.size} selected)") },
         text = {
             Column {
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     label = { Text("Search apps") },
@@ -406,6 +441,59 @@ private fun AppLockPickerDialog(
                     .toSet()
                 onDismiss(picked)
             }) { Text("Done") }
+        }
+    )
+}
+
+/** Dialog for adding/editing a schedule. */
+@Composable
+private fun ScheduleDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, Int, Int, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var startMinute by remember { mutableStateOf(0) }
+    var endMinute by remember { mutableStateOf(60) }
+    var weekdays by remember { mutableStateOf("0,1,2,3,4,5,6") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Schedule") },
+        text = {
+            Column(Modifier.padding(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Schedule name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Start:")
+                    OutlinedTextField(
+                        value = "${startMinute / 60}",
+                        onValueChange = { it.toIntOrNull()?.let { startMinute = it * 60 } },
+                        modifier = Modifier.width(60.dp)
+                    )
+                    Text("End:")
+                    OutlinedTextField(
+                        value = "${endMinute / 60}",
+                        onValueChange = { it.toIntOrNull()?.let { endMinute = it * 60 } },
+                        modifier = Modifier.width(60.dp)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Repeat: $weekdays")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(name, startMinute, endMinute, weekdays)
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

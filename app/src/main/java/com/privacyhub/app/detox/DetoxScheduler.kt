@@ -30,22 +30,62 @@ object DetoxScheduler {
         val repo = FocusMapApplication.instance.repository
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val am = context.getSystemService(AlarmManager::class.java) ?: return@launch
+            val now = System.currentTimeMillis()
+            val liveActivations = repo.currentActivations()
             repo.activeSchedules().forEach { s ->
-                val days = s.weekdays.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
-                fun at(minute: Int): Calendar = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, minute / 60); set(Calendar.MINUTE, minute % 60)
-                    set(Calendar.SECOND, 0); if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+                val days = s.weekdays.split(',').mapNotNull { it.trim().toIntOrNull() }
+                    .filter { it in 0..6 }.toSet()
+                if (days.isEmpty()) {
+                    am.cancel(pending(context, ACTION_START, s.id))
+                    am.cancel(pending(context, ACTION_END, s.id))
+                    return@forEach
                 }
-                // Pick the next matching weekday for each edge.
-                var start = at(s.startMinute); var guard = 0
-                while ((start.get(Calendar.DAY_OF_WEEK) + 5) % 7 !in days && guard++ < 8) start.add(Calendar.DAY_OF_YEAR, 1)
-                var end = at(s.endMinute); guard = 0
-                while (((end.get(Calendar.DAY_OF_WEEK) + 5) % 7 !in days || end.timeInMillis <= start.timeInMillis) && guard++ < 8)
-                    end.add(Calendar.DAY_OF_YEAR, 1)
+
+                // Find the next start on a selected Monday-first weekday.
+                val start = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    set(Calendar.HOUR_OF_DAY, s.startMinute / 60)
+                    set(Calendar.MINUTE, s.startMinute % 60)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
+                }
+                var guard = 0
+                while ((start.get(Calendar.DAY_OF_WEEK) + 5) % 7 !in days && guard++ < 8) {
+                    start.add(Calendar.DAY_OF_YEAR, 1)
+                }
+
+                // Preserve the current run's end alarm after the start receiver
+                // re-arms the next occurrence. For an upcoming run, derive the end
+                // from that run's date; overnight sessions end on the following day.
+                val sourceId = "schedule-" + s.id
+                val active = liveActivations.firstOrNull {
+                    it.sourceType == "SCHEDULED" && it.sourceId == sourceId &&
+                        it.status == "ACTIVE" && it.endsAt > now
+                }
+                val end = if (active != null) {
+                    Calendar.getInstance().apply { timeInMillis = active.endsAt }
+                } else {
+                    Calendar.getInstance().apply {
+                        timeInMillis = start.timeInMillis
+                        if (s.endMinute <= s.startMinute) add(Calendar.DAY_OF_YEAR, 1)
+                        set(Calendar.HOUR_OF_DAY, s.endMinute / 60)
+                        set(Calendar.MINUTE, s.endMinute % 60)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                }
+
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, start.timeInMillis, pending(context, ACTION_START, s.id))
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end.timeInMillis, pending(context, ACTION_END, s.id))
             }
         }
+    }
+
+    fun cancelSchedule(context: Context, scheduleId: Long) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        am.cancel(pending(context, ACTION_START, scheduleId))
+        am.cancel(pending(context, ACTION_END, scheduleId))
     }
 
     fun cancelAll(context: Context) {
