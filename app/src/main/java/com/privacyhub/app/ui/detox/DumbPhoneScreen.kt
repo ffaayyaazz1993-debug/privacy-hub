@@ -1,9 +1,11 @@
 package com.privacyhub.app.ui.detox
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -20,8 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.MainActivity
+import com.privacyhub.app.detox.DumbModeManager
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -59,6 +68,21 @@ private val DUMB_EXCLUDED_PKGS = setOf(
     "android",
 )
 
+/** Accessibility guard must be on before kiosk mode can be armed. */
+private fun dumbGuardEnabled(context: Context): Boolean {
+    val enabled = android.provider.Settings.Secure.getInt(
+        context.contentResolver,
+        android.provider.Settings.Secure.ACCESSIBILITY_ENABLED,
+        0
+    ) == 1
+    if (!enabled) return false
+    val enabledServices = android.provider.Settings.Secure.getString(
+        context.contentResolver,
+        android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ).orEmpty()
+    return enabledServices.split(':').any { it.contains("DetoxGuardService") }
+}
+
 /**
  * Dumb Phone interface (Detox → INTRA → + FAB → Dumb Phone).
  *
@@ -66,14 +90,24 @@ private val DUMB_EXCLUDED_PKGS = setOf(
  * column with Phone and Messages followed by the three quick-launch slots
  * ("Add App 1..3" until an app is assigned). Phone/Messages are real intents;
  * a filled slot launches the chosen app; the small ✕ clears the slot.
+ *
+ * [kiosk] hosts the full-screen activity the guard keeps on top while dumb
+ * mode is active: the back arrow is hidden and Deactivate replaces the entry
+ * button. In app mode (Detox section) the Activate button arms the mode.
  */
 @Composable
-fun DumbPhoneScreen(onBack: () -> Unit) {
+fun DumbPhoneScreen(
+    onBack: () -> Unit = {},
+    kiosk: Boolean = false,
+    onExit: () -> Unit = {},
+) {
     val repo = repository()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val slots by repo.observeDumbSlots.collectAsStateWithLifecycle(emptyList())
+    val dumbActive by DumbModeManager.active.collectAsStateWithLifecycle()
     var pickingSlot by remember { mutableStateOf(0) }
+    var showGuardPrompt by remember { mutableStateOf(false) }
 
     // One 10 s ticker is enough for a minute-resolution clock and costs one
     // recomposition per tick, not per frame.
@@ -109,17 +143,23 @@ fun DumbPhoneScreen(onBack: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp),
+        // Scrollable so the Activate/Deactivate row is always reachable on
+        // the 720-wide device without the clock panel crowding anything.
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Small back affordance to the Lock Now selector.
-        Text(
-            "← Back",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.align(Alignment.Start).clickable { onBack() }
-                .padding(vertical = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        // Small back affordance to the Lock Now selector (kiosk mode has no
+        // way back: the guard would bounce the user here anyway).
+        if (!kiosk) {
+            Text(
+                "← Back",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.align(Alignment.Start).clickable { onBack() }
+                    .padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         // Top-center clock panel: wide, rounded, offset down from the top edge.
         Card(
@@ -200,6 +240,75 @@ fun DumbPhoneScreen(onBack: () -> Unit) {
                 }
             }
         }
+
+        Spacer(Modifier.height(36.dp))
+
+        // Activate / Deactivate the kiosk mode. In app mode both are offered
+        // (active state can be disarmed here when the guard is off); in kiosk
+        // mode Deactivate is the exit.
+        if (!dumbActive) {
+            Button(
+                onClick = {
+                    if (!dumbGuardEnabled(context)) {
+                        showGuardPrompt = true
+                        return@Button
+                    }
+                    DumbModeManager.activate(context)
+                    context.startActivity(
+                        Intent(context, DumbPhoneActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+            ) {
+                Text("Activate Dumb Phone",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+        if (kiosk || dumbActive) {
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    DumbModeManager.deactivate(context)
+                    context.startActivity(
+                        Intent(context, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    )
+                    onExit()
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Deactivate",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    }
+
+    if (showGuardPrompt) {
+        AlertDialog(
+            onDismissRequest = { showGuardPrompt = false },
+            title = { Text("Guard required") },
+            text = {
+                Text("Dumb Phone mode needs the FocusMap Digital Detox guard "
+                    + "turned on in Accessibility settings so other apps can "
+                    + "be kept out.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showGuardPrompt = false
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Could not open Accessibility settings.", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Open settings") }
+            },
+            dismissButton = { TextButton(onClick = { showGuardPrompt = false }) { Text("Cancel") } }
+        )
     }
 }
 

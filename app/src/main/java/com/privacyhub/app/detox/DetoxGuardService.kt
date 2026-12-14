@@ -32,16 +32,49 @@ class DetoxGuardService : AccessibilityService() {
     /** Package the Toll Gate currently covers; reset when it leaves foreground. */
     @Volatile private var lastBlockedPackage: String? = null
     /** Last profileId set DND was applied for, so re-emissions cost nothing. */
-    private var dndAppliedFor: Long = NO_DND
+        private var dndAppliedFor: Long = NO_DND
 
-        companion object {
-            /** Sentinel meaning "no live profile asked for DND". */
-            private const val NO_DND = -1L
+        // ---- Dumb Phone kiosk mode. While active, the allowlist below is the
+        // ONLY set of windows permitted to stay in the foreground; everything
+        // else (launcher, any app) is bounced back to DumbPhoneActivity, which
+        // covers unlock-after-lock too.
+        @Volatile private var dumbActive = false
+        @Volatile private var dumbAllowed: Set<String> = emptySet()
+
+        private fun launchDumbPhone() {
+            val intent = Intent(this, com.privacyhub.app.ui.detox.DumbPhoneActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            try {
+                startActivity(intent)
+            } catch (e: Exception) {
+                Log.e("DetoxGuard", "failed to launch DumbPhone", e)
+            }
         }
 
+            companion object {
+                /** Sentinel meaning "no live profile asked for DND". */
+                private const val NO_DND = -1L
+            }
+
         override fun onServiceConnected() {
-        super.onServiceConnected()
-        val repo = FocusMapApplication.instance.repository
+                super.onServiceConnected()
+                val repo = FocusMapApplication.instance.repository
+                // Dumb Phone kiosk state, persisted in SharedPreferences so it also
+                // applies after a reboot: the service reconnects, replays the flag
+                // and bounces non-allowlisted windows (including the launcher after
+                // unlock) back to the dumb interface.
+                DumbModeManager.init(this)
+                combine(
+                    repo.observeDumbSlots,
+                    DumbModeManager.active
+                ) { slots, active -> slots to active }
+                    .onEach { (slots, active) ->
+                        dumbActive = active
+                        dumbAllowed = if (active) {
+                            DumbModeManager.allowedPackages(this, slots.map { it.packageName })
+                        } else emptySet()
+                    }
+                    .launchIn(scope)
         // Blocked apps per live activation + live toll passes, kept in memory so
         // an event can be judged on the calling thread with zero latency.
         // Expiry is a clock transition, not a Room write. Re-evaluate active
@@ -99,14 +132,31 @@ class DetoxGuardService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
 
         if (pkg == packageName) {
-            // Keep the latch while our Toll Gate is covering the blocked app,
-            // but clear it once the user returns to FocusMap so a later attempt
-            // to open the same app can be gated again.
-            val className = event.className?.toString().orEmpty()
-            if (!className.contains("TollGateActivity")) lastBlockedPackage = null
-            return
-        }
-        if (pkg == "com.android.settings" || pkg.contains("launcher") || pkg.contains("systemui")) {
+                    // Keep the latch while our Toll Gate is covering the blocked app,
+                    // but clear it once the user returns to FocusMap so a later attempt
+                    // to open the same app can be gated again.
+                    val className = event.className?.toString().orEmpty()
+                    if (!className.contains("TollGateActivity")) lastBlockedPackage = null
+                    return
+                }
+                if (dumbActive) {
+                            // Kiosk mode overrides the detox rules: systemui stays (the lock
+                            // screen and the notification shade cannot be suppressed without
+                            // device owner), the IME stays (typing inside Phone/Messages), the
+                            // allowlist stays, everything else - the launcher included - is
+                            // bounced back to the dumb interface.
+                            if (pkg.contains("systemui") || pkg.contains("keyguard") ||
+                                pkg.contains("inputmethod")
+                            ) return
+                            if (pkg in dumbAllowed) {
+                                lastBlockedPackage = null
+                                return
+                            }
+                            Log.d("DetoxGuard", "dumb mode bounce window=$pkg")
+                            launchDumbPhone()
+                            return
+                        }
+                if (pkg == "com.android.settings" || pkg.contains("launcher") || pkg.contains("systemui")) {
             lastBlockedPackage = null
             return
         }
