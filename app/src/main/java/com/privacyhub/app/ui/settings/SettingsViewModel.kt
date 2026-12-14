@@ -10,8 +10,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SettingsViewModel(private val repo: FocusMapRepository) : ViewModel() {
-    val settings: StateFlow<UserSettingsEntity> = repo.observeSettings()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettingsEntity())
+    // Warm cache: the Settings tab is a bottom-nav destination whose VM dies
+    // on each switch away, and the cold flow re-queried on every re-entry.
+    val settings: StateFlow<UserSettingsEntity> = repo.observeSettingsWarm
     fun update(transform: (UserSettingsEntity) -> UserSettingsEntity) {
         viewModelScope.launch {
             val cur = repo.settings.get() ?: UserSettingsEntity()

@@ -21,7 +21,6 @@ class HomeViewModel(repo: FocusMapRepository) : ViewModel() {
     val todaySessions: StateFlow<Int> =
         repo.sessions.completedFocusBetween(startOfDay(), Long.MAX_VALUE).map { it.size }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-    val activeSession: StateFlow<FocusSessionEntity?> =
-        repo.sessions.observeActive()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    // Warm repo-level cache instead of a cold DAO flow.
+    val activeSession: StateFlow<FocusSessionEntity?> = repo.observeActiveSession
 }

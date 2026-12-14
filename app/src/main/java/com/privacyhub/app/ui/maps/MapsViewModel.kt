@@ -18,8 +18,12 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class MapsViewModel(private val repo: FocusMapRepository) : ViewModel() {
     private val query = MutableStateFlow("")
+    // Blank query reads the repo-level warm cache (survives this VM's death on
+    // tab switch); only an explicit search pays the DAO query.
     val projects: StateFlow<List<ProjectEntity>> =
-        query.flatMapLatest { q -> if (q.isBlank()) repo.projects.observeAll() else repo.projects.search(q.trim()) }
+        query.flatMapLatest { q ->
+            if (q.isBlank()) repo.observeProjects else repo.projects.search(q.trim())
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setQuery(q: String) { query.value = q }

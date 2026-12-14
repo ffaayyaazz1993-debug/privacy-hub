@@ -106,12 +106,29 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     val detox = db.detoxDao()
 
     val observeDetoxProfiles: StateFlow<List<com.privacyhub.app.data.db.DetoxProfileEntity>> =
-        detox.observeProfiles()
-            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+                detox.observeProfiles()
+                    .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val tollDao = db.tollDao()
-    val projectTemplates = db.projectTemplateDao()
-    val customTimers = db.customTimerDao()
-    val pomodoroMarks = db.pomodoroMarkDao()
+        val projectTemplates = db.projectTemplateDao()
+        val customTimers = db.customTimerDao()
+        val pomodoroMarks = db.pomodoroMarkDao()
+
+        // Warm caches for the remaining hot tables: the Focus dashboard combines
+        // timers + latest session per profile, and the detox views read profiles
+        // and activations. Without a process-level cache each tab re-entry (or
+        // ViewModel death) paid a fresh Room SELECT on the 768 MHz device.
+        // Declared after the DAO vals (Kotlin init order).
+        val observeCustomTimersWarm: StateFlow<List<com.privacyhub.app.data.db.CustomTimerEntity>> =
+            customTimers.observeAll()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+        val observeLatestSessionPerProfileWarm: StateFlow<List<com.privacyhub.app.data.db.FocusSessionEntity>> =
+            sessions.observeLatestPerProfile()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+        val observeActivationsWarm: StateFlow<List<DetoxActivationEntity>> =
+            detox.observeActivations()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun observeSchedulerSettings(): Flow<SchedulerSettingsEntity> =
         schedulerSettings.observe().map { it ?: SchedulerSettingsEntity() }

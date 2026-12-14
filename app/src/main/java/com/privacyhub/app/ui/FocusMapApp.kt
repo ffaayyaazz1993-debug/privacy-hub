@@ -84,7 +84,10 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 @Composable
 fun FocusMapApp() {
     val repo = repository()
-    val settings by repo.observeSettings().collectAsStateWithLifecycle(initialValue = UserSettingsEntity())
+    // Warm cache, not the cold Room flow: this collect sits at NavHost scope,
+    // so a settings emission re-composed the whole nav tree through a fresh
+    // SELECT. The process-level StateFlow replays the last row instantly.
+    val settings by repo.observeSettingsWarm.collectAsStateWithLifecycle(initialValue = UserSettingsEntity())
     LaunchedEffect(Unit) { repo.ensureSettings(); repo.ensureSchedulerSettings() }
 
     val context = androidx.compose.ui.platform.LocalContext.current

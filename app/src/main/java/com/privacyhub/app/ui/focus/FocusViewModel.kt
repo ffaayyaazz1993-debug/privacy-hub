@@ -94,10 +94,12 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         return cfg.profileId != 0L && cfg.profileId != t.id
     }
 
-    /** Profiles with their resolved node, live from Room. */
-    val profiles: StateFlow<List<ProfileEntry>> =
-        combine(repo.observeCustomTimers(), repo.observeLatestSessionPerProfile(),
-                repo.nodes.observeAll(), repo.projects.observeAll()) { timers, latest, nodes, projects ->
+    /** Profiles with their resolved node, live from the warm repo caches.
+         *  The dashboard re-entry used to pay four cold SELECTs (this VM dies on
+         *  tab switch); the warm StateFlows replay the last value instantly. */
+        val profiles: StateFlow<List<ProfileEntry>> =
+            combine(repo.observeCustomTimersWarm, repo.observeLatestSessionPerProfileWarm,
+                    repo.observeNodes, repo.observeProjects) { timers, latest, nodes, projects ->
             val nodesById = nodes.associateBy { it.id }
             val projectsById = projects.associateBy { it.id }
             val latestByProfile = latest.associateBy { it.profileId }
@@ -145,13 +147,12 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimerUiState())
 
     /** Detox profiles the Focus profile screen offers in its link row. */
-    val detoxProfiles: StateFlow<List<com.privacyhub.app.data.db.DetoxProfileEntity>> =
-        repo.observeProfiles()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        val detoxProfiles: StateFlow<List<com.privacyhub.app.data.db.DetoxProfileEntity>> =
+            repo.observeDetoxProfiles
 
-    /** Detox status is derived in the ViewModel, not collected by the screen. */
-    val detoxSummary: StateFlow<String> = combine(
-        repo.observeActivations(), repo.observeProfiles()) { acts, profiles ->
+        /** Detox status is derived in the ViewModel, not collected by the screen. */
+        val detoxSummary: StateFlow<String> = combine(
+            repo.observeActivationsWarm, repo.observeDetoxProfiles) { acts, profiles ->
         val now = System.currentTimeMillis()
         val live = DetoxCoordinator.liveSources(acts, now)
         if (live.isEmpty()) "" else live.joinToString(" · ") { a ->
@@ -293,8 +294,8 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         FocusSessionService.start(app)
     }
 
-    val customTimers = repo.observeCustomTimers()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // Warm repo cache (same table as the dashboard combine above).
+        val customTimers = repo.observeCustomTimersWarm
 
     val intervalInfo: StateFlow<String> = combine(active, ticker) { s, _ ->
         if (s == null || s.timerType != TimerType.INTERVAL || s.configJson.isBlank()) ""
