@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import com.privacyhub.app.data.db.DetoxActivationEntity
+import com.privacyhub.app.data.db.DumbPhoneSlotEntity
 import com.privacyhub.app.data.db.DetoxAppEntity
 import com.privacyhub.app.data.db.DetoxGlobalAppEntity
 import com.privacyhub.app.data.db.DetoxLockRunEntity
@@ -127,8 +128,20 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
                 .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
         val observeActivationsWarm: StateFlow<List<DetoxActivationEntity>> =
-            detox.observeActivations()
-                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+                detox.observeActivations()
+                    .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+            // Dumb Phone slots (three rows max): warm cache so the interface opens
+            // with the saved apps instantly, no query on entry.
+            val dumbPhone = db.dumbPhoneDao()
+            val observeDumbSlots: StateFlow<List<DumbPhoneSlotEntity>> =
+                dumbPhone.observeAll()
+                    .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+            suspend fun setDumbSlot(slotIndex: Int, packageName: String, label: String) =
+                dumbPhone.upsert(DumbPhoneSlotEntity(slotIndex = slotIndex, packageName = packageName, label = label))
+
+            suspend fun clearDumbSlot(slotIndex: Int) = dumbPhone.clear(slotIndex)
 
     fun observeSchedulerSettings(): Flow<SchedulerSettingsEntity> =
         schedulerSettings.observe().map { it ?: SchedulerSettingsEntity() }

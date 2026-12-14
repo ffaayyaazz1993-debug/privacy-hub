@@ -78,6 +78,7 @@ import java.util.Locale
 private const val TAB_PHONE = "Phone Lock"
 private const val TAB_APP = "App Lock"
 private const val TAB_SCHEDULE = "Schedule Lock"
+private const val TAB_DUMB = "Dumb Phone"
 
 private const val PHONE_PROFILE = "Phone Lock"
 private const val APP_PROFILE = "App Lock"
@@ -141,6 +142,8 @@ fun DetoxIntraLockScreen() {
 
     if (showScheduleLock) {
         DetoxScheduleLockScreen(onBack = { selectedTab = TAB_PHONE })
+    } else if (selectedTab == TAB_DUMB) {
+        DumbPhoneScreen(onBack = { selectedTab = TAB_PHONE })
     } else {
         Box(Modifier.fillMaxSize()) {
         Column(
@@ -280,6 +283,10 @@ fun DetoxIntraLockScreen() {
                 DropdownMenuItem(
                     text = { Text("Scheduler", style = MaterialTheme.typography.labelMedium) },
                     onClick = { fabMenuOpen = false; selectedTab = TAB_SCHEDULE }
+                )
+                DropdownMenuItem(
+                    text = { Text("Dumb Phone", style = MaterialTheme.typography.labelMedium) },
+                    onClick = { fabMenuOpen = false; selectedTab = TAB_DUMB }
                 )
             }
         }
