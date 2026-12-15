@@ -324,8 +324,20 @@ data class DetoxProfileEntity(
     // and the Focus profile screen could not read it. Now it lives here, where
     // the focus link can see it. Legacy rows get 5 (the old default chip).
     val durationMinutes: Int = 5,
-    val createdAt: Long = System.currentTimeMillis(),
-)
+        // How a run of this profile ends: COUNTDOWN runs durationMinutes then
+        // releases itself; INFINITE runs until the user ends it (activation
+        // endsAt = 0, the coordinator's "no end time" sentinel).
+        val timerType: String = TIMER_TYPE_COUNTDOWN,
+        val createdAt: Long = System.currentTimeMillis(),
+    ) {
+        /** True while this profile runs on the "Zero to Infinity" clock. */
+        val isInfinite: Boolean get() = timerType == TIMER_TYPE_INFINITE
+
+        companion object {
+            const val TIMER_TYPE_INFINITE = "INFINITE"
+            const val TIMER_TYPE_COUNTDOWN = "COUNTDOWN"
+        }
+    }
 
 /**
  * One run of the standalone "Detox Lock" block on a profile screen. Deliberately

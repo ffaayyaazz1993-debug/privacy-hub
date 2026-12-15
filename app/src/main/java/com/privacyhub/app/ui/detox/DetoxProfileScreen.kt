@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.detox.DetoxPollService
 import com.privacyhub.app.domain.detox.DetoxSource
 import com.privacyhub.app.ui.repository
@@ -123,8 +124,14 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                 calendarEndAt != null -> calendarEndAt!!
                 else -> System.currentTimeMillis() + selectedDuration * 60_000L
             }
-            val endsAtLabel = if (activation != null && activation.endsAt <= 0L) "No end time"
-                else labelForMillis(endsAtMillis)
+            val endsAtLabel = when {
+                            isActive && activation.endsAt <= 0L -> "No end time"
+                            // A zero-to-infinite profile never pretends to have a date.
+                            !isActive && profile.isInfinite -> "No end time"
+                            isActive -> labelForMillis(activation.endsAt)
+                            calendarEndAt != null -> labelForMillis(calendarEndAt!!)
+                            else -> labelForMillis(System.currentTimeMillis() + selectedDuration * 60_000L)
+                        }
 
             /** Minutes the next Start will run: the calendar end wins if one was picked. */
             val effectiveMinutes = if (calendarEndAt != null)
@@ -144,11 +151,14 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
             }
 
             fun startDetox() {
-                scope.launch {
-                    repo.startManualDetox(profileId, effectiveMinutes)
-                    DetoxPollService.start(context)
-                }
-            }
+                            scope.launch {
+                                // Zero to Infinity passes 0: startManualDetox stores endsAt = 0,
+                                // the coordinator's "no end time" sentinel.
+                                val minutes = if (profile.isInfinite) 0 else effectiveMinutes
+                                repo.startManualDetox(profileId, minutes)
+                                DetoxPollService.start(context)
+                            }
+                        }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -216,8 +226,8 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                                             scope.launch { repo.saveProfile(profile.copy(durationMinutes = minutes)) }
                                         },
                                         modifier = Modifier.weight(1.2f),
-                                        enabled = !timerLinked
-                                    )
+                                                                                enabled = !timerLinked && !profile.isInfinite
+                                                                            )
                     // Ends-at chip — opens the calendar dialog (reference behaviour).
                     Box(modifier = Modifier.weight(1f)) {
                         val endsPrefix = if (isActive) "Ends at " else "Phoneless till "
@@ -252,7 +262,36 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
                                     }
                                     Spacer(Modifier.height(14.dp))
 
-                // Power row with slider bar.
+                                                    // Timer mode: which clock a run of this profile uses. INFINITE
+                                                    // ("Zero to Infinity") runs until the user ends it (endsAt = 0),
+                                                    // COUNTDOWN uses the duration chip above. The choice persists on
+                                                    // the profile, so it survives leaving this screen.
+                                                    Text("Timer mode", style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Spacer(Modifier.height(6.dp))
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        TimerModePill(
+                                                            label = "Zero to Infinity",
+                                                            selected = profile.isInfinite,
+                                                            enabled = !timerLinked,
+                                                            onClick = { scope.launch {
+                                                                repo.saveProfile(profile.copy(
+                                                                    timerType = DetoxProfileEntity.TIMER_TYPE_INFINITE))
+                                                            } }
+                                                        )
+                                                        TimerModePill(
+                                                            label = "Predefined time",
+                                                            selected = !profile.isInfinite,
+                                                            enabled = !timerLinked,
+                                                            onClick = { scope.launch {
+                                                                repo.saveProfile(profile.copy(
+                                                                    timerType = DetoxProfileEntity.TIMER_TYPE_COUNTDOWN))
+                                                            } }
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(14.dp))
+
+                                                    // Power row with slider bar.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier.size(44.dp)
@@ -385,6 +424,34 @@ fun DetoxProfileScreen(profileId: Long, onBack: () -> Unit) {
         AppPickerDialog(profileId = profileId, onDismiss = { pickerOpen = false },
             onAdd = { pkg, label -> scope.launch { repo.addBlockedApp(profileId, pkg, label) } },
             onRemove = { pkg -> scope.launch { repo.removeBlockedApp(profileId, pkg) } })
+    }
+}
+
+/** Small outline chip for the two timer modes; the selected one is filled. */
+@Composable
+private fun TimerModePill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceVariant,
+                RoundedCornerShape(10.dp)
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
     }
 }
 

@@ -100,7 +100,7 @@ private fun GuardStatusCard() {
 }
 
 @Composable
-fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
+fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}, onNewProfile: () -> Unit = {}) {
     val repo = repository()
     val scope = rememberCoroutineScope()
     val profiles by repo.observeDetoxProfiles.collectAsStateWithLifecycle(emptyList())
@@ -110,8 +110,7 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
     var renamingId by remember { mutableStateOf<Long?>(null) }
     var deletingId by remember { mutableStateOf<Long?>(null) }
     var editDraft by remember { mutableStateOf("") }
-    var showCreate by remember { mutableStateOf(false) }
-    var showScheduleLock by remember { mutableStateOf(false) }
+        var showScheduleLock by remember { mutableStateOf(false) }
     var fabMenuOpen by remember { mutableStateOf(false) }
     val renaming = profiles.firstOrNull { it.id == renamingId }
     val deleting = profiles.firstOrNull { it.id == deletingId }
@@ -137,17 +136,27 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    p.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .clickable { onOpenProfile(p.id) }
-                        .padding(vertical = 10.dp)
-                )
+                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.9f)
+                                        .clickable { onOpenProfile(p.id) }
+                                        .padding(vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        p.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        if (p.isInfinite) "∞ Zero to Infinity"
+                                        else "${p.durationMinutes} min countdown",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "Profile options",
@@ -185,9 +194,9 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp, 72.dp, 0.dp, 0.dp)
         ) {
             DropdownMenuItem(
-                text = { Text("New Profile", style = MaterialTheme.typography.labelMedium) },
-                onClick = { fabMenuOpen = false; showCreate = true }
-            )
+                                text = { Text("New Profile", style = MaterialTheme.typography.labelMedium) },
+                                onClick = { fabMenuOpen = false; onNewProfile() }
+                            )
             DropdownMenuItem(
                 text = { Text("Scheduler", style = MaterialTheme.typography.labelMedium) },
                 onClick = { fabMenuOpen = false; showScheduleLock = true }
@@ -197,36 +206,6 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}) {
         if (showScheduleLock) {
             DetoxScheduleLockScreen(onBack = { showScheduleLock = false })
         }
-    }
-
-    if (showCreate) {
-        var draft by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreate = false },
-            title = { Text("New detox profile", style = MaterialTheme.typography.titleSmall) },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text("Profile name", style = MaterialTheme.typography.labelSmall) },
-                    textStyle = MaterialTheme.typography.labelMedium,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = draft.isNotBlank(), onClick = {
-                    val name = draft.trim()
-                    showCreate = false
-                    scope.launch { repo.saveProfile(DetoxProfileEntity(name = name)) }
-                }) { Text("Create", style = MaterialTheme.typography.labelMedium) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreate = false }) {
-                    Text("Cancel", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        )
     }
 
     if (renaming != null) {
