@@ -66,7 +66,6 @@ import com.privacyhub.app.ui.home.HomeScreen
 import com.privacyhub.app.ui.maps.MapsScreen
 import com.privacyhub.app.ui.planner.PlannerScreen
 import com.privacyhub.app.ui.search.SearchScreen
-import com.privacyhub.app.ui.detox.DetoxProfileScreen
 import com.privacyhub.app.ui.detox.DetoxProfileCreateScreen
 import com.privacyhub.app.ui.detox.DetoxScreen
 import com.privacyhub.app.ui.animation.IosScreenEnter
@@ -306,11 +305,11 @@ fun FocusMapApp() {
                                     DetoxProfileCreateScreen(onBack = { nav.popBackStack() })
                                 }
                 composable(Routes.DETOX_PROFILE) { backStackEntry ->
-                    val profileId = backStackEntry.arguments?.getString("profileId")?.toLongOrNull() ?: 0L
-                    IosScreenEnter {
-                        DetoxProfileScreen(profileId = profileId, onBack = { nav.popBackStack() })
-                    }
-                }
+                                    val profileId = backStackEntry.arguments?.getString("profileId")?.toLongOrNull() ?: 0L
+                                    IosScreenEnter {
+                                        DetoxProfileCreateScreen(profileId = profileId, onBack = { nav.popBackStack() })
+                                    }
+                                }
                 composable(Routes.SEARCH) { SearchScreen(
                     onOpenProject = { nav.navigate(Routes.canvas(it)) },
                     onOpenNode = { pid, _ -> nav.navigate(Routes.canvas(pid)) },

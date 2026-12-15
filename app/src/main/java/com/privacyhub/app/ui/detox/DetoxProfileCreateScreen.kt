@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,33 +54,56 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.repository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Presets offered on the create screen; the full list stays on the profile console. */
 private val CREATE_PRESETS = listOf(5, 10, 25, 30)
 
 /**
- * Detox profile creation (Detox dashboard "+" → this screen).
+ * Detox profile form (Detox dashboard "+" → create; an existing profile
+ * row opens the same form in edit mode).
  *
- * Everything a profile needs is decided here: the name, the timer mode
+ * Everything a profile needs lives here: the name, the timer mode
  * (Zero to Infinity or a predefined countdown) and the apps to detox.
- * Save inserts the profile, then writes the chosen apps against it, and
- * returns to the dashboard where the profile card appears.
+ * Save inserts a new profile - or updates the existing one and syncs its
+ * apps - and returns to the dashboard.
  */
 @Composable
-fun DetoxProfileCreateScreen(onBack: () -> Unit) {
+fun DetoxProfileCreateScreen(profileId: Long = 0L, onBack: () -> Unit) {
     val repo = repository()
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+
+    val editing = profileId != 0L
+    val profiles by repo.observeDetoxProfiles.collectAsStateWithLifecycle(emptyList())
+    val profile = profiles.firstOrNull { it.id == profileId }
+    val dbApps by repo.observeDetoxApps(profileId).collectAsStateWithLifecycle(emptyList())
 
     var name by remember { mutableStateOf("") }
     var infinite by remember { mutableStateOf(false) }
     var minutes by remember { mutableStateOf(25) }
+    var loaded by remember { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     val chosen = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var saved by remember { mutableStateOf(false) }
+
+    // Edit mode: adopt the row once. Read both flows with first() - a
+    // LaunchedEffect keyed on the collected states sees the profile arrive
+    // before the apps flow's first emission, which prefills nothing.
+    LaunchedEffect(profileId) {
+        if (!editing) return@LaunchedEffect
+        val p = repo.observeDetoxProfiles.first().firstOrNull { it.id == profileId } ?: return@LaunchedEffect
+        val apps = repo.observeDetoxApps(profileId).first()
+        if (loaded) return@LaunchedEffect
+        name = p.name
+        infinite = p.isInfinite
+        minutes = p.durationMinutes
+        chosen.value = apps.associate { it.packageName to it.label }
+        loaded = true
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -91,7 +115,8 @@ fun DetoxProfileCreateScreen(onBack: () -> Unit) {
                     modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(10.dp))
-            Text("New detox profile", style = MaterialTheme.typography.titleMedium,
+            Text(if (editing) "Edit detox profile" else "New detox profile",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
@@ -210,9 +235,22 @@ fun DetoxProfileCreateScreen(onBack: () -> Unit) {
                                 else DetoxProfileEntity.TIMER_TYPE_COUNTDOWN
                 val apps = chosen.value.toMap()
                 scope.launch {
-                    val id = repo.saveProfile(DetoxProfileEntity(
-                        name = finalName, timerType = timerType, durationMinutes = minutes))
-                    apps.forEach { (pkg, label) -> repo.addBlockedApp(id, pkg, label) }
+                    val id = if (editing && profile != null) {
+                        repo.saveProfile(profile.copy(
+                            name = finalName, timerType = timerType, durationMinutes = minutes))
+                        // apps sync: add newly picked, drop deselected.
+                        val current = dbApps.map { it.packageName }.toSet()
+                        apps.forEach { (pkg, label) ->
+                            if (pkg !in current) repo.addBlockedApp(profileId, pkg, label)
+                        }
+                        dbApps.forEach { if (it.packageName !in apps) repo.removeBlockedApp(profileId, it.packageName) }
+                        profileId
+                    } else {
+                        val newId = repo.saveProfile(DetoxProfileEntity(
+                            name = finalName, timerType = timerType, durationMinutes = minutes))
+                        apps.forEach { (pkg, label) -> repo.addBlockedApp(newId, pkg, label) }
+                        newId
+                    }
                     onBack()
                 }
             },
@@ -221,7 +259,8 @@ fun DetoxProfileCreateScreen(onBack: () -> Unit) {
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
         ) {
-            Text("Save profile", style = MaterialTheme.typography.titleMedium,
+            Text(if (editing) "Save changes" else "Save profile",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold, color = Color.White)
         }
         Spacer(Modifier.height(24.dp))

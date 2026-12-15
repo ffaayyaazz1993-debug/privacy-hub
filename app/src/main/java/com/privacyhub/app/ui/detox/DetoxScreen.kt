@@ -55,7 +55,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.UserSettingsEntity
 import com.privacyhub.app.ui.maps.SectionBlockedPanel
-import com.privacyhub.app.data.db.DetoxProfileEntity
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.launch
 
@@ -110,8 +109,6 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}, onNewProfile: () -> Unit = {
     var renamingId by remember { mutableStateOf<Long?>(null) }
     var deletingId by remember { mutableStateOf<Long?>(null) }
     var editDraft by remember { mutableStateOf("") }
-        var showScheduleLock by remember { mutableStateOf(false) }
-    var fabMenuOpen by remember { mutableStateOf(false) }
     val renaming = profiles.firstOrNull { it.id == renamingId }
     val deleting = profiles.firstOrNull { it.id == deletingId }
 
@@ -178,35 +175,18 @@ fun DetoxScreen(onOpenProfile: (Long) -> Unit = {}, onNewProfile: () -> Unit = {
         Spacer(Modifier.height(88.dp))
     }
 
-    // FAB with dropdown menu
-    Box(Modifier.fillMaxSize()) {
-        FloatingActionButton(
-            onClick = { fabMenuOpen = true },
+    // FAB: one action only - the plus opens New Profile directly
+            // (the old dropdown anchored to the top-left and only New Profile is needed).
+            Box(Modifier.fillMaxSize()) {
+            FloatingActionButton(
+            onClick = { onNewProfile() },
             modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
             containerColor = MaterialTheme.colorScheme.tertiary,
             contentColor = MaterialTheme.colorScheme.onTertiary
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = "Add detox item", modifier = Modifier.size(20.dp))
-        }
-        DropdownMenu(
-            expanded = fabMenuOpen,
-            onDismissRequest = { fabMenuOpen = false },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp, 72.dp, 0.dp, 0.dp)
-        ) {
-            DropdownMenuItem(
-                                text = { Text("New Profile", style = MaterialTheme.typography.labelMedium) },
-                                onClick = { fabMenuOpen = false; onNewProfile() }
-                            )
-            DropdownMenuItem(
-                text = { Text("Scheduler", style = MaterialTheme.typography.labelMedium) },
-                onClick = { fabMenuOpen = false; showScheduleLock = true }
-            )
-        }
-
-        if (showScheduleLock) {
-            DetoxScheduleLockScreen(onBack = { showScheduleLock = false })
-        }
-    }
+            Icon(Icons.Rounded.Add, contentDescription = "New detox profile", modifier = Modifier.size(20.dp))
+                    }
+                    }
 
     if (renaming != null) {
         AlertDialog(
