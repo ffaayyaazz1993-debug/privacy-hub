@@ -72,7 +72,11 @@ class DetoxPollService : Service() {
             expiryTicker
         ) { activations, profiles, now -> Triple(activations, profiles, now) }
             .onEach { (activations, profiles, now) ->
-                val live = DetoxCoordinator.liveSources(activations, now)
+                            // Reconcile the repo mirror to the database (expiry is a clock
+                            // transition): the mirror is the zero-latency copy the guard
+                            // reads on window events.
+                            repo.publishLiveBlocked()
+                            val live = DetoxCoordinator.liveSources(activations, now)
                 val packages = mutableSetOf<String>()
                 live.forEach { activation ->
                     packages += repo.blockedPackages(listOf(activation.profileId))
@@ -110,7 +114,16 @@ class DetoxPollService : Service() {
                     // queryEvents is an expensive binder IPC to system_server — it
                     // must never run on the main thread.
                     withContext(Dispatchers.IO) {
-                        val pkg = foregroundPackage()
+                                                            // Same stale-window fix as the accessibility guard: seed the
+                                        // enforcer from the repo mirror (published by the activation
+                                        // write itself) before the Room flow emission lands, so the
+                                        // first foreground tick after Start already enforces.
+                                        val mirror = FocusMapApplication.instance.repository.liveBlockedPackages
+                                        if (mirror.isNotEmpty()) {
+                                            enforcer.setBlocked(enforcer.blocked + mirror)
+                                            if (enforcer.liveCount <= 0) enforcer.setLiveCount(1)
+                                        }
+                                        val pkg = foregroundPackage()
                         if (enforcer.liveCount > 0 && enforcer.blocked.isNotEmpty()) {
                             val foreground = pkg ?: return@withContext
                             val blocked = foreground in enforcer.blocked

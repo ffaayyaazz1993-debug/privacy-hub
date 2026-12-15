@@ -489,13 +489,14 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         val now = System.currentTimeMillis()
         val existing = detox.activationForFocusAny(focusSessionId)
         if (existing != null && existing.status != "RELEASED") {
-            // A paused row is this timer's own detox waiting to be restored: the
-            // user pressed Pause, so Restart must revive it, not leave it hidden.
-            if (existing.status == "PAUSED") {
-                detox.updateActivation(existing.copy(status = "ACTIVE"))
-            }
-            return existing
-        }
+                        // A paused row is this timer's own detox waiting to be restored: the
+                        // user pressed Pause, so Restart must revive it, not leave it hidden.
+                        if (existing.status == "PAUSED") {
+                            detox.updateActivation(existing.copy(status = "ACTIVE"))
+                            publishLiveBlocked()
+                        }
+                        return existing
+                    }
         // One profile, one live source, one clock. A standalone run started from
         // the detox section has no owner: nothing pauses or releases it when this
         // timer pauses, so Pause would leave the apps blocked anyway. Retire any
@@ -504,15 +505,17 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
             .filter { it.profileId == profile.id && DetoxCoordinator.isSourceLive(it, now) }
             .filterNot { it.sourceType == DetoxSource.POMODORO.key && it.sourceId == focusSessionId.toString() }
             .forEach { detox.updateActivation(it.copy(status = "RELEASED", endsAt = now)) }
-        // Ascent has no planned end (plannedMillis = 0), and "now + 0" would
+                    publishLiveBlocked()
+                    // Ascent has no planned end (plannedMillis = 0), and "now + 0" would
         // read as already expired. 0L is the entity's own "no end time"
         // sentinel, so an open-ended timer stays live until it is stopped.
         val endsAt = if (plannedMillis <= 0L) 0L else now + plannedMillis
         val id = detox.insertActivation(DetoxActivationEntity(
-            sourceType = DetoxSource.POMODORO.key, sourceId = focusSessionId.toString(),
-            profileId = profile.id, startedAt = now, endsAt = endsAt,
-            status = "ACTIVE", focusSessionId = focusSessionId))
-        return detox.activationFor("POMODORO", focusSessionId.toString())
+                    sourceType = DetoxSource.POMODORO.key, sourceId = focusSessionId.toString(),
+                    profileId = profile.id, startedAt = now, endsAt = endsAt,
+                    status = "ACTIVE", focusSessionId = focusSessionId))
+                publishLiveBlocked()
+                return detox.activationFor("POMODORO", focusSessionId.toString())
     }
 
     /** The detox activation linked to a focus session, if any. */
@@ -520,9 +523,12 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         detox.activationForFocus(focusSessionId)
 
     suspend fun releaseForPomodoro(focusSessionId: Long) {
-        val a = detox.activationForFocusAny(focusSessionId) ?: return
-        if (a.status == "ACTIVE" || a.status == "PAUSED") detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
-    }
+            val a = detox.activationForFocusAny(focusSessionId) ?: return
+            if (a.status == "ACTIVE" || a.status == "PAUSED") {
+                detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
+                publishLiveBlocked()
+            }
+        }
 
     /**
      * Live (re)activation for a running/paused session whose detox link was
@@ -542,42 +548,67 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         val effectiveEndsAt = if (endsAt <= 0L) 0L else endsAt
         val existing = detox.activationForFocusAny(focusSessionId)
         return if (existing != null) {
-            val revived = existing.copy(profileId = profile.id, startedAt = now, endsAt = effectiveEndsAt, status = "ACTIVE")
-            detox.updateActivation(revived)
-            revived
-        } else {
-            detox.insertActivation(DetoxActivationEntity(
-                sourceType = DetoxSource.POMODORO.key, sourceId = focusSessionId.toString(),
-                profileId = profile.id, startedAt = now, endsAt = effectiveEndsAt,
-                status = "ACTIVE", focusSessionId = focusSessionId))
-            detox.activationFor("POMODORO", focusSessionId.toString())
-        }
-    }
+                    val revived = existing.copy(profileId = profile.id, startedAt = now, endsAt = effectiveEndsAt, status = "ACTIVE")
+                    detox.updateActivation(revived)
+                    publishLiveBlocked()
+                    revived
+                } else {
+                    detox.insertActivation(DetoxActivationEntity(
+                        sourceType = DetoxSource.POMODORO.key, sourceId = focusSessionId.toString(),
+                        profileId = profile.id, startedAt = now, endsAt = effectiveEndsAt,
+                        status = "ACTIVE", focusSessionId = focusSessionId))
+                    publishLiveBlocked()
+                    detox.activationFor("POMODORO", focusSessionId.toString())
+                }
+            }
 
     /** Live deactivation: releases the session's block even from PAUSED. */
     suspend fun deactivateSessionDetox(focusSessionId: Long) {
         val a = detox.activationForFocusAny(focusSessionId) ?: return
         if (a.status == "ACTIVE" || a.status == "PAUSED") {
-            detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
-        }
-    }
+                    detox.updateActivation(a.copy(status = "RELEASED", endsAt = System.currentTimeMillis()))
+                    publishLiveBlocked()
+                }
+            }
 
-    suspend fun setPauseBehaviour(focusSessionId: Long, suspend: Boolean) {
+            suspend fun setPauseBehaviour(focusSessionId: Long, suspend: Boolean) {
         val a = detox.activationForFocusAny(focusSessionId) ?: return
         val target = if (suspend) "PAUSED" else "ACTIVE"
         if (a.status == target) return
         if (target == "PAUSED" && a.status != "ACTIVE") return
-        if (target == "ACTIVE" && a.status != "PAUSED") return
-        detox.updateActivation(a.copy(status = target))
+                if (target == "ACTIVE" && a.status != "PAUSED") return
+                detox.updateActivation(a.copy(status = target))
+                publishLiveBlocked()
+            }
+
+    /**
+     * Synchronous mirror of the union of blocked packages across live
+     * activations. The accessibility guard judges a window event against this
+     * copy, so the FIRST app opened right after Start is gated immediately -
+     * reading only the Room flow left a window where the emission had not landed
+     * yet, the guard saw "no live activation" and the app stayed usable until
+     * the next window change. Every activation write republishes this, and the
+     * enforcement tickers republish every second so expiry reconciles it back
+     * to the database truth.
+     */
+    @Volatile var liveBlockedPackages: Set<String> = emptySet()
+            private set
+
+    suspend fun publishLiveBlocked() {
+        val now = System.currentTimeMillis()
+        val live = detox.currentActivations().filter { DetoxCoordinator.isSourceLive(it, now) }
+        liveBlockedPackages = if (live.isEmpty()) emptySet()
+            else detox.packagesFor(live.map { it.profileId }).toSet()
     }
 
     suspend fun startManualDetox(profileId: Long, durationMinutes: Int): DetoxActivationEntity {
-        val now = System.currentTimeMillis()
-        val id = detox.insertActivation(DetoxActivationEntity(sourceType = DetoxSource.MANUAL.key,
-            sourceId = "manual-$now", profileId = profileId, startedAt = now,
-            endsAt = if (durationMinutes <= 0) 0L else now + durationMinutes * 60_000L))
-        return detox.activationFor("MANUAL", "manual-$now")!!
-    }
+            val now = System.currentTimeMillis()
+            val id = detox.insertActivation(DetoxActivationEntity(sourceType = DetoxSource.MANUAL.key,
+                sourceId = "manual-$now", profileId = profileId, startedAt = now,
+                endsAt = if (durationMinutes <= 0) 0L else now + durationMinutes * 60_000L))
+            publishLiveBlocked()
+            return detox.activationFor("MANUAL", "manual-$now")!!
+        }
 
     /**
      * Lock Now is a single selector with Phone Lock and App Lock modes.
@@ -599,23 +630,26 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     }
 
     suspend fun endManualDetox(activationId: Long) {
-        val a = detox.currentActivations().firstOrNull { it.id == activationId } ?: return
-        detox.updateActivation(a.copy(status = "ENDED", endsAt = System.currentTimeMillis()))
-    }
+            val a = detox.currentActivations().firstOrNull { it.id == activationId } ?: return
+            detox.updateActivation(a.copy(status = "ENDED", endsAt = System.currentTimeMillis()))
+            publishLiveBlocked()
+        }
 
     suspend fun startScheduledDetox(scheduleId: Long, profileId: Long, endsAt: Long): DetoxActivationEntity? {
         val src = "schedule-$scheduleId"
         val existing = detox.activationFor("SCHEDULED", src)
         if (existing != null && DetoxCoordinator.isSourceLive(existing, System.currentTimeMillis())) return existing
         val id = detox.insertActivation(DetoxActivationEntity(sourceType = DetoxSource.SCHEDULED.key,
-            sourceId = src, profileId = profileId, startedAt = System.currentTimeMillis(), endsAt = endsAt))
-        return detox.activationFor("SCHEDULED", src)
-    }
+                    sourceId = src, profileId = profileId, startedAt = System.currentTimeMillis(), endsAt = endsAt))
+                publishLiveBlocked()
+                return detox.activationFor("SCHEDULED", src)
+            }
 
     suspend fun emergencyOverride(activationId: Long, minutes: Int) {
         val a = detox.currentActivations().firstOrNull { it.id == activationId } ?: return
-        detox.updateActivation(a.copy(overrideUntil = System.currentTimeMillis() + minutes * 60_000L))
-    }
+                detox.updateActivation(a.copy(overrideUntil = System.currentTimeMillis() + minutes * 60_000L))
+                publishLiveBlocked()
+            }
 
     suspend fun currentActivations(): List<DetoxActivationEntity> = detox.currentActivations()
     suspend fun activeSchedules(): List<DetoxScheduleEntity> = detox.activeSchedules()

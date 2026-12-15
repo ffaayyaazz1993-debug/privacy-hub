@@ -99,6 +99,9 @@ class DetoxGuardService : AccessibilityService() {
                     packages += repo.blockedPackages(listOf(activation.profileId))
                 }
                 blocked = packages
+                // Keep the repo mirror reconciled to the database (expiry is a
+                // clock transition, not a write): every tick republishes it.
+                repo.publishLiveBlocked()
                 val dndSource = live.firstOrNull { activation ->
                     profiles.firstOrNull { it.id == activation.profileId }?.dndEnabled == true
                 }?.profileId ?: NO_DND
@@ -160,9 +163,17 @@ class DetoxGuardService : AccessibilityService() {
             lastBlockedPackage = null
             return
         }
-        if (liveCount <= 0 || blocked.isEmpty()) return
+        // The mirror is the zero-latency copy published by the repo on every
+                        // activation write; the Room combine (blocked) lags a write by
+                        // an emission, so the FIRST window event after Start must be
+                        // judged on the mirror or the app stays usable until the next
+                        // window change.
+                        val mirror = FocusMapApplication.instance.repository.liveBlockedPackages
+                        val effectiveBlocked: Set<String> =
+                            if (mirror.isNotEmpty()) mirror else blocked
+                        if (effectiveBlocked.isEmpty()) return
 
-        if (pkg in blocked) {
+                        if (pkg in effectiveBlocked) {
             val passUntil = tollPasses[pkg]
             val hasPass = passUntil != null && passUntil > System.currentTimeMillis()
             Log.d("DetoxGuard", "blocked window=$pkg hasPass=$hasPass last=$lastBlockedPackage")
