@@ -16,7 +16,6 @@ object Routes {
     const val TIMER_SELECT = "timerselect/{nodeId}"
     fun timerSelect(nodeId: Long) = "timerselect/$nodeId"
     const val SETTINGS = "settings"
-    const val DETOX_SETTINGS = "detox_settings"
     const val PLANNER = "planner"
     const val DETOX = "detox"
     const val DETOX_PROFILE = "detox_profile/{profileId}"

@@ -72,7 +72,6 @@ import com.privacyhub.app.ui.animation.IosScreenEnter
 import com.privacyhub.app.ui.review.ReviewScreen
 import com.privacyhub.app.ui.template.TemplateDashboardScreen
 import com.privacyhub.app.ui.settings.SettingsScreen
-import com.privacyhub.app.ui.settings.DetoxSettingsScreen
 import com.privacyhub.app.ui.timers.TimerSelectScreen
 import com.privacyhub.app.ui.hasUsageAccess
 import com.privacyhub.app.ui.UsageAccessOnboardingScreen
@@ -338,12 +337,7 @@ fun FocusMapApp() {
                     TimerSelectScreen(nodeId = nodeId, onBack = { nav.popBackStack() })
                 }
                 composable(Routes.ANALYTICS) { AnalyticsScreen() }
-                composable(Routes.SETTINGS) { IosScreenEnter { SettingsScreen(
-                    onGoDetoxSettings = { nav.navigate(Routes.DETOX_SETTINGS) },
-                ) } }
-                composable(Routes.DETOX_SETTINGS) { IosScreenEnter {
-                    DetoxSettingsScreen(onBack = { nav.popBackStack() })
-                } }
+                composable(Routes.SETTINGS) { IosScreenEnter { SettingsScreen() } }
                 composable(
                     Routes.CANVAS,
                     arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
