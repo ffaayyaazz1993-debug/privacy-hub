@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.privacyhub.app.data.db.DetoxProfileEntity
+import com.privacyhub.app.detox.DetoxPollService
+import com.privacyhub.app.domain.detox.DetoxCoordinator
 import com.privacyhub.app.ui.repository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -78,9 +80,16 @@ fun DetoxProfileCreateScreen(profileId: Long = 0L, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     val editing = profileId != 0L
+    val context = LocalContext.current
     val profiles by repo.observeDetoxProfiles.collectAsStateWithLifecycle(emptyList())
     val profile = profiles.firstOrNull { it.id == profileId }
     val dbApps by repo.observeDetoxApps(profileId).collectAsStateWithLifecycle(emptyList())
+    // Live activation of THIS profile - drives Start/End. Other profiles'
+    // activations are not ours to end.
+    val activations by repo.observeActivations().collectAsStateWithLifecycle(emptyList())
+    val live = activations.firstOrNull {
+        it.profileId == profileId && DetoxCoordinator.isSourceLive(it, System.currentTimeMillis())
+    }
 
     var name by remember { mutableStateOf("") }
     var infinite by remember { mutableStateOf(false) }
@@ -224,6 +233,62 @@ fun DetoxProfileCreateScreen(profileId: Long = 0L, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(18.dp))
+
+        // ---- Start / End detox (edit mode only: there is a row to activate) ----
+        if (editing && profile != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Detox activation", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (live != null) {
+                            if (live.endsAt <= 0L) "Live now - runs until you end it (no end time)"
+                            else "Live now"
+                        } else if (profile.isInfinite)
+                            "Zero to Infinity - starts now and runs until you end it."
+                        else
+                            "Starts now and ends on its own after ${profile.durationMinutes} min.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                if (live != null) {
+                                    repo.endManualDetox(live.id)
+                                    DetoxPollService.stop(context)
+                                } else {
+                                    // infinite -> 0 (endsAt = 0, the coordinator's
+                                    // no-end sentinel); countdown -> the stored minutes.
+                                    repo.startManualDetox(
+                                        profileId,
+                                        if (profile.isInfinite) 0 else profile.durationMinutes)
+                                    DetoxPollService.start(context)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (live != null) MaterialTheme.colorScheme.error
+                                            else Color(0xFF2E7D32))
+                    ) {
+                        Text(
+                            if (live != null) "End detox" else "Start detox",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
 
         // ---- Save ----
         Button(
