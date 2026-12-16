@@ -94,7 +94,12 @@ fun FocusMapApp() {
     var onboardingDone by remember { mutableStateOf(false) }
     val nav = rememberNavController()
     var pickedNode by remember { mutableStateOf<NodeEntity?>(null) }
-    var pickedProject by remember { mutableStateOf<ProjectEntity?>(null) }
+        var pickedProject by remember { mutableStateOf<ProjectEntity?>(null) }
+        // Planner task-sheet profile picking: the picker navigates away from (and
+        // disposes) the planner, so remember what the pick is for and re-open the
+        // sheet on return.
+        var taskSheetPick by remember { mutableStateOf(false) }
+        var reopenTaskSheet by remember { mutableStateOf(false) }
     var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
     val focusSelectionMode = when {
         // Inter wins when both are on: project selection + Detox is the richer mode.
@@ -279,30 +284,33 @@ fun FocusMapApp() {
                     }
                 }
                 composable(Routes.PROJECT_PICK) { IosScreenEnter {
-                    ProjectPickScreen(
-                        onPick = { pickedProject = it; nav.popBackStack() },
-                        onBack = { nav.popBackStack() })
-                } }
+                                    ProjectPickScreen(
+                                        // A pick made while a Planner task sheet was open asks the
+                                        // planner to re-open that sheet with the profile on return:
+                                        // navigating here disposes the planner composable, so its
+                                        // own sheet state cannot survive the round trip.
+                                        onPick = {
+                                            pickedProject = it
+                                            if (taskSheetPick) { taskSheetPick = false; reopenTaskSheet = true }
+                                            nav.popBackStack()
+                                        },
+                                        onBack = { taskSheetPick = false; nav.popBackStack() })
+                                } }
                 composable(Routes.PLANNER) { IosScreenEnter {
                                     PlannerScreen(
-                                        pickedNode = pickedNode,
-                                        onPickNode = { projectId ->
-                                            // The + flow no longer jumps here by itself: the task
-                                            // sheet opens first and only its "Mind Map node" row
-                                            // opens this picker, so a task is always composed
-                                            // before any navigation.
-                                            pickReturnRoute = Routes.PLANNER
-                                            if (projectId != null) nav.navigate(Routes.canvasPick(projectId))
-                                            else scope.launch {
-                                                val projects = repo.projects.observeAll().first()
-                                                if (projects.size == 1) {
-                                                    nav.navigate(Routes.canvasPick(projects[0].id))
-                                                } else {
-                                                    nav.navigate(Routes.MAPS_PICK)
-                                                }
-                                            }
-                                        },
-                                        onConsumePickedNode = { pickedNode = null })
+                                                                            // The task sheet's "Mind Map profile" row opens the
+                                                                                                                                                        // profile list (PROJECT_PICK); a pick pops back here with
+                                                                                                                                                        // pickedProject set and re-opens the sheet.
+                                                                                                                                                        pickedProfile = pickedProject,
+                                                                                                                                                        reopenTaskSheet = reopenTaskSheet,
+                                                                                                                                                        onPickProfile = {
+                                                                                                                                                            taskSheetPick = true
+                                                                                                                                                            nav.navigate(Routes.PROJECT_PICK)
+                                                                                                                                                        },
+                                                                                                                                                        onConsumePickedProfile = {
+                                                                                                                                                            pickedProject = null
+                                                                                                                                                            reopenTaskSheet = false
+                                                                                                                                                        })
                                 } }
                 composable(Routes.DETOX) { IosScreenEnter {
                                     DetoxScreen(onOpenProfile = { nav.navigate(Routes.detoxProfile(it)) },

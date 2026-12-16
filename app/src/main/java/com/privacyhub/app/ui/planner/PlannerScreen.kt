@@ -414,8 +414,9 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: (Long?) -> Unit = {},
-                  onConsumePickedNode: () -> Unit = {}) {
+fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: () -> Unit = {},
+                  onConsumePickedProfile: () -> Unit = {},
+                  reopenTaskSheet: Boolean = false) {
     val repo = repository()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -448,18 +449,28 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: (Long?) -> Unit = 
     var sheetWithDate by remember { mutableStateOf(true) }
     var sheetInitialTitle by remember { mutableStateOf("") }
     var sheetProjectId by remember { mutableStateOf<Long?>(null) }
-    // Mind Map node chosen for the task being composed (0 = none). The sheet
-    // is always the first step; only its "Mind Map node" row navigates to the
-    // picker, so a task is fully composed before any navigation happens.
-    var sheetNodeId by remember { mutableStateOf(0L) }
+    // Mind Map profile chosen for the task being composed (0 = none, -1 = cleared).
+        // The sheet is always the first step; only its "Mind Map profile" row opens
+        // the profile list, so a task is fully composed before any navigation.
+        var sheetProfileId by remember { mutableStateOf(0L) }
 
-    // A node picked from the Mind Map picker lands in the open task sheet.
-    LaunchedEffect(pickedNode?.id) {
-        pickedNode?.let { node ->
-            sheetNodeId = node.id
-            onConsumePickedNode()
-        }
-    }
+        // A profile picked from the Mind Map profile list lands in the open task sheet.
+            LaunchedEffect(pickedProfile?.id) {
+                val profile = pickedProfile ?: return@LaunchedEffect
+                if (reopenTaskSheet) return@LaunchedEffect
+                sheetProfileId = profile.id
+                onConsumePickedProfile()
+            }
+
+            // Opening the profile list navigates away, which disposes this composable
+            // (the sheet's own state dies with it). A pick made for the task sheet
+            // arrives as this flag: re-open the sheet with the picked profile.
+            LaunchedEffect(reopenTaskSheet) {
+                if (!reopenTaskSheet) return@LaunchedEffect
+                pickedProfile?.let { sheetProfileId = it.id }
+                sheetOpen = true
+                onConsumePickedProfile()
+            }
 
     LaunchedEffect(Unit) {
             repo.markMissed(System.currentTimeMillis())
@@ -487,7 +498,8 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: (Long?) -> Unit = 
     // mode keeps the planned-session calendar shared with the rest of the app.
     val intraTasksByDay = if (intraEnabled) tasksByDay else emptyMap()
     val nodeTitle = remember(nodes) { nodes.associate { it.id to it.title } }
-    fun displayTitle(p: PlannedSessionEntity): String =
+        val projectTitle = remember(projects) { projects.associate { it.id to it.title } }
+        fun displayTitle(p: PlannedSessionEntity): String =
         p.title.ifBlank { nodeTitle[p.nodeId] ?: "Session" }
 
     Box(Modifier.fillMaxSize()) {
@@ -614,17 +626,17 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: (Long?) -> Unit = 
                                     onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
                                 PlannerView.SCHEDULE -> ScheduleView(anchor, byDay, intraTasksByDay, ::displayTitle, timeFmt) { it }
                                 PlannerView.TODO -> TodoSection(repo, scope, snackbar, intraEnabled, interEnabled,
-                    editNodeId = sheetNodeId,
-                                        editNodeTitle = nodeTitle[sheetNodeId],
-                                        onPickEditNode = { pid -> onPickNode(pid) },
-                                        onClearEditNode = { sheetNodeId = -1L },
-                                        onEditStart = { sheetNodeId = 0L },
-                                                            onCreateTask = { draft, projectId ->
-                                                                                // Intra: open the shared task creation sheet; typed title carries over,
-                                                                                // task stays unscheduled (Todo list only) since no date was picked.
-                                                                                sheetInitialTitle = draft
-                                                                                sheetProjectId = projectId
-                                                                                sheetNodeId = 0L
+                                                    editProfileId = sheetProfileId,
+                                                                        editProfileTitle = projectTitle[sheetProfileId],
+                                                                        onPickEditProfile = { pid -> onPickProfile() },
+                                                                        onClearEditProfile = { sheetProfileId = -1L },
+                                                                        onEditStart = { sheetProfileId = 0L },
+                                                                                            onCreateTask = { draft, projectId ->
+                                                                                                                // Intra: open the shared task creation sheet; typed title carries over,
+                                                                                                                // task stays unscheduled (Todo list only) since no date was picked.
+                                                                                                                sheetInitialTitle = draft
+                                                                                                                sheetProjectId = projectId
+                                                                                                                sheetProfileId = 0L
                                                             sheetDay = dayStartOf(System.currentTimeMillis())
                                                             sheetWithDate = false
                                                             sheetOpen = true
@@ -708,29 +720,28 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: (Long?) -> Unit = 
         }
 
         if (sheetOpen) {
-                    val sheetNodeTitle = remember(sheetNodeId, nodes) {
-                        nodes.firstOrNull { it.id == sheetNodeId }?.title
-                    }
-                    TaskCreateSheet(
-                                    day = sheetDay,
-                                    withDate = sheetWithDate,
-                                    initialTitle = sheetInitialTitle,
-                                    nodeId = sheetNodeId,
-                                    nodeTitle = sheetNodeTitle,
-                                    showNodeRow = interEnabled,
-                                    onPickNode = { onPickNode(sheetProjectId) },
-                                    onClearNode = { sheetNodeId = 0L },
-                        onSave = { title, startTime, endTime, details, subtasks, nodeId ->
-                                                                                            scope.launch {
-                                                                                                repo.todos.insert(TodoItemEntity(title = title.trim(), scheduledAt = startTime,
-                                                                                                    durationMinutes = 25, deadlineAt = endTime,
-                                                                                                    details = details, listId = 1L,
-                                                                                                    projectId = sheetProjectId, nodeId = nodeId, subtasks = subtasks))
-                                                                                            }
-                                                                                            sheetOpen = false
-                                                                                        },
-                        onDismiss = { sheetOpen = false; sheetNodeId = 0L })
-                }
+                            TaskCreateSheet(
+                                            day = sheetDay,
+                                            withDate = sheetWithDate,
+                                            initialTitle = sheetInitialTitle,
+                                            profileId = sheetProfileId,
+                                            profileTitle = projectTitle[sheetProfileId],
+                                            showProfileRow = interEnabled,
+                                            onPickProfile = onPickProfile,
+                                            onClearProfile = { sheetProfileId = 0L },
+                                onSave = { title, startTime, endTime, details, subtasks, profileId ->
+                                                                                                    scope.launch {
+                                                                                                        repo.todos.insert(TodoItemEntity(title = title.trim(), scheduledAt = startTime,
+                                                                                                            durationMinutes = 25, deadlineAt = endTime,
+                                                                                                            details = details, listId = 1L,
+                                                                                                            projectId = sheetProjectId,
+                                                                                                            mindMapId = if (profileId > 0L) profileId else null,
+                                                                                                            subtasks = subtasks))
+                                                                                                    }
+                                                                                                    sheetOpen = false
+                                                                                                },
+                                onDismiss = { sheetOpen = false; sheetProfileId = 0L })
+                        }
 
         createAt?.let { slot ->
             var title by remember(slot) { mutableStateOf("") }
@@ -1292,18 +1303,19 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         snackbar: SnackbarHostState,
                         intraEnabled: Boolean = true, interEnabled: Boolean = false,
                         onCreateTask: (String, Long?) -> Unit = { _, _ -> },
-                        editNodeId: Long = 0L,
-                                                editNodeTitle: String? = null,
-                                                onPickEditNode: (Long?) -> Unit = {},
-                                                onClearEditNode: () -> Unit = {},
-                                                onEditStart: () -> Unit = {}) {
-    // Intra mode keeps tasks local to Planner; inter mode treats Add as the
-    // hub action that links a Mind Map node. Inter wins when both are on.
-    val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
-    val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
-    val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
-    // My Projects switcher
-    val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
+                                                editProfileId: Long = 0L,
+                                                                        editProfileTitle: String? = null,
+                                                                        onPickEditProfile: (Long?) -> Unit = {},
+                                                                        onClearEditProfile: () -> Unit = {},
+                                                                        onEditStart: () -> Unit = {}) {
+                            // Intra mode keeps tasks local to Planner; inter mode treats Add as the
+                            // hub action that links a Mind Map profile. Inter wins when both are on.
+                            val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
+                            val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
+                            val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
+                                // My Projects switcher
+                                val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
+                                val projectTitles = remember(projects) { projects.associate { it.id to it.title } }
     var selectedProjectId by remember { mutableStateOf<Long?>(null) }
     var newProjectTitle by remember { mutableStateOf("") }
         var showProjectDialog by remember { mutableStateOf(false) }
@@ -1311,8 +1323,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         var selectedTodoId by remember { mutableStateOf<Long?>(null) }
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
     // Add always opens the task creation sheet first - in both intra and
-        // inter mode. In inter mode the sheet carries the "Mind Map node" row
-        // for linking; the picker only opens from inside the sheet.
+            // inter mode. In inter mode the sheet carries the "Mind Map profile"
+            // row for linking a whole profile; the picker only opens from inside
+            // the sheet.
         fun add() {
             onCreateTask(draft.trim(), selectedProjectId)
             draft = ""
@@ -1546,19 +1559,19 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                             day = editing.scheduledAt ?: dayStartOf(System.currentTimeMillis()),
                                                                                             withDate = true,
                                                                                             initialTitle = "",
-                                                                                            nodeId = when {
-                                                                                                                                                                                            editNodeId > 0L -> editNodeId      // picked during this edit
-                                                                                                                                                                                            editNodeId == -1L -> 0L            // explicitly cleared
-                                                                                                                                                                                            else -> editing.nodeId ?: 0L       // untouched: keep stored node
-                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                    nodeTitle = when {
-                                                                                                                                                                                                                                                                                                                        editNodeId > 0L -> editNodeTitle
-                                                                                                                                                                                                                                                                                                                        editNodeId == -1L -> null
-                                                                                                                                                                                                                                                                                                                        else -> nodeTitles[editing.nodeId ?: 0L]
-                                                                                                                                                                                                                                                                                                                    },
-                                                                                                                                                                                        showNodeRow = interEnabled,
-                                                                                                                                                                                        onPickNode = { onPickEditNode(editing.projectId) },
-                                                                                                                                                                                        onClearNode = onClearEditNode,
+                                                                                            profileId = when {
+                                                                                                                                                                                                                        editProfileId > 0L -> editProfileId   // picked during this edit
+                                                                                                                                                                                                                        editProfileId == -1L -> -1L           // explicitly cleared
+                                                                                                                                                                                                                        else -> editing.mindMapId ?: 0L       // untouched: keep stored profile
+                                                                                                                                                                                                                                                                                                                                                                                    },
+                                                                                                                                                                                                                                                                                                                                                                                                                profileTitle = when {
+                                                                                                                                                                                                                        editProfileId > 0L -> editProfileTitle
+                                                                                                                                                                                                                        editProfileId == -1L -> null
+                                                                                                                                                                                                                        else -> projectTitles[editing.mindMapId ?: 0L]
+                                                                                                                                                                                                                    },
+                                                                                                                                                                                                                    showProfileRow = interEnabled,
+                                                                                                                                                                                                                    onPickProfile = { onPickEditProfile(editing.projectId) },
+                                                                                                                                                                                                                    onClearProfile = onClearEditProfile,
                                                                                             existing = editing,
                                                                                                         onUpdate = { updated ->
                                                                                                             scope.launch {
@@ -1664,11 +1677,11 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                             onDismiss: () -> Unit,
                             existing: TodoItemEntity? = null,
                             onUpdate: (TodoItemEntity) -> Unit = {},
-                            nodeId: Long = 0L,
-                            nodeTitle: String? = null,
-                            showNodeRow: Boolean = false,
-                            onPickNode: () -> Unit = {},
-                            onClearNode: () -> Unit = {}) {
+                            profileId: Long = 0L,
+                            profileTitle: String? = null,
+                            showProfileRow: Boolean = false,
+                            onPickProfile: () -> Unit = {},
+                            onClearProfile: () -> Unit = {}) {
     val isEditing = existing != null
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var startTime by remember { mutableLongStateOf(existing?.scheduledAt ?: day) }
@@ -1725,12 +1738,12 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                                                                                                         deadlineAt = endTime,
                                                                                                                         details = detailsText,
                                                                                                                         listId = selectedListId,
-                                                                                                                        nodeId = nodeId,
-                                                                                                                        subtasks = encodeSubtasks(subtaskItems.toList())))
-                                                                                                                } else {
-                                                                                                                    onSave(title.trim(), if (startTouched) startTime else null, if (endTouched) endTime else null, detailsText,
-                                                                                                                        encodeSubtasks(subtaskItems.toList()), nodeId)
-                                                                                                                }
+                                                                                                                                                                                                                                                mindMapId = if (profileId > 0L) profileId else null,
+                                                                                                                                                                                                                                                subtasks = encodeSubtasks(subtaskItems.toList())))
+                                                                                                                                                                                                                                        } else {
+                                                                                                                                                                                                                                            onSave(title.trim(), if (startTouched) startTime else null, if (endTouched) endTime else null, detailsText,
+                                                                                                                                                                                                                                                encodeSubtasks(subtaskItems.toList()), profileId)
+                                                                                                                                                                                                                                        }
                                                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
@@ -1788,26 +1801,27 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     })
             }
 
-            // Mind Map node row (inter mode): pick a node to link this task, or clear it.
-                        // The row only navigates; composing the task never leaves the sheet.
-                        if (showNodeRow) {
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { if (nodeId == 0L) onPickNode() else onClearNode() }) {
-                                Icon(Icons.Rounded.Hub, contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Mind Map node", style = MaterialTheme.typography.bodyMedium)
-                                    Text(if (nodeId != 0L) (nodeTitle ?: "Node #$nodeId") else "None",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(if (nodeId != 0L) "Clear" else "Choose",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
+            // Mind Map profile row (inter mode): pick a whole Mind Map profile
+                                    // (not a single node) to link this task, or clear it.
+                                    // The row only navigates; composing the task never leaves the sheet.
+                                    if (showProfileRow) {
+                                        Row(verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile() else onClearProfile() }) {
+                                            Icon(Icons.Rounded.Hub, contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Mind Map profile", style = MaterialTheme.typography.bodyMedium)
+                                                Text(if (profileId > 0L) (profileTitle ?: "Profile #$profileId") else "None",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Text(if (profileId > 0L) "Clear" else "Choose",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
                         Spacer(Modifier.height(16.dp))
                         HorizontalDivider()
                         Spacer(Modifier.height(12.dp))

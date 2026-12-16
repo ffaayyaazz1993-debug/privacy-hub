@@ -577,8 +577,11 @@ data class TodoItemEntity(
     // Owning project (null = not in a project). My Projects list + project detail view.
     val projectId: Long? = null,
     // Subtasks as JSON [{"t":"text","d":done}, ...]; blank = none.
-    val subtasks: String = "",
-)
+        val subtasks: String = "",
+        // Linked Mind Map profile (the project's mind map picked from the profile
+        // list, not a single node). Null = none.
+        val mindMapId: Long? = null,
+    )
 
 /** User-created task list (Google Calendar's "My Tasks" list). */
 @Entity(tableName = "task_lists")
