@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AccessAlarm
@@ -413,7 +414,7 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
+fun PlannerScreen(pickedNode: NodeEntity? = null, onPickNode: (Long?) -> Unit = {},
                   onConsumePickedNode: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
@@ -447,6 +448,18 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
     var sheetWithDate by remember { mutableStateOf(true) }
     var sheetInitialTitle by remember { mutableStateOf("") }
     var sheetProjectId by remember { mutableStateOf<Long?>(null) }
+    // Mind Map node chosen for the task being composed (0 = none). The sheet
+    // is always the first step; only its "Mind Map node" row navigates to the
+    // picker, so a task is fully composed before any navigation happens.
+    var sheetNodeId by remember { mutableStateOf(0L) }
+
+    // A node picked from the Mind Map picker lands in the open task sheet.
+    LaunchedEffect(pickedNode?.id) {
+        pickedNode?.let { node ->
+            sheetNodeId = node.id
+            onConsumePickedNode()
+        }
+    }
 
     LaunchedEffect(Unit) {
             repo.markMissed(System.currentTimeMillis())
@@ -600,15 +613,22 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
                                     onBlock = { detailId = it.id },
                                     onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
                                 PlannerView.SCHEDULE -> ScheduleView(anchor, byDay, intraTasksByDay, ::displayTitle, timeFmt) { it }
-                                PlannerView.TODO -> TodoSection(repo, scope, snackbar, pickedNode, onAddTask, onConsumePickedNode, intraEnabled, interEnabled) { draft, projectId ->
-                    // Intra: open the shared task creation sheet; typed title carries over,
-                    // task stays unscheduled (Todo list only) since no date was picked.
-                    sheetInitialTitle = draft
-                    sheetProjectId = projectId
-                    sheetDay = dayStartOf(System.currentTimeMillis())
-                    sheetWithDate = false
-                    sheetOpen = true
-                }
+                                PlannerView.TODO -> TodoSection(repo, scope, snackbar, intraEnabled, interEnabled,
+                    editNodeId = sheetNodeId,
+                                        editNodeTitle = nodeTitle[sheetNodeId],
+                                        onPickEditNode = { pid -> onPickNode(pid) },
+                                        onClearEditNode = { sheetNodeId = -1L },
+                                        onEditStart = { sheetNodeId = 0L },
+                                                            onCreateTask = { draft, projectId ->
+                                                                                // Intra: open the shared task creation sheet; typed title carries over,
+                                                                                // task stays unscheduled (Todo list only) since no date was picked.
+                                                                                sheetInitialTitle = draft
+                                                                                sheetProjectId = projectId
+                                                                                sheetNodeId = 0L
+                                                            sheetDay = dayStartOf(System.currentTimeMillis())
+                                                            sheetWithDate = false
+                                                            sheetOpen = true
+                                                        })
             }
         }
         }
@@ -688,21 +708,29 @@ fun PlannerScreen(pickedNode: NodeEntity? = null, onAddTask: () -> Unit = {},
         }
 
         if (sheetOpen) {
-            TaskCreateSheet(
-                day = sheetDay,
-                withDate = sheetWithDate,
-                initialTitle = sheetInitialTitle,
-                onSave = { title, startTime, endTime, details, subtasks ->
-                                                                                    scope.launch {
-                                                                                        repo.todos.insert(TodoItemEntity(title = title.trim(), scheduledAt = startTime,
-                                                                                            durationMinutes = 25, deadlineAt = endTime,
-                                                                                            details = details, listId = 1L,
-                                                                                            projectId = sheetProjectId, subtasks = subtasks))
-                                                                                    }
-                                                                                    sheetOpen = false
-                                                                                },
-                onDismiss = { sheetOpen = false })
-        }
+                    val sheetNodeTitle = remember(sheetNodeId, nodes) {
+                        nodes.firstOrNull { it.id == sheetNodeId }?.title
+                    }
+                    TaskCreateSheet(
+                                    day = sheetDay,
+                                    withDate = sheetWithDate,
+                                    initialTitle = sheetInitialTitle,
+                                    nodeId = sheetNodeId,
+                                    nodeTitle = sheetNodeTitle,
+                                    showNodeRow = interEnabled,
+                                    onPickNode = { onPickNode(sheetProjectId) },
+                                    onClearNode = { sheetNodeId = 0L },
+                        onSave = { title, startTime, endTime, details, subtasks, nodeId ->
+                                                                                            scope.launch {
+                                                                                                repo.todos.insert(TodoItemEntity(title = title.trim(), scheduledAt = startTime,
+                                                                                                    durationMinutes = 25, deadlineAt = endTime,
+                                                                                                    details = details, listId = 1L,
+                                                                                                    projectId = sheetProjectId, nodeId = nodeId, subtasks = subtasks))
+                                                                                            }
+                                                                                            sheetOpen = false
+                                                                                        },
+                        onDismiss = { sheetOpen = false; sheetNodeId = 0L })
+                }
 
         createAt?.let { slot ->
             var title by remember(slot) { mutableStateOf("") }
@@ -1262,10 +1290,13 @@ private fun ScheduleDayRow(day: Long, isToday: Boolean, hourLabelFmt: SimpleDate
 private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         scope: kotlinx.coroutines.CoroutineScope,
                         snackbar: SnackbarHostState,
-                        pickedNode: NodeEntity?, onAddTask: () -> Unit,
-                                                onConsumePickedNode: () -> Unit,
-                                                intraEnabled: Boolean = true, interEnabled: Boolean = false,
-                                                onCreateTask: (String, Long?) -> Unit = { _, _ -> }) {
+                        intraEnabled: Boolean = true, interEnabled: Boolean = false,
+                        onCreateTask: (String, Long?) -> Unit = { _, _ -> },
+                        editNodeId: Long = 0L,
+                                                editNodeTitle: String? = null,
+                                                onPickEditNode: (Long?) -> Unit = {},
+                                                onClearEditNode: () -> Unit = {},
+                                                onEditStart: () -> Unit = {}) {
     // Intra mode keeps tasks local to Planner; inter mode treats Add as the
     // hub action that links a Mind Map node. Inter wins when both are on.
     val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
@@ -1279,46 +1310,13 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         var draft by rememberSaveable { mutableStateOf("") }
         var selectedTodoId by remember { mutableStateOf<Long?>(null) }
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
-    // Add always responds: with a title it stashes it and opens the zen
-    // picker (insert completes on pick); with no title it opens the picker
-    // first and remembers the node, so the next Add (with a title) inserts
-    // directly. Cancelling the picker keeps draft + pending state.
-    var pendingTitle by rememberSaveable { mutableStateOf("") }
-    var pendingNodeId by rememberSaveable { mutableStateOf(0L) }
-    val pendingNode = allNodes.firstOrNull { it.id == pendingNodeId }
-    LaunchedEffect(pickedNode?.id) {
-        pickedNode?.let { node ->
-            val t = pendingTitle
-            if (t.isNotBlank()) {
-                scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = node.id, projectId = selectedProjectId)) }
-                pendingTitle = ""
-                draft = ""
-                pendingNodeId = 0L
-            } else {
-                pendingNodeId = node.id
-            }
-            onConsumePickedNode()
-        }
-    }
-    fun add() {
-        val t = draft.trim()
-        if (pendingNodeId != 0L && t.isNotEmpty()) {
-            val linkId = pendingNodeId
-            scope.launch { repo.todos.insert(TodoItemEntity(title = t, nodeId = linkId, projectId = selectedProjectId)) }
+    // Add always opens the task creation sheet first - in both intra and
+        // inter mode. In inter mode the sheet carries the "Mind Map node" row
+        // for linking; the picker only opens from inside the sheet.
+        fun add() {
+            onCreateTask(draft.trim(), selectedProjectId)
             draft = ""
-            pendingNodeId = 0L
-            return
         }
-        if (interEnabled) {
-            // Inter mode: stash title; the picked node completes the insert.
-            if (t.isNotEmpty()) pendingTitle = t
-            onAddTask()
-            return
-        }
-        // Intra mode: open the creation sheet instead of a plain quick-add.
-        onCreateTask(draft.trim(), selectedProjectId)
-        draft = ""
-    }
     // null = My Projects list view; non-null = that project's detail view.
         val viewProject = projects.firstOrNull { it.id == selectedProjectId }
         Box(Modifier.fillMaxSize()) {
@@ -1338,16 +1336,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         }
                     }
-                    val pn = if (interEnabled) pendingNode else null
-        if (pn != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Node: ${pn.title}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = { pendingNodeId = 0L }) { Text("×") }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Spacer(Modifier.height(8.dp))
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
             if (viewProject == null) {
                             // MY PROJECTS list: each project is a row; tap opens its tab.
                             projects.forEach { p ->
@@ -1526,11 +1516,12 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     TextButton(onClick = {
-                                        editingTodo = todoDetail
-                                        selectedTodoId = null
-                                    }, modifier = Modifier.weight(1f)) {
-                                        Text("Edit")
-                                    }
+                                                                            onEditStart()
+                                                                            editingTodo = todoDetail
+                                                                            selectedTodoId = null
+                                                                        }, modifier = Modifier.weight(1f)) {
+                                                                            Text("Edit")
+                                                                        }
                                     TextButton(onClick = {
                                         scope.launch {
                                             repo.todos.deleteById(todoDetail.id)
@@ -1550,23 +1541,36 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                     }
 
                     // Edit sheet: same TaskCreateSheet pre-filled, updates the stored row.
-                    editingTodo?.let { editing ->
-                        TaskCreateSheet(
-                            day = editing.scheduledAt ?: dayStartOf(System.currentTimeMillis()),
-                            withDate = true,
-                            initialTitle = "",
-                            existing = editing,
-                                        onUpdate = { updated ->
-                                            scope.launch {
-                                                repo.todos.update(updated)
-                                                snackbar.showSnackbar("Task updated")
-                                            }
-                                            editingTodo = null
-                                        },
-                                        onDismiss = { editingTodo = null },
-                                        onSave = { _, _, _, _, _ -> })
-                    }
-                }
+                                        editingTodo?.let { editing ->
+                                                                                                                                TaskCreateSheet(
+                                                                                            day = editing.scheduledAt ?: dayStartOf(System.currentTimeMillis()),
+                                                                                            withDate = true,
+                                                                                            initialTitle = "",
+                                                                                            nodeId = when {
+                                                                                                                                                                                            editNodeId > 0L -> editNodeId      // picked during this edit
+                                                                                                                                                                                            editNodeId == -1L -> 0L            // explicitly cleared
+                                                                                                                                                                                            else -> editing.nodeId ?: 0L       // untouched: keep stored node
+                                                                                                                                                                                                                                                                                        },
+                                                                                                                                                                                                                                                                                                                    nodeTitle = when {
+                                                                                                                                                                                                                                                                                                                        editNodeId > 0L -> editNodeTitle
+                                                                                                                                                                                                                                                                                                                        editNodeId == -1L -> null
+                                                                                                                                                                                                                                                                                                                        else -> nodeTitles[editing.nodeId ?: 0L]
+                                                                                                                                                                                                                                                                                                                    },
+                                                                                                                                                                                        showNodeRow = interEnabled,
+                                                                                                                                                                                        onPickNode = { onPickEditNode(editing.projectId) },
+                                                                                                                                                                                        onClearNode = onClearEditNode,
+                                                                                            existing = editing,
+                                                                                                        onUpdate = { updated ->
+                                                                                                            scope.launch {
+                                                                                                                repo.todos.update(updated)
+                                                                                                                snackbar.showSnackbar("Task updated")
+                                                                                                            }
+                                                                                                            editingTodo = null
+                                                                                                        },
+                                                                                                        onDismiss = { editingTodo = null },
+                                                                                                        onSave = { _, _, _, _, _, _ -> })
+                                                                                                                                                                                            }
+                                                                                                                        }
 
                 @Composable
                 private fun TodoRow(item: TodoItemEntity, nodeTitle: String? = null,
@@ -1656,10 +1660,15 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
-                            onSave: (String, Long?, Long?, String, String) -> Unit,
+                            onSave: (String, Long?, Long?, String, String, Long) -> Unit,
                             onDismiss: () -> Unit,
                             existing: TodoItemEntity? = null,
-                            onUpdate: (TodoItemEntity) -> Unit = {}) {
+                            onUpdate: (TodoItemEntity) -> Unit = {},
+                            nodeId: Long = 0L,
+                            nodeTitle: String? = null,
+                            showNodeRow: Boolean = false,
+                            onPickNode: () -> Unit = {},
+                            onClearNode: () -> Unit = {}) {
     val isEditing = existing != null
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var startTime by remember { mutableLongStateOf(existing?.scheduledAt ?: day) }
@@ -1709,18 +1718,19 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                                     enabled = saveEnabled,
                                                     onClick = {
                                                         if (isEditing) {
-                                                            onUpdate(existing.copy(
-                                                                title = title.trim(),
-                                                                scheduledAt = startTime,
-                                                                durationMinutes = 25,
-                                                                deadlineAt = endTime,
-                                                                details = detailsText,
-                                                                listId = selectedListId,
-                                                                subtasks = encodeSubtasks(subtaskItems.toList())))
-                                                        } else {
-                                                            onSave(title.trim(), if (startTouched) startTime else null, if (endTouched) endTime else null, detailsText,
-                                                                encodeSubtasks(subtaskItems.toList()))
-                                                        }
+                                                                                                                    onUpdate(existing.copy(
+                                                                                                                        title = title.trim(),
+                                                                                                                        scheduledAt = startTime,
+                                                                                                                        durationMinutes = 25,
+                                                                                                                        deadlineAt = endTime,
+                                                                                                                        details = detailsText,
+                                                                                                                        listId = selectedListId,
+                                                                                                                        nodeId = nodeId,
+                                                                                                                        subtasks = encodeSubtasks(subtaskItems.toList())))
+                                                                                                                } else {
+                                                                                                                    onSave(title.trim(), if (startTouched) startTime else null, if (endTouched) endTime else null, detailsText,
+                                                                                                                        encodeSubtasks(subtaskItems.toList()), nodeId)
+                                                                                                                }
                                                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (saveEnabled) MaterialTheme.colorScheme.primary
@@ -1778,10 +1788,30 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                     })
             }
 
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            // Start time (date + time)
+            // Mind Map node row (inter mode): pick a node to link this task, or clear it.
+                        // The row only navigates; composing the task never leaves the sheet.
+                        if (showNodeRow) {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable { if (nodeId == 0L) onPickNode() else onClearNode() }) {
+                                Icon(Icons.Rounded.Hub, contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Mind Map node", style = MaterialTheme.typography.bodyMedium)
+                                    Text(if (nodeId != 0L) (nodeTitle ?: "Node #$nodeId") else "None",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(if (nodeId != 0L) "Clear" else "Choose",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(12.dp))
+                        // Start time (date + time)
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable { showStartTimeDialog = true }) {
                 Icon(Icons.Outlined.Schedule, contentDescription = null,

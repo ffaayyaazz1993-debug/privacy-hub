@@ -132,19 +132,21 @@ fun FocusMapApp() {
             FocusMapTheme(themeMode = settings.theme) {
         val backStack by nav.currentBackStackEntryAsState()
         val currentRoute = backStack?.destination?.route
-        // Fixed tab order: Home, Mind maps, Focus, Detox, Planner, Settings.
-        val tabs = listOf(
-            Tab(Routes.HOME, "Home", Icons.Rounded.Home),
-            Tab(Routes.MAPS, "Maps", Icons.Rounded.Hub),
-            Tab(Routes.FOCUS, "Focus", Icons.Rounded.Timer),
-            // Detox sits right after Focus: it is the focus-adjacent section
-            // (restrict apps while a Pomodoro runs), before Planner.
-            Tab(Routes.DETOX, "Detox", Icons.Rounded.Block),
-            Tab(Routes.PLANNER, "Planner", Icons.Rounded.DateRange),
-            Tab(Routes.SETTINGS, "Settings", Icons.Rounded.Settings),
-        )
+        // Fixed tab order: Menu, Planner, Mind Map, Focus, Detox. Settings is
+                // no longer a bottom tab; the bar still shows on the Settings screen
+                // so the user can navigate away from it (system back also works).
+                val tabs = listOf(
+                    Tab(Routes.HOME, "Menu", Icons.Rounded.Home),
+                    Tab(Routes.PLANNER, "Planner", Icons.Rounded.DateRange),
+                    Tab(Routes.MAPS, "Mind Map", Icons.Rounded.Hub),
+                    Tab(Routes.FOCUS, "Focus", Icons.Rounded.Timer),
+                    // Detox sits right after Focus: it is the focus-adjacent section
+                    // (restrict apps while a Pomodoro runs).
+                    Tab(Routes.DETOX, "Detox", Icons.Rounded.Block),
+                )
         val showBar = tabs.any { it.route == currentRoute } ||
-            currentRoute == Routes.REVIEW || currentRoute == Routes.ANALYTICS
+                    currentRoute == Routes.REVIEW || currentRoute == Routes.ANALYTICS ||
+                    currentRoute == Routes.SETTINGS
         Scaffold(
             bottomBar = {
                 if (showBar) NavigationBar {
@@ -167,11 +169,12 @@ fun FocusMapApp() {
             NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.padding(padding).fillMaxSize()) {
                 composable(Routes.HOME) { IosScreenEnter {
                     HomeScreen(
-                        onOpenProject = { nav.navigate(Routes.canvas(it)) },
-                        onGoMaps = { nav.navigate(Routes.MAPS) },
-                        onGoFocus = { nav.navigate(Routes.FOCUS) },
-                        onGoSearch = { nav.navigate(Routes.SEARCH) },
-                    ) } }
+                                            onOpenProject = { nav.navigate(Routes.canvas(it)) },
+                                            onGoMaps = { nav.navigate(Routes.MAPS) },
+                                            onGoFocus = { nav.navigate(Routes.FOCUS) },
+                                            onGoSearch = { nav.navigate(Routes.SEARCH) },
+                                            onGoSettings = { nav.navigate(Routes.SETTINGS) },
+                                        ) } }
                 // Canvas screen excluded from enter animation: animating a fully rendered
                 // map on this low-end device measurably increased janky frames.
                 composable(Routes.MAPS) { MapsScreen(onOpenProject = { nav.navigate(Routes.canvas(it)) }) }
@@ -281,21 +284,26 @@ fun FocusMapApp() {
                         onBack = { nav.popBackStack() })
                 } }
                 composable(Routes.PLANNER) { IosScreenEnter {
-                    PlannerScreen(
-                        pickedNode = pickedNode,
-                        onAddTask = {
-                            pickReturnRoute = Routes.PLANNER
-                            scope.launch {
-                                val projects = repo.projects.observeAll().first()
-                                if (projects.size == 1) {
-                                    nav.navigate(Routes.canvasPick(projects[0].id))
-                                } else {
-                                    nav.navigate(Routes.MAPS_PICK)
-                                }
-                            }
-                        },
-                        onConsumePickedNode = { pickedNode = null })
-                } }
+                                    PlannerScreen(
+                                        pickedNode = pickedNode,
+                                        onPickNode = { projectId ->
+                                            // The + flow no longer jumps here by itself: the task
+                                            // sheet opens first and only its "Mind Map node" row
+                                            // opens this picker, so a task is always composed
+                                            // before any navigation.
+                                            pickReturnRoute = Routes.PLANNER
+                                            if (projectId != null) nav.navigate(Routes.canvasPick(projectId))
+                                            else scope.launch {
+                                                val projects = repo.projects.observeAll().first()
+                                                if (projects.size == 1) {
+                                                    nav.navigate(Routes.canvasPick(projects[0].id))
+                                                } else {
+                                                    nav.navigate(Routes.MAPS_PICK)
+                                                }
+                                            }
+                                        },
+                                        onConsumePickedNode = { pickedNode = null })
+                                } }
                 composable(Routes.DETOX) { IosScreenEnter {
                                     DetoxScreen(onOpenProfile = { nav.navigate(Routes.detoxProfile(it)) },
                                         onNewProfile = { nav.navigate(Routes.DETOX_PROFILE_CREATE) })

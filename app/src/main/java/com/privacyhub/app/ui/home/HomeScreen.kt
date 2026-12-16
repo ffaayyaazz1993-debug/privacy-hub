@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.IconButton
@@ -38,7 +39,7 @@ import com.privacyhub.app.util.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenProject: (Long) -> Unit, onGoMaps: () -> Unit, onGoFocus: () -> Unit, onGoSearch: () -> Unit) {
+fun HomeScreen(onOpenProject: (Long) -> Unit, onGoMaps: () -> Unit, onGoFocus: () -> Unit, onGoSearch: () -> Unit, onGoSettings: () -> Unit = {}) {
     val repo = repository()
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(repo) } })
     val recent by vm.recentProjects.collectAsStateWithLifecycle()
@@ -56,6 +57,9 @@ fun HomeScreen(onOpenProject: (Long) -> Unit, onGoMaps: () -> Unit, onGoFocus: (
                 Text("FocusMap", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f))
                 IconButton(onClick = onGoSearch) { Icon(Icons.Rounded.Search, contentDescription = "Search") }
+                // Settings is no longer a bottom tab: the gear on the Menu
+                // header is its entry point.
+                IconButton(onClick = onGoSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
             }
             Text("Think → Organise → Focus → Execute → Measure → Review",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
