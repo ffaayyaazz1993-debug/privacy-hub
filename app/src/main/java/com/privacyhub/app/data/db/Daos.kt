@@ -180,6 +180,9 @@ interface TodoItemDao {
     @Update suspend fun update(t: TodoItemEntity)
     @Delete suspend fun delete(t: TodoItemEntity)
     @Query("DELETE FROM todo_items WHERE id = :id") suspend fun deleteById(id: Long)
+    // Project deletion removes the project's tasks too: todo_items.projectId
+    // has no FK cascade, so the delete must be explicit.
+    @Query("DELETE FROM todo_items WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
     @Query("DELETE FROM todo_items WHERE done = 1") suspend fun deleteDone()
     @Query("SELECT * FROM todo_items WHERE id = :id") suspend fun get(id: Long): TodoItemEntity?
     @Query("SELECT * FROM todo_items") suspend fun getAll(): List<TodoItemEntity>

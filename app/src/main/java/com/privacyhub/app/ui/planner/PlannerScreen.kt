@@ -1322,6 +1322,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         var draft by rememberSaveable { mutableStateOf("") }
         var selectedTodoId by remember { mutableStateOf<Long?>(null) }
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
+        // Project awaiting delete confirmation (My Projects row trash icon).
+        var pendingDeleteProject by remember { mutableStateOf<ProjectEntity?>(null) }
     // Add always opens the task creation sheet first - in both intra and
             // inter mode. In inter mode the sheet carries the "Mind Map profile"
             // row for linking a whole profile; the picker only opens from inside
@@ -1359,6 +1361,12 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Text(p.title, style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.weight(1f))
+                                    // Delete project: confirm first - the delete cascades
+                                    // to the project's Mind Map nodes, sessions and tasks.
+                                    IconButton(onClick = { pendingDeleteProject = p }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "Delete ${p.title}",
+                                            tint = MaterialTheme.colorScheme.error)
+                                    }
                                     Text("›", style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -1440,6 +1448,27 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                                                                                         Icon(Icons.Default.Add, contentDescription = if (viewProject == null) "Create Project" else "Create Task")
                                                                                                                                                     }
                                                                                                                                                     // Create Project: name the project, then the window navigates into it.
+                                                                                if (pendingDeleteProject != null) {
+                                                                                    val target = pendingDeleteProject!!
+                                                                                    AlertDialog(
+                                                                                        onDismissRequest = { pendingDeleteProject = null },
+                                                                                        title = { Text("Delete project", fontWeight = FontWeight.Bold) },
+                                                                                        text = { Text("Delete \"${target.title}\"? Its Mind Map, sessions and tasks go with it. This cannot be undone.") },
+                                                                                        confirmButton = {
+                                                                                            TextButton(onClick = {
+                                                                                                scope.launch {
+                                                                                                    repo.todos.deleteByProject(target.id)
+                                                                                                    repo.projects.deleteById(target.id)
+                                                                                                }
+                                                                                                if (selectedProjectId == target.id) selectedProjectId = null
+                                                                                                pendingDeleteProject = null
+                                                                                                scope.launch { snackbar.showSnackbar("Project deleted") }
+                                                                                            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                                                                        },
+                                                                                        dismissButton = {
+                                                                                            TextButton(onClick = { pendingDeleteProject = null }) { Text("Cancel") }
+                                                                                        })
+                                                                                }
                                                                                 if (showProjectDialog) {
                                                                                     AlertDialog(
                                                                                         onDismissRequest = { showProjectDialog = false },
