@@ -414,9 +414,12 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: () -> Unit = {},
+fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, String) -> Unit = { _, _ -> },
                   onConsumePickedProfile: () -> Unit = {},
-                  reopenTaskSheet: Boolean = false) {
+                  reopenTaskSheet: Boolean = false,
+                  taskSheetDraftTitle: String = "",
+                  taskSheetDraftDetails: String = "",
+                  onEditPickProfile: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -448,6 +451,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: () -> Uni
     var sheetDay by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
     var sheetWithDate by remember { mutableStateOf(true) }
     var sheetInitialTitle by remember { mutableStateOf("") }
+    var sheetInitialDetails by remember { mutableStateOf("") }
     var sheetProjectId by remember { mutableStateOf<Long?>(null) }
     // Mind Map profile chosen for the task being composed (0 = none, -1 = cleared).
         // The sheet is always the first step; only its "Mind Map profile" row opens
@@ -464,10 +468,13 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: () -> Uni
 
             // Opening the profile list navigates away, which disposes this composable
             // (the sheet's own state dies with it). A pick made for the task sheet
-            // arrives as this flag: re-open the sheet with the picked profile.
+            // arrives as this flag: re-open the sheet with the picked profile,
+            // re-seeding the typed title/details so no work is lost.
             LaunchedEffect(reopenTaskSheet) {
                 if (!reopenTaskSheet) return@LaunchedEffect
                 pickedProfile?.let { sheetProfileId = it.id }
+                sheetInitialTitle = taskSheetDraftTitle
+                sheetInitialDetails = taskSheetDraftDetails
                 sheetOpen = true
                 onConsumePickedProfile()
             }
@@ -628,7 +635,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: () -> Uni
                                 PlannerView.TODO -> TodoSection(repo, scope, snackbar, intraEnabled, interEnabled,
                                                     editProfileId = sheetProfileId,
                                                                         editProfileTitle = projectTitle[sheetProfileId],
-                                                                        onPickEditProfile = { pid -> onPickProfile() },
+                                                                        onPickEditProfile = { _ -> onEditPickProfile() },
                                                                         onClearEditProfile = { sheetProfileId = -1L },
                                                                         onEditStart = { sheetProfileId = 0L },
                                                                                             onCreateTask = { draft, projectId ->
@@ -724,10 +731,11 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: () -> Uni
                                             day = sheetDay,
                                             withDate = sheetWithDate,
                                             initialTitle = sheetInitialTitle,
-                                            profileId = sheetProfileId,
-                                            profileTitle = projectTitle[sheetProfileId],
-                                            showProfileRow = interEnabled,
-                                            onPickProfile = onPickProfile,
+                                                                                initialDetails = sheetInitialDetails,
+                                                                                profileId = sheetProfileId,
+                                                                                profileTitle = projectTitle[sheetProfileId],
+                                                                                showProfileRow = interEnabled,
+                                                                                onPickProfile = { t, d -> onPickProfile(t, d) },
                                             onClearProfile = { sheetProfileId = 0L },
                                 onSave = { title, startTime, endTime, details, subtasks, profileId ->
                                                                                                     scope.launch {
@@ -1610,7 +1618,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                                                                                                                                                         else -> mindMapTitles.value[editing.mindMapId ?: 0L]
                                                                                                                                                                                                                     },
                                                                                                                                                                                                                     showProfileRow = interEnabled,
-                                                                                                                                                                                                                    onPickProfile = { onPickEditProfile(editing.projectId) },
+                                                                                                                                                                                                                    // Edit path: no draft re-seed - the edit sheet seeds from the stored row.
+                                                        onPickProfile = { _, _ -> onPickEditProfile(editing.projectId) },
                                                                                                                                                                                                                     onClearProfile = onClearEditProfile,
                                                                                             existing = editing,
                                                                                                         onUpdate = { updated ->
@@ -1720,8 +1729,11 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                             profileId: Long = 0L,
                             profileTitle: String? = null,
                             showProfileRow: Boolean = false,
-                            onPickProfile: () -> Unit = {},
-                            onClearProfile: () -> Unit = {}) {
+                            // Receives the sheet's current title + details so the caller can
+                            // re-seed the sheet when navigation rebuilds it.
+                            onPickProfile: (String, String) -> Unit = { _, _ -> },
+                            onClearProfile: () -> Unit = {},
+                            initialDetails: String = "") {
     val isEditing = existing != null
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var startTime by remember { mutableLongStateOf(existing?.scheduledAt ?: day) }
@@ -1746,7 +1758,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
     var showDetailsDialog by remember { mutableStateOf(false) }
 
     fun timeOfDayMs(ms: Long): Long = ms - dayStartOf(ms)
-        var detailsText by remember { mutableStateOf(existing?.details ?: "") }
+        var detailsText by remember { mutableStateOf(existing?.details ?: initialDetails) }
     // Subtasks editor (the task card's Subtasks / Subtitles section).
     var subtaskDraft by remember { mutableStateOf("") }
     val subtaskItems = remember { mutableStateListOf<Pair<String, Boolean>>()
@@ -1846,7 +1858,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                     // The row only navigates; composing the task never leaves the sheet.
                                     if (showProfileRow) {
                                         Row(verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile() else onClearProfile() }) {
+                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile(title, detailsText) else onClearProfile() }) {
                                             Icon(Icons.Rounded.Hub, contentDescription = null,
                                                 modifier = Modifier.size(20.dp),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)

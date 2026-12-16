@@ -99,7 +99,11 @@ fun FocusMapApp() {
         // disposes) the planner, so remember what the pick is for and re-open the
         // sheet on return.
         var taskSheetPick by remember { mutableStateOf(false) }
-        var reopenTaskSheet by remember { mutableStateOf(false) }
+            var reopenTaskSheet by remember { mutableStateOf(false) }
+            // Draft typed into the task sheet when its profile picker opened; the
+            // sheet's own state dies with the navigation, so the pick returns it.
+            var taskSheetDraftTitle by remember { mutableStateOf("") }
+            var taskSheetDraftDetails by remember { mutableStateOf("") }
     var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
     val focusSelectionMode = when {
         // Inter wins when both are on: project selection + Detox is the richer mode.
@@ -303,14 +307,21 @@ fun FocusMapApp() {
                                                                                                                                                         // pickedProject set and re-opens the sheet.
                                                                                                                                                         pickedProfile = pickedProject,
                                                                                                                                                         reopenTaskSheet = reopenTaskSheet,
-                                                                                                                                                        onPickProfile = {
-                                                                                                                                                            taskSheetPick = true
-                                                                                                                                                            nav.navigate(Routes.PROJECT_PICK)
-                                                                                                                                                        },
                                                                                                                                                         onConsumePickedProfile = {
-                                                                                                                                                            pickedProject = null
-                                                                                                                                                            reopenTaskSheet = false
-                                                                                                                                                        })
+                                                                                                                                                                                                                                        pickedProject = null
+                                                                                                                                                                                                                                        reopenTaskSheet = false
+                                                                                                                                                                                                                                    },
+                                                                                                                                                                                                                                        taskSheetDraftTitle = taskSheetDraftTitle,
+                                                                                                                                                                                                                                        taskSheetDraftDetails = taskSheetDraftDetails,
+                                                                                                                                                                                                                                        onPickProfile = { t, d ->
+                                                                                                                                                                                                                                            taskSheetDraftTitle = t
+                                                                                                                                                                                                                                            taskSheetDraftDetails = d
+                                                                                                                                                                                                                                            taskSheetPick = true
+                                                                                                                                                                                                                                            nav.navigate(Routes.PROJECT_PICK)
+                                                                                                                                                                                                                                        },
+                                                                                                                                                                                                                                        // Edit path: the edit sheet re-seeds from the stored row, so no
+                                                                                                                                                                                                                                        // draft is carried and the sheet is not force re-opened.
+                                                                                                                                                                                                                                        onEditPickProfile = { nav.navigate(Routes.PROJECT_PICK) })
                                 } }
                 composable(Routes.DETOX) { IosScreenEnter {
                                     DetoxScreen(onOpenProfile = { nav.navigate(Routes.detoxProfile(it)) },
