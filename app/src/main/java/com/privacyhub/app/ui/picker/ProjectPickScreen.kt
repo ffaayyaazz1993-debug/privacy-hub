@@ -23,8 +23,9 @@ import androidx.compose.material.icons.outlined.ListAlt
 @Composable
 fun ProjectPickScreen(onPick: (ProjectEntity) -> Unit, onBack: () -> Unit) {
     val repo = repository()
-    val projects by repo.projects.observeAll()
-        .collectAsState(initial = emptyList())
+    // Mind Map profiles only: planner-only groupings are not mind maps.
+        val projects by repo.projects.observeMindMaps()
+            .collectAsState(initial = emptyList())
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),

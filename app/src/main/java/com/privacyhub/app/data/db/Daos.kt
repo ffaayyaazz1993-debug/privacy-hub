@@ -17,8 +17,14 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :id") fun observe(id: Long): Flow<ProjectEntity?>
     @Query("SELECT * FROM projects WHERE id = :id") suspend fun get(id: Long): ProjectEntity?
     @Query("SELECT * FROM projects ORDER BY updatedAt DESC") fun observeAll(): Flow<List<ProjectEntity>>
+    // Mind Map section: real mind maps only (planner-only groupings hidden).
+    @Query("SELECT * FROM projects WHERE plannerOnly = 0 ORDER BY updatedAt DESC") fun observeMindMaps(): Flow<List<ProjectEntity>>
+    // Planner To-do list: its own project groupings only.
+    @Query("SELECT * FROM projects WHERE plannerOnly = 1 ORDER BY updatedAt DESC") fun observePlanner(): Flow<List<ProjectEntity>>
     @Query("SELECT * FROM projects WHERE title LIKE '%' || :q || '%' OR category LIKE '%' || :q || '%' ORDER BY updatedAt DESC")
     fun search(q: String): Flow<List<ProjectEntity>>
+    @Query("SELECT * FROM projects WHERE (title LIKE '%' || :q || '%' OR category LIKE '%' || :q || '%') AND plannerOnly = 0 ORDER BY updatedAt DESC")
+    fun searchMindMaps(q: String): Flow<List<ProjectEntity>>
     @Query("SELECT DISTINCT category FROM projects WHERE category != '' ORDER BY category")
     fun categories(): Flow<List<String>>
     @Query("SELECT COUNT(*) FROM projects") fun count(): Flow<Int>

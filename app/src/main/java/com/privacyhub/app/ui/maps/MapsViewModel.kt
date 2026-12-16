@@ -22,7 +22,8 @@ class MapsViewModel(private val repo: FocusMapRepository) : ViewModel() {
     // tab switch); only an explicit search pays the DAO query.
     val projects: StateFlow<List<ProjectEntity>> =
         query.flatMapLatest { q ->
-            if (q.isBlank()) repo.observeProjects else repo.projects.search(q.trim())
+            // Mind Map section never shows planner-only project groupings.
+            if (q.isBlank()) repo.observeMindMaps else repo.projects.searchMindMaps(q.trim())
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

@@ -1313,9 +1313,18 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                             val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
                             val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
                             val nodeTitles = remember(allNodes) { allNodes.associate { it.id to it.title } }
-                                // My Projects switcher
-                                val projects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
+                                // My Projects switcher: planner-only groupings. Projects made in the Mind
+                                // Map section never appear here (plannerOnly flag).
+                                val projects by repo.projects.observePlanner().collectAsStateWithLifecycle(emptyList())
                                 val projectTitles = remember(projects) { projects.associate { it.id to it.title } }
+                                // Titles for linked Mind Map profiles (a stored mindMapId is
+                                // always a Mind Map project, never a planner grouping).
+                                val mindMapTitles = remember { mutableStateOf(emptyMap<Long, String>()) }
+                                LaunchedEffect(Unit) {
+                                    repo.projects.observeMindMaps().collect { list ->
+                                        mindMapTitles.value = list.associate { it.id to it.title }
+                                    }
+                                }
     var selectedProjectId by remember { mutableStateOf<Long?>(null) }
     var newProjectTitle by remember { mutableStateOf("") }
         var showProjectDialog by remember { mutableStateOf(false) }
@@ -1482,7 +1491,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                             TextButton(onClick = {
                                                                                                 if (newProjectTitle.isNotBlank()) {
                                                                                                     scope.launch {
-                                                                                                        val pid = repo.createProject(newProjectTitle.trim())
+                                                                                                        // plannerOnly = true: this grouping lives in the Planner only and must not
+                                                                // surface in the Mind Map section.
+                                                                val pid = repo.createProject(newProjectTitle.trim(), plannerOnly = true)
                                                                                                         selectedProjectId = pid
                                                                                                         newProjectTitle = ""
                                                                                                     }
@@ -1596,7 +1607,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                                                                                                                                                                                                                                                                                                                                                 profileTitle = when {
                                                                                                                                                                                                                         editProfileId > 0L -> editProfileTitle
                                                                                                                                                                                                                         editProfileId == -1L -> null
-                                                                                                                                                                                                                        else -> projectTitles[editing.mindMapId ?: 0L]
+                                                                                                                                                                                                                        else -> mindMapTitles.value[editing.mindMapId ?: 0L]
                                                                                                                                                                                                                     },
                                                                                                                                                                                                                     showProfileRow = interEnabled,
                                                                                                                                                                                                                     onPickProfile = { onPickEditProfile(editing.projectId) },

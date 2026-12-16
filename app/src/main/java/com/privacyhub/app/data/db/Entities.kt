@@ -18,6 +18,9 @@ data class ProjectEntity(
     val category: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    // True for projects created from the Planner's To-do list: they are a
+    // planner-only grouping and must not surface in the Mind Map section.
+    @ColumnInfo(defaultValue = "0") val plannerOnly: Boolean = false,
 )
 
 @Entity(

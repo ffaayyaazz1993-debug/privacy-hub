@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.stateIn
 
 class HomeViewModel(repo: FocusMapRepository) : ViewModel() {
     val recentProjects: StateFlow<List<ProjectEntity>> =
-        repo.observeProjects.map { it.take(5) }
+        // Menu recents are Mind Map projects; planner groupings stay in the Planner.
+        repo.observeMindMaps.map { it.take(5) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val todaySeconds: StateFlow<Long> =
         repo.sessions.focusSecondsBetween(startOfDay(), Long.MAX_VALUE)

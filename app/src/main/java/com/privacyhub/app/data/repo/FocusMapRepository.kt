@@ -73,8 +73,12 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val observeProjects: StateFlow<List<com.privacyhub.app.data.db.ProjectEntity>> =
-        projects.observeAll()
-            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            projects.observeAll()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        // Mind Map section only: planner-only groupings excluded.
+        val observeMindMaps: StateFlow<List<com.privacyhub.app.data.db.ProjectEntity>> =
+            projects.observeMindMaps()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val observeNodes: StateFlow<List<com.privacyhub.app.data.db.NodeEntity>> =
         nodes.observeAll()
             .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -207,9 +211,9 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
     }
 
     /** Create a project with a root node of the same title; returns the project id. */
-    suspend fun createProject(title: String, description: String = "", category: String = ""): Long {
+    suspend fun createProject(title: String, description: String = "", category: String = "", plannerOnly: Boolean = false): Long {
         val now = System.currentTimeMillis()
-        val pid = projects.insert(ProjectEntity(title = title, description = description, category = category, createdAt = now, updatedAt = now))
+        val pid = projects.insert(ProjectEntity(title = title, description = description, category = category, createdAt = now, updatedAt = now, plannerOnly = plannerOnly))
         nodes.insert(NodeEntity(projectId = pid, parentId = null, title = title, positionX = 0f, positionY = 0f, createdAt = now, updatedAt = now))
         return pid
     }

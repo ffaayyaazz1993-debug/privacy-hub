@@ -29,7 +29,8 @@ import com.privacyhub.app.ui.repository
 fun SearchScreen(onOpenProject: (Long) -> Unit, onOpenNode: (Long, Long) -> Unit) {
     val repo = repository()
     var query by remember { mutableStateOf("") }
-    val projects by repo.projects.search(query).collectAsStateWithLifecycle(emptyList())
+    // Search covers Mind Map content; planner-only groupings are not mind maps.
+    val projects by repo.projects.searchMindMaps(query).collectAsStateWithLifecycle(emptyList())
     val nodes by repo.nodes.search(query).collectAsStateWithLifecycle(emptyList())
     val refs by repo.references.search(query).collectAsStateWithLifecycle(emptyList())
     val cards by repo.cards.search(query).collectAsStateWithLifecycle(emptyList())
