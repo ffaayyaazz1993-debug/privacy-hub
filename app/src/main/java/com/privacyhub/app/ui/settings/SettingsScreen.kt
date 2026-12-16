@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +41,17 @@ import com.privacyhub.app.ui.repository
 /**
  * Settings interface: Appearance and Sound & notifications first, then two
  * collapsible groups - Intraoperability and Interoperability. Each group
- * carries all four sections (Mind Map, Focus, Detox, Planner) with their
- * on/off switches; the group only decides which of the two independent
- * toggles a section shows (intra = self-contained, inter = talks to the
- * other sections). Focus is itself collapsible: expand it for the Single /
- * Multi Timer mode switches.
+ * carries all four sections (order: Planner, Mind Map, Focus, Detox) with
+ * their on/off switches.
+ *
+ * Intraoperability is mutually exclusive: one section ON turns the other
+ * three OFF, and while any intra section is ON the other sections' switches
+ * are disabled. The same applies between the groups - an ON intra section
+ * locks the whole Interoperability group (its switches and the Focus timer
+ * expander), and turning any inter section ON clears the intra flags.
+ *
+ * Focus is itself collapsible: expand it for the Single / Multi Timer mode
+ * switches.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +64,72 @@ fun SettingsScreen() {
     var interOpen by remember { mutableStateOf(false) }
     var intraTimerOpen by remember { mutableStateOf(false) }
     var interTimerOpen by remember { mutableStateOf(false) }
+
+    val plannerIntra = s.plannerIntraEnabled
+    val mindMapIntra = s.mindMapIntraEnabled
+    val focusIntra = s.focusIntraEnabled
+    val detoxIntra = s.detoxIntraEnabled
+    val intraCount = listOf(plannerIntra, mindMapIntra, focusIntra, detoxIntra).count { it }
+    val anyInter = s.plannerInterEnabled || s.mindMapInterEnabled || s.focusInterEnabled || s.detoxInterEnabled
+
+    // Legacy rows (independent toggles) can violate the rules: normalise once
+    // on load. Inter wins the cross-group rule, so intra clears first; within
+    // intra keep the first section in the new order (Planner, Mind Map,
+    // Focus, Detox) and clear the rest.
+    LaunchedEffect(plannerIntra, mindMapIntra, focusIntra, detoxIntra,
+                    s.plannerInterEnabled, s.mindMapInterEnabled, s.focusInterEnabled, s.detoxInterEnabled) {
+        when {
+            anyInter && intraCount > 0 -> vm.update { it.copy(
+                plannerIntraEnabled = false, mindMapIntraEnabled = false,
+                focusIntraEnabled = false, detoxIntraEnabled = false) }
+            intraCount > 1 -> vm.update { it.copy(
+                mindMapIntraEnabled = !it.plannerIntraEnabled && it.mindMapIntraEnabled,
+                focusIntraEnabled = !it.plannerIntraEnabled && !it.mindMapIntraEnabled && it.focusIntraEnabled,
+                detoxIntraEnabled = !it.plannerIntraEnabled && !it.mindMapIntraEnabled &&
+                    !it.focusIntraEnabled && it.detoxIntraEnabled) }
+        }
+    }
+
+    /** One intra section ON: the other three OFF, and the inter group clears. */
+    fun setIntraSection(section: String, on: Boolean) {
+        vm.update { cur ->
+            if (!on) {
+                when (section) {
+                    "planner" -> cur.copy(plannerIntraEnabled = false)
+                    "mindmap" -> cur.copy(mindMapIntraEnabled = false)
+                    "focus" -> cur.copy(focusIntraEnabled = false)
+                    else -> cur.copy(detoxIntraEnabled = false)
+                }
+            } else cur.copy(
+                plannerIntraEnabled = section == "planner",
+                mindMapIntraEnabled = section == "mindmap",
+                focusIntraEnabled = section == "focus",
+                detoxIntraEnabled = section == "detox",
+                // INTRA on means INTER cannot stay on.
+                plannerInterEnabled = false, mindMapInterEnabled = false,
+                focusInterEnabled = false, detoxInterEnabled = false)
+        }
+    }
+
+    /** One inter section ON: the intra group must clear. */
+    fun setInterSection(section: String, on: Boolean) {
+        vm.update { cur ->
+            val clearedIntra = if (on) cur.copy(
+                plannerIntraEnabled = false, mindMapIntraEnabled = false,
+                focusIntraEnabled = false, detoxIntraEnabled = false) else cur
+            when (section) {
+                "planner" -> clearedIntra.copy(plannerInterEnabled = on)
+                "mindmap" -> clearedIntra.copy(mindMapInterEnabled = on)
+                "focus" -> clearedIntra.copy(focusInterEnabled = on)
+                else -> clearedIntra.copy(detoxInterEnabled = on)
+            }
+        }
+    }
+
+    // Group locks: a live intra section disables every inter control and
+    // vice versa.
+    val intraLocked = anyInter
+    val interLocked = intraCount > 0
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -79,24 +152,34 @@ fun SettingsScreen() {
             SwitchRow("Session notifications", s.notificationEnabled) { v -> vm.update { it.copy(notificationEnabled = v) } }
         } }
 
-        // ---- Intraoperability (collapsible) ----
+        // ---- Intraoperability (collapsible, order: Planner, Mind Map, Focus, Detox) ----
         CollapsibleCard(
             title = "Intraoperability",
-            subtitle = "Each section keeps to itself: its own data, its own rules, no links to the other sections.",
+            subtitle = "Each section keeps to itself: its own data, its own rules, no links to the other sections. One section can be on at a time.",
             expanded = intraOpen,
-            onHeaderClick = { intraOpen = !intraOpen }
+            onHeaderClick = { intraOpen = !intraOpen },
+            lockedHint = if (intraLocked) "Interoperability is active - turn it off there to switch intra sections." else null
         ) {
+            ToggleBlock(
+                label = "Planner",
+                description = "Planner stays self-contained — calendar, tasks and agenda live inside Planner. No Mind Map, Focus or Detox links.",
+                checked = s.plannerIntraEnabled,
+                                enabled = !intraLocked && (s.plannerIntraEnabled || !(mindMapIntra || focusIntra || detoxIntra)),
+                                onChange = { v -> setIntraSection("planner", v) }
+            )
             ToggleBlock(
                 label = "Mind Map",
                 description = "Mind Map stays self-contained — maps, nodes and editing all live inside the Mind Map section. No Planner, Focus or Detox links.",
                 checked = s.mindMapIntraEnabled,
-                onChange = { v -> vm.update { it.copy(mindMapIntraEnabled = v) } }
+                                enabled = !intraLocked && (s.mindMapIntraEnabled || !(plannerIntra || focusIntra || detoxIntra)),
+                                onChange = { v -> setIntraSection("mindmap", v) }
             )
             ToggleBlock(
                 label = "Focus",
                 description = "Focus stays self-contained — the timer, your sessions and focus profiles. No Detox arming from the Focus screen.",
                 checked = s.focusIntraEnabled,
-                onChange = { v -> vm.update { it.copy(focusIntraEnabled = v) } },
+                                enabled = !intraLocked && (s.focusIntraEnabled || !(plannerIntra || mindMapIntra || detoxIntra)),
+                                onChange = { v -> setIntraSection("focus", v) },
                 expandable = true,
                 expanded = intraTimerOpen,
                 onExpand = { intraTimerOpen = !intraTimerOpen }
@@ -107,13 +190,8 @@ fun SettingsScreen() {
                 label = "Detox",
                 description = "Detox stays self-contained — profiles, rules and schedules. No cross-section links.",
                 checked = s.detoxIntraEnabled,
-                onChange = { v -> vm.update { it.copy(detoxIntraEnabled = v) } }
-            )
-            ToggleBlock(
-                label = "Planner",
-                description = "Planner stays self-contained — calendar, tasks and agenda live inside Planner. No Mind Map, Focus or Detox links.",
-                checked = s.plannerIntraEnabled,
-                onChange = { v -> vm.update { it.copy(plannerIntraEnabled = v) } }
+                                enabled = !intraLocked && (s.detoxIntraEnabled || !(plannerIntra || mindMapIntra || focusIntra)),
+                                onChange = { v -> setIntraSection("detox", v) }
             )
         }
 
@@ -122,19 +200,29 @@ fun SettingsScreen() {
             title = "Interoperability",
             subtitle = "Each section works as a hub: it links out to the other sections (Focus timers arm Detox, Planner tasks attach Mind Map nodes, ...).",
             expanded = interOpen,
-            onHeaderClick = { interOpen = !interOpen }
+            onHeaderClick = { interOpen = !interOpen },
+            lockedHint = if (interLocked) "Intraoperability is active - turn that section off to switch inter sections." else null
         ) {
+            ToggleBlock(
+                label = "Planner",
+                description = "Planner works as a hub — adding tasks links Mind Map nodes, Focus timers and Detox shields across sections.",
+                checked = s.plannerInterEnabled,
+                enabled = !interLocked,
+                onChange = { v -> setInterSection("planner", v) }
+            )
             ToggleBlock(
                 label = "Mind Map",
                 description = "Mind Map works as a hub — nodes link out to Focus timers, Planner tasks and Detox profiles across sections.",
                 checked = s.mindMapInterEnabled,
-                onChange = { v -> vm.update { it.copy(mindMapInterEnabled = v) } }
+                enabled = !interLocked,
+                onChange = { v -> setInterSection("mindmap", v) }
             )
             ToggleBlock(
                 label = "Focus",
                 description = "Focus works as a hub — sessions can arm a Detox profile on the timer screen.",
                 checked = s.focusInterEnabled,
-                onChange = { v -> vm.update { it.copy(focusInterEnabled = v) } },
+                enabled = !interLocked,
+                onChange = { v -> setInterSection("focus", v) },
                 expandable = true,
                 expanded = interTimerOpen,
                 onExpand = { interTimerOpen = !interTimerOpen }
@@ -145,13 +233,8 @@ fun SettingsScreen() {
                 label = "Detox",
                 description = "Detox arms from other sections — Focus timer links and Mind Map nodes can attach Detox profiles.",
                 checked = s.detoxInterEnabled,
-                onChange = { v -> vm.update { it.copy(detoxInterEnabled = v) } }
-            )
-            ToggleBlock(
-                label = "Planner",
-                description = "Planner works as a hub — adding tasks links Mind Map nodes, Focus timers and Detox shields across sections.",
-                checked = s.plannerInterEnabled,
-                onChange = { v -> vm.update { it.copy(plannerInterEnabled = v) } }
+                enabled = !interLocked,
+                onChange = { v -> setInterSection("detox", v) }
             )
         }
 
@@ -166,6 +249,7 @@ private fun CollapsibleCard(
     subtitle: String,
     expanded: Boolean,
     onHeaderClick: () -> Unit,
+    lockedHint: String? = null,
     content: @Composable () -> Unit
 ) {
     Card {
@@ -183,6 +267,11 @@ private fun CollapsibleCard(
             }
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (lockedHint != null) {
+                Text(lockedHint, style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error)
+            }
             if (expanded) {
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
@@ -192,7 +281,8 @@ private fun CollapsibleCard(
 }
 
 /**
- * One section row: label + on/off switch. When [expandable], a second
+ * One section row: label + on/off switch. [enabled] false grays the row out
+ * (a rule from another section owns the state). When [expandable], a second
  * chevron opens [extra] (the Focus timer-mode block) without touching the
  * switch.
  */
@@ -202,6 +292,7 @@ private fun ToggleBlock(
     description: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
     expandable: Boolean = false,
     expanded: Boolean = false,
     onExpand: () -> Unit = {},
@@ -210,17 +301,20 @@ private fun ToggleBlock(
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(description, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(checked = checked, onCheckedChange = onChange)
+            Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
             if (expandable) {
                 Spacer(Modifier.height(0.dp))
                 Icon(
                     Icons.Rounded.ExpandMore,
                     contentDescription = if (expanded) "Collapse timer modes" else "Expand timer modes",
-                    modifier = Modifier.padding(start = 4.dp).clickable(onClick = onExpand)
+                    modifier = Modifier.padding(start = 4.dp)
+                        .clickable(enabled = enabled, onClick = onExpand)
                         .rotate(if (expanded) 180f else 0f))
             }
         }
