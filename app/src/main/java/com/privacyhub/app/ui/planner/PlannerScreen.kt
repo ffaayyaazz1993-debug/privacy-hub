@@ -504,9 +504,10 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                 .flatMap { expandRepeating(it, windowFrom, windowTo) }
                 .groupBy { dayStartOf(it.scheduledAt!!) }
         }
-    // Intra-only surfaces (task dots/blocks/list) respect the intra toggle; inter
-    // mode keeps the planned-session calendar shared with the rest of the app.
-    val intraTasksByDay = if (intraEnabled) tasksByDay else emptyMap()
+    // Scheduled tasks render on the calendar in BOTH modes: intra is
+    // Planner-self-contained and inter adds the Mind Map profile link on
+    // top - the schedule itself is core Planner data either way.
+    val intraTasksByDay = tasksByDay
     val nodeTitle = remember(nodes) { nodes.associate { it.id to it.title } }
         val projectTitle = remember(projects) { projects.associate { it.id to it.title } }
         fun displayTitle(p: PlannedSessionEntity): String =
@@ -608,8 +609,9 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                 PlannerView.MONTH -> {
                     MonthGrid(anchor, byDay, intraTasksByDay) { day ->
                         anchor = day
-                        if (intraEnabled) { sheetDay = day; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true }
-                        else scope.launch { snackbar.showSnackbar("Enable Intra-operability (Settings > Planner) to add planner tasks") }
+                        // Task creation from the calendar works in both modes:
+                        // the schedule is core Planner data.
+                        sheetDay = day; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true
                     }
                     Spacer(Modifier.height(10.dp))
                     val daySessions = byDay[anchor].orEmpty().sortedBy { it.scheduledAt }
@@ -633,7 +635,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                                 PlannerView.THREE_DAY -> WeekColumns(anchor, byDay, intraTasksByDay, ::displayTitle, { detailId = it }, dayCount = 3)
                 PlannerView.DAY -> DayTimeline(anchor, byDay[anchor].orEmpty(), intraTasksByDay[anchor].orEmpty(), tick, ::displayTitle, timeFmt,
                                     onBlock = { detailId = it.id },
-                                    onSlot = { if (intraEnabled) { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true } })
+                                    onSlot = { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true })
                                 PlannerView.SCHEDULE -> ScheduleView(anchor, byDay, intraTasksByDay, ::displayTitle, timeFmt) { it }
                                 PlannerView.TODO -> TodoSection(repo, scope, snackbar, intraEnabled, interEnabled,
                                                     editProfileId = sheetProfileId,
