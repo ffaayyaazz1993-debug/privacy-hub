@@ -72,6 +72,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AccessAlarm
@@ -414,11 +415,12 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, String) -> Unit = { _, _ -> },
+fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, String, Long?) -> Unit = { _, _, _ -> },
                   onConsumePickedProfile: () -> Unit = {},
                   reopenTaskSheet: Boolean = false,
                   taskSheetDraftTitle: String = "",
                   taskSheetDraftDetails: String = "",
+                  taskSheetDraftProjectId: Long? = null,
                   onEditPickProfile: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
@@ -475,6 +477,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                 pickedProfile?.let { sheetProfileId = it.id }
                 sheetInitialTitle = taskSheetDraftTitle
                 sheetInitialDetails = taskSheetDraftDetails
+                sheetProjectId = taskSheetDraftProjectId
                 sheetOpen = true
                 onConsumePickedProfile()
             }
@@ -735,8 +738,9 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                                                                                 profileId = sheetProfileId,
                                                                                 profileTitle = projectTitle[sheetProfileId],
                                                                                 showProfileRow = interEnabled,
-                                                                                onPickProfile = { t, d -> onPickProfile(t, d) },
-                                            onClearProfile = { sheetProfileId = 0L },
+                                                                                onPickProfile = { t, d, pid -> onPickProfile(t, d, pid) },
+                                                                                                                                                                onClearProfile = { sheetProfileId = 0L },
+                                                                                                                                                                projectId = sheetProjectId,
                                 onSave = { title, startTime, endTime, details, subtasks, profileId ->
                                                                                                     scope.launch {
                                                                                                         repo.todos.insert(TodoItemEntity(title = title.trim(), scheduledAt = startTime,
@@ -1341,6 +1345,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         var editingTodo by remember { mutableStateOf<TodoItemEntity?>(null) }
         // Project awaiting delete confirmation (My Projects row trash icon).
         var pendingDeleteProject by remember { mutableStateOf<ProjectEntity?>(null) }
+        // Project being renamed (My Projects row pencil icon) + its edit buffer.
+        var renamingProject by remember { mutableStateOf<ProjectEntity?>(null) }
+        var renameText by remember { mutableStateOf("") }
     // Add always opens the task creation sheet first - in both intra and
             // inter mode. In inter mode the sheet carries the "Mind Map profile"
             // row for linking a whole profile; the picker only opens from inside
@@ -1378,6 +1385,11 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Text(p.title, style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.weight(1f))
+                                    // Rename: prefill the dialog with the current title.
+                                    IconButton(onClick = { renameText = p.title; renamingProject = p }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Rename ${p.title}",
+                                            tint = MaterialTheme.colorScheme.primary)
+                                    }
                                     // Delete project: confirm first - the delete cascades
                                     // to the project's Mind Map nodes, sessions and tasks.
                                     IconButton(onClick = { pendingDeleteProject = p }) {
@@ -1434,6 +1446,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                             } else {
                                 projectTasks.forEach { item ->
                                     ProjectTaskCard(item,
+                                        mindMapTitle = if (item.mindMapId != null) mindMapTitles.value[item.mindMapId] else null,
                                         onToggle = {
                                             scope.launch {
                                                 repo.todos.update(item.copy(
@@ -1484,6 +1497,33 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                         },
                                                                                         dismissButton = {
                                                                                             TextButton(onClick = { pendingDeleteProject = null }) { Text("Cancel") }
+                                                                                        })
+                                                                                }
+                                                                                // Rename dialog: planner project groupings are renamed in place.
+                                                                                if (renamingProject != null) {
+                                                                                    val target = renamingProject!!
+                                                                                    AlertDialog(
+                                                                                        onDismissRequest = { renamingProject = null },
+                                                                                        title = { Text("Rename project", fontWeight = FontWeight.Bold) },
+                                                                                        text = {
+                                                                                            OutlinedTextField(value = renameText, onValueChange = { renameText = it },
+                                                                                                placeholder = { Text("Project name") }, singleLine = true,
+                                                                                                modifier = Modifier.fillMaxWidth())
+                                                                                        },
+                                                                                        confirmButton = {
+                                                                                            TextButton(onClick = {
+                                                                                                val t = renameText.trim()
+                                                                                                if (t.isNotBlank() && t != target.title) {
+                                                                                                    scope.launch {
+                                                                                                        repo.projects.update(target.copy(title = t,
+                                                                                                            updatedAt = System.currentTimeMillis()))
+                                                                                                    }
+                                                                                                }
+                                                                                                renamingProject = null
+                                                                                            }) { Text("Rename") }
+                                                                                        },
+                                                                                        dismissButton = {
+                                                                                            TextButton(onClick = { renamingProject = null }) { Text("Cancel") }
                                                                                         })
                                                                                 }
                                                                                 if (showProjectDialog) {
@@ -1619,7 +1659,7 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                                                                                                                                                     },
                                                                                                                                                                                                                     showProfileRow = interEnabled,
                                                                                                                                                                                                                     // Edit path: no draft re-seed - the edit sheet seeds from the stored row.
-                                                        onPickProfile = { _, _ -> onPickEditProfile(editing.projectId) },
+                                                        onPickProfile = { _, _, _ -> onPickEditProfile(editing.projectId) },
                                                                                                                                                                                                                     onClearProfile = onClearEditProfile,
                                                                                             existing = editing,
                                                                                                         onUpdate = { updated ->
@@ -1673,7 +1713,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
          */
         @Composable
         private fun ProjectTaskCard(item: TodoItemEntity, onToggle: () -> Unit,
-                                    onSubtaskToggle: (Int) -> Unit, onClick: () -> Unit) {
+                                    onSubtaskToggle: (Int) -> Unit, onClick: () -> Unit,
+                                    mindMapTitle: String? = null) {
             val subtasks = decodeSubtasks(item.subtasks)
             val strike = TextDecoration.LineThrough
             Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
@@ -1688,6 +1729,11 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         Text(item.details, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Linked Mind Map profile: visible proof the pick was stored.
+                    if (mindMapTitle != null) {
+                        Text("Mind Map: $mindMapTitle", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
                     }
                     if (item.deadlineAt != null) {
                         Text("Deadline: " + SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(item.deadlineAt)),
@@ -1731,9 +1777,10 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                             showProfileRow: Boolean = false,
                             // Receives the sheet's current title + details so the caller can
                             // re-seed the sheet when navigation rebuilds it.
-                            onPickProfile: (String, String) -> Unit = { _, _ -> },
+                            onPickProfile: (String, String, Long?) -> Unit = { _, _, _ -> },
                             onClearProfile: () -> Unit = {},
-                            initialDetails: String = "") {
+                            initialDetails: String = "",
+                            projectId: Long? = null) {
     val isEditing = existing != null
     var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
     var startTime by remember { mutableLongStateOf(existing?.scheduledAt ?: day) }
@@ -1858,7 +1905,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                     // The row only navigates; composing the task never leaves the sheet.
                                     if (showProfileRow) {
                                         Row(verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile(title, detailsText) else onClearProfile() }) {
+                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile(title, detailsText, projectId) else onClearProfile() }) {
                                             Icon(Icons.Rounded.Hub, contentDescription = null,
                                                 modifier = Modifier.size(20.dp),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)

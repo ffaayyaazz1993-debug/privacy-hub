@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -24,8 +25,9 @@ import androidx.compose.material.icons.outlined.ListAlt
 fun ProjectPickScreen(onPick: (ProjectEntity) -> Unit, onBack: () -> Unit) {
     val repo = repository()
     // Mind Map profiles only: planner-only groupings are not mind maps.
-        val projects by repo.projects.observeMindMaps()
-            .collectAsState(initial = emptyList())
+            // The repository-level StateFlow is the same source the Mind Map tab
+            // renders from, so both screens can never disagree.
+            val projects by repo.observeMindMaps.collectAsStateWithLifecycle(emptyList())
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
