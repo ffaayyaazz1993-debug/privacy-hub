@@ -453,6 +453,12 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // Intra mode: the profile name is typed here, not derived from a node or project.
     // null means "not typed yet" -> falls back to the saved row name.
     var profileNameInput by remember { mutableStateOf<String?>(null) }
+    // The Planner → Focus journey: a task with Focus mode on already chose its
+    // project and itself on the way here, so the profile screen shows both
+    // instead of an empty picker row.
+    val plannerFocusTasks by repo.observeFocusTasks.collectAsStateWithLifecycle(emptyList())
+    val plannerProjects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
+    val plannerProjectNames = remember(plannerProjects) { plannerProjects.associate { it.id to it.title } }
     // Name the user types for the paused elapsed-time snapshot.
     var elapsedName by remember { mutableStateOf("") }
     // Floating action button position — draggable within profile bounds only.
@@ -734,17 +740,32 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                             color = MaterialTheme.colorScheme.primary, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     } else {
-                        IconButton(onClick = onChooseProject, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Outlined.ListAlt, contentDescription = "Choose a project",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp))
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Text(projectName.ifBlank { "Select project" },
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
+                                            // The Planner journey already picked the project and the task;
+                                            // show both here instead of sending the user back to a picker.
+                                            val journey = plannerFocusTasks.firstOrNull()
+                                            val journeyProject = journey?.projectId?.let { plannerProjectNames[it] }
+                                            if (journey != null && !journeyProject.isNullOrBlank() && projectName.isBlank()) {
+                                                Icon(Icons.Outlined.ListAlt, contentDescription = "Planner project",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("$journeyProject · ${journey.title}",
+                                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis)
+                                            } else {
+                                            IconButton(onClick = onChooseProject, modifier = Modifier.size(28.dp)) {
+                                                Icon(Icons.Outlined.ListAlt, contentDescription = "Choose a project",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp))
+                                            }
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(projectName.ifBlank { "Select project" },
+                                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
                     if (priority != NodePriority.NONE) {
                         Spacer(Modifier.width(4.dp))
                         PriorityPill(priority)
