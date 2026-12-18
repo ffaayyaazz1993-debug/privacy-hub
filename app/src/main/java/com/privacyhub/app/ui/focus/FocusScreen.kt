@@ -32,6 +32,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -507,6 +514,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // The dial reads hours : minutes now (regular clock face), not minutes : seconds.
     var focusHours by remember { mutableIntStateOf(0) }
         var focusMinutes by remember { mutableIntStateOf(25) }
+            val cs = MaterialTheme.colorScheme
                         var detoxEnabled by remember { mutableStateOf(false) }
                                                 var detoxProfileId by remember { mutableStateOf<Long?>(null) }
                                                 // Name of the detox profile actually guarding the running
@@ -1144,15 +1152,60 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     Button(onClick = { vm.resume() }, contentPadding = pad) { Text("Resume", maxLines = 1) }
                 }
             }
-            // Clear sits where Save used to: it drops the Planner journey
-                        // (task link + any running session) and the row falls back to
-                        // the Select Task picker. The profile itself auto-saves below.
-                        OutlinedButton(onClick = { vm.clearPlannerTask() }, contentPadding = pad) {
-                                            Text("Clear", maxLines = 1)
-                                        }
-                                    }
-                                    }
-
+            // A quick minutes entry where Clear used to sit: a small boxed numeric
+            // field (1-2 digits, up to 60) writing the same value as the dial's
+            // minute hand, so the field and the hand stay in sync.
+            Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            var minText by remember(profileId) {
+                mutableStateOf("%02d".format(focusMinutes.coerceIn(0, 60)))
+            }
+            var minFocused by remember { mutableStateOf(false) }
+            // Dial edits flow back in unless the user is typing right now.
+            LaunchedEffect(focusMinutes, minFocused) {
+                if (!minFocused) minText = "%02d".format(focusMinutes.coerceIn(0, 60))
+            }
+            val minValid = minText.toIntOrNull()?.let { it in 0..60 } ?: false
+            Box(Modifier.width(52.dp).height(32.dp)
+                .border(1.dp, if (minValid) cs.primary else cs.error,
+                    RoundedCornerShape(6.dp))
+                .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center) {
+                BasicTextField(
+                    value = minText,
+                    onValueChange = { raw ->
+                        // Digits only, at most two. A valid number (00-60) writes
+                        // straight through to the dial's minute hand.
+                        val digits = raw.filter { it.isDigit() }.take(2)
+                        minText = digits
+                        digits.toIntOrNull()?.let { v ->
+                            if (v in 0..60) focusMinutes = v
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.labelLarge.copy(
+                        textAlign = TextAlign.Center,
+                        color = cs.onSurface),
+                    cursorBrush = SolidColor(cs.primary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged {
+                            minFocused = it.isFocused
+                            // Leaving with an unusable entry snaps back to the
+                            // value the dial actually holds.
+                            if (!it.isFocused && minValid.not()) {
+                                minText = "%02d".format(focusMinutes.coerceIn(0, 60))
+                            }
+                        })
+            }
+            Text("MIN", style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant, maxLines = 1)
+            }
+                                                 }
+                }
                         Spacer(Modifier.height(8.dp))
         // Elapsed row — sits inside the scrollable flow, right after the action
                 // buttons, so it lands midway between the action row and the bottom of
