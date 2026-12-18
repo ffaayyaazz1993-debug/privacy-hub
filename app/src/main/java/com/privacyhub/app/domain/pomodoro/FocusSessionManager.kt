@@ -47,8 +47,9 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
 
     /** Multi-timer start: independent instances, but one live timer per profile. */
     suspend fun startTimer(name: String, projectId: Long, nodeId: Long, type: SessionType,
-                           plannedSeconds: Int, timerType: TimerType = TimerType.POMODORO,
-                           configJson: String = "", profileId: Long = 0L): Long {
+                               plannedSeconds: Int, timerType: TimerType = TimerType.POMODORO,
+                               configJson: String = "", profileId: Long = 0L,
+                               todoId: Long? = null): Long {
         // Restarting the same profile must retire its previous timer(s) first,
         // otherwise each Start tap leaks another RUNNING row and the dashboard
         // keeps showing a stale PAUSED timer that never restarts.
@@ -70,7 +71,8 @@ class FocusSessionManager(private val repo: FocusMapRepository) {
                 status = SessionStatus.RUNNING, accumulatedSeconds = 0, resumeTimestamp = now,
                 timerType = timerType, configJson = configJson, activeSeconds = 0, pausedSeconds = 0,
                 name = name.ifBlank { TimerMath.label(timerType) }, profileId = profileId,
-                createdAt = now, updatedAt = now,
+                                todoId = todoId,
+                                createdAt = now, updatedAt = now,
             )
         )
         if (type == SessionType.FOCUS) runCatching {

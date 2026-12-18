@@ -22,8 +22,12 @@ data class TimerConfig(
     val label: String = "",
     val profileId: Long = 0L,
     // Mind-map node this profile is pinned to. Elapsed records inherit it too,
-    // harmlessly. Null on legacy rows; gson ignores the missing key.
-    val nodeId: Long? = null,
+        // harmlessly. Null on legacy rows; gson ignores the missing key.
+        val nodeId: Long? = null,
+        // Planner task this profile is attached to (Focus inter): the "Select Task"
+        // journey writes it, the profile row shows "project · task", and Clear
+        // drops the task link plus the row. Null = no task attached.
+        val plannerTaskId: Long? = null,
     // True only for elapsed-time snapshots saved from the paused row. They are
     // activity records owned by a profile (profileId points at the owner), not
     // profiles themselves, so list UIs must never show them as profile cards.

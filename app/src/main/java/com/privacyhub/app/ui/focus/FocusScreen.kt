@@ -337,7 +337,7 @@ fun FocusScreen(onGoMaps: () -> Unit,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            TextButton(onClick = { vm.startTaskFocus(t.title, project) }) { Text("Start") }
+                            TextButton(onClick = { vm.startTaskFocus(t.id, t.title, project) }) { Text("Start") }
                         }
                     }
                 }
@@ -431,13 +431,18 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                        boundSessionId: Long = 0L,
                        pickedProject: ProjectEntity? = null,
                        onChooseProject: () -> Unit = {},
-                       selectionMode: FocusSelectionMode = FocusSelectionMode.NODE) {
+                                               // Select Task journey row: Focus Profile -> Planner To-do -> project -> task.
+                                               onChooseTask: () -> Unit = {},
+                                               taskPicked: com.privacyhub.app.data.db.TodoItemEntity? = null,
+                                              selectionMode: FocusSelectionMode = FocusSelectionMode.NODE) {
     // The id this screen acts on. Starts as the route argument (0 for a brand-new
     // profile) and is replaced by the real id as soon as an auto-save creates the
     // row, so the screen keeps showing the live timer instead of a dead one.
     var profileId by remember { mutableStateOf(initialProfileId) }
-    val repo = repository()
-    val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
+            val repo = repository()
+        val vm: FocusViewModel = viewModel(factory = viewModelFactory { initializer { FocusViewModel(repo) } })
+        // The Select Task / Clear journey acts on the profile row on screen.
+        LaunchedEffect(profileId) { if (profileId != 0L) vm.attachProfile(profileId) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val focusInter = settings.focusInterEnabled
     val activeTimers by vm.activeTimers.collectAsStateWithLifecycle()
@@ -652,7 +657,30 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
         NodePriority.from(node?.priority ?: 0)
     else NodePriority.from(cfgPriority)
     val effProjectId = pickedProject?.id?.takeIf { it != 0L } ?: savedPlannerId
-    val effProjectName = pickedProject?.title?.takeIf { it.isNotBlank() } ?: savedPlannerName
+        val effProjectName = pickedProject?.title?.takeIf { it.isNotBlank() } ?: savedPlannerName
+        // Auto-save: the Save button is gone, so every dial / toggle edit
+        // persists itself. Skipped until the row exists (a brand-new profile
+        // is created on its first Start, which stamps the id).
+        LaunchedEffect(profileId, mode, focusMinutes, focusSeconds,
+                       breakMinutes, breakSeconds, detoxEnabled, detoxProfileId) {
+            if (profileId == 0L) return@LaunchedEffect
+            val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
+                .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                      restSeconds = breakMinutes * 60 + breakSeconds,
+                      label = name,
+                      profileId = profileId,
+                      nodeId = node?.id,
+                      detoxEnabled = detoxEnabled,
+                      detoxProfileId = detoxProfileId,
+                      plannerProjectId = effProjectId,
+                      plannerProjectName = effProjectName)
+            vm.saveProfile(name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
+                mode, cfg, id = profileId)
+        }
+        // A task returned from the Planner picker links to this profile.
+        LaunchedEffect(taskPicked?.id) {
+            taskPicked?.let { vm.linkPlannerTask(it.id) }
+        }
     val effNodeId = node?.id ?: 0L
 
     // Back to the original top-to-bottom order the profile screen always had: the
@@ -715,15 +743,12 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(24.dp)) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back",
-                            modifier = Modifier.size(16.dp))
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(if (boundSessionId != 0L) name.ifBlank { "Timer" }
-                         else if (profileId == 0L) "New focus profile" else "Edit focus profile",
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                }
+                                    IconButton(onClick = onBack, modifier = Modifier.size(24.dp)) {
+                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Back",
+                                            modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                }
                 // Selection row: node picker (NODE), planner project picker (PROJECT),
                 // typed profile name (NONE — self-contained Intra Focus).
                 if (selectionMode != FocusSelectionMode.NONE) {
@@ -741,9 +766,11 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                             overflow = TextOverflow.Ellipsis)
                     } else {
                                             // The Planner journey already picked the project and the task;
-                                            // show both here instead of sending the user back to a picker.
-                                            val journey = plannerFocusTasks.firstOrNull()
-                                            val journeyProject = journey?.projectId?.let { plannerProjectNames[it] }
+                                                                                        // show both here instead of sending the user back to a picker.
+                                                                                        // Resolve through the profile's own attached task, so the
+                                                                                        // row shows exactly what Clear will drop.
+                                                                                        val journey = plannerFocusTasks.firstOrNull { it.id == loadedConfig?.plannerTaskId }
+                                                                                        val journeyProject = journey?.projectId?.let { plannerProjectNames[it] }
                                             if (journey != null && !journeyProject.isNullOrBlank() && projectName.isBlank()) {
                                                 Icon(Icons.Outlined.ListAlt, contentDescription = "Planner project",
                                                     tint = MaterialTheme.colorScheme.primary,
@@ -754,16 +781,21 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                                     color = MaterialTheme.colorScheme.primary, maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis)
                                             } else {
-                                            IconButton(onClick = onChooseProject, modifier = Modifier.size(28.dp)) {
-                                                Icon(Icons.Outlined.ListAlt, contentDescription = "Choose a project",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp))
+                                            // No journey yet: the row is a Select Task affordance that walks
+                                            // Planner's To-do -> project -> any task.
+                                            Row(Modifier.fillMaxWidth().clickable(onClick = onChooseTask),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(onClick = onChooseTask, modifier = Modifier.size(28.dp)) {
+                                                    Icon(Icons.Outlined.ListAlt, contentDescription = "Select Task",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp))
+                                                }
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(projectName.ifBlank { "Select Task" },
+                                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis)
                                             }
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(projectName.ifBlank { "Select project" },
-                                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary, maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                     if (priority != NodePriority.NONE) {
@@ -1107,31 +1139,14 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     Button(onClick = { vm.resume() }, contentPadding = pad) { Text("Resume", maxLines = 1) }
                 }
             }
-            // Save on the same line as the other actions — same padding
-            // so it stays aligned with Restart / Pause / Save.
-            Button(onClick = {
-                val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
-                          restSeconds = breakMinutes * 60 + breakSeconds,
-                          label = name,
-                          profileId = profileId,
-                          nodeId = node?.id,
-                          detoxEnabled = detoxEnabled,
-                          detoxProfileId = detoxProfileId,
-                          plannerProjectId = pickedProject?.id ?: savedPlannerId,
-                          plannerProjectName = pickedProject?.title ?: savedPlannerName)
-                // saveProfile (not saveCustomTimer) so a first-time save stamps
-                // the row with its real id and adopts this screen's unclaimed
-                // elapsed records instead of leaking them into other profiles.
-                vm.saveProfile(
-                    name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" },
-                    mode, cfg, id = profileId)
-                onBack()
-                            }, contentPadding = pad) {
-                                Text("Save", maxLines = 1)
-                            }
-                        }
-                        }
+            // Clear sits where Save used to: it drops the Planner journey
+                        // (task link + any running session) and the row falls back to
+                        // the Select Task picker. The profile itself auto-saves below.
+                        OutlinedButton(onClick = { vm.clearPlannerTask() }, contentPadding = pad) {
+                                            Text("Clear", maxLines = 1)
+                                        }
+                                    }
+                                    }
 
                         Spacer(Modifier.height(8.dp))
         // Elapsed row — sits inside the scrollable flow, right after the action

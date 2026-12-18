@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import com.privacyhub.app.domain.model.SessionStatus
+import com.privacyhub.app.domain.pomodoro.TimerMath
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -423,6 +425,10 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                   taskSheetDraftDetails: String = "",
                   taskSheetDraftProjectId: Long? = null,
                   taskSheetDraftFocusMode: Boolean = false,
+                  // Focus Profile "Select Task" journey: the Planner opens on the
+                  // To-do view and a task tap returns the row to the profile screen.
+                  taskPickMode: Boolean = false,
+                  onTaskPicked: (TodoItemEntity) -> Unit = {},
                   onEditPickProfile: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
@@ -442,12 +448,16 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
     val interEnabled = plannerSettings.plannerInterEnabled
     // Focus interop available: Focus inter on, single timer mode on.
     val focusAvailable = plannerSettings.focusInterEnabled && plannerSettings.focusSingleTimerEnabled
+    // Live Focus session (a timer started from a Planner task) so the task card
+    // can show its running timer.
+    val activeSession by repo.observeActiveSession.collectAsStateWithLifecycle(null)
     val plannerBlocked = !intraEnabled && !interEnabled
 
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     val timeFmt = remember(is24) { SimpleDateFormat(if (is24) "HH:mm" else "h:mm a", Locale.getDefault()) }
 
-    var viewOrdinal by rememberSaveable { mutableIntStateOf(PlannerView.MONTH.ordinal) }
+    // Task-pick journey (Focus Profile -> Select Task) opens straight on the To-do view.
+    var viewOrdinal by rememberSaveable { mutableIntStateOf(if (taskPickMode) PlannerView.TODO.ordinal else PlannerView.MONTH.ordinal) }
     val view = PlannerView.values()[viewOrdinal]
     var anchor by remember { mutableLongStateOf(dayStartOf(System.currentTimeMillis())) }
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -644,7 +654,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                                     onBlock = { detailId = it.id },
                                     onSlot = { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true })
                                 PlannerView.SCHEDULE -> ScheduleView(anchor, byDay, intraTasksByDay, ::displayTitle, timeFmt) { it }
-                                PlannerView.TODO -> TodoSection(repo, focusAvailable, scope, snackbar, intraEnabled, interEnabled,
+                                PlannerView.TODO -> TodoSection(repo, activeSession, focusAvailable, taskPickMode, onTaskPicked, scope, snackbar, intraEnabled, interEnabled,
                                                     editProfileId = sheetProfileId,
                                                                         editProfileTitle = projectTitle[sheetProfileId],
                                                                         onPickEditProfile = { _ -> onEditPickProfile() },
@@ -1324,8 +1334,14 @@ private fun ScheduleDayRow(day: Long, isToday: Boolean, hourLabelFmt: SimpleDate
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
+                            // Live Focus session started from a Planner task: the card of that
+                            // task shows a small running-timer chip (notification-style).
+                            activeSession: com.privacyhub.app.data.db.FocusSessionEntity? = null,
                             focusAvailable: Boolean = false,
-                        scope: kotlinx.coroutines.CoroutineScope,
+                            // Focus Profile "Select Task" journey: a task tap returns the row.
+                            taskPickMode: Boolean = false,
+                            onTaskPicked: (TodoItemEntity) -> Unit = {},
+                         scope: kotlinx.coroutines.CoroutineScope,
                         snackbar: SnackbarHostState,
                         intraEnabled: Boolean = true, interEnabled: Boolean = false,
                         onCreateTask: (String, Long?) -> Unit = { _, _ -> },
@@ -1334,7 +1350,16 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                         onPickEditProfile: (Long?) -> Unit = {},
                                                                         onClearEditProfile: () -> Unit = {},
                                                                         onEditStart: () -> Unit = {}) {
-                            // Intra mode keeps tasks local to Planner; inter mode treats Add as the
+    // One-second heartbeat so the running-timer chip on a task card ticks
+    // whenever the task owns the live Focus session.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(activeSession?.id) {
+        while (activeSession != null) {
+            nowMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    // Intra mode keeps tasks local to Planner; inter mode treats Add as the
                             // hub action that links a Mind Map profile. Inter wins when both are on.
                             val todos by repo.todos.observeAll().collectAsStateWithLifecycle(emptyList())
                             val allNodes by repo.nodes.observeAll().collectAsStateWithLifecycle(emptyList())
@@ -1461,6 +1486,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                 projectTasks.forEach { item ->
                                     ProjectTaskCard(item,
                                         mindMapTitle = if (item.mindMapId != null) mindMapTitles.value[item.mindMapId] else null,
+                                        runningLabel = if (activeSession?.todoId == item.id &&
+                                            activeSession.status == SessionStatus.RUNNING)
+                                            TimerMath.displayHms(TimerMath.elapsedSeconds(activeSession, nowMs)) else null,
                                         onToggle = {
                                             scope.launch {
                                                 repo.todos.update(item.copy(
@@ -1473,7 +1501,11 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                 repo.todos.update(item.copy(subtasks = toggleSubtaskJson(item.subtasks, idx)))
                                             }
                                         },
-                                        onClick = { selectedTodoId = item.id })
+                                        // Pick journey (Focus Profile -> Select Task): the
+                                        // tap returns the row; normal flow opens the detail.
+                                        onClick = {
+                                            if (taskPickMode) onTaskPicked(item) else selectedTodoId = item.id
+                                        })
                                 }
                             }
                         }
@@ -1657,6 +1689,9 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
 
                     // Edit sheet: same TaskCreateSheet pre-filled, updates the stored row.
                                         editingTodo?.let { editing ->
+                                            // Local mirror of the stored flag: the DB write must not
+                                            // be the only state change or the switch never moves.
+                                            var editFocusMode by remember(editing.id) { mutableStateOf(editing.focusMode) }
                                                                                                                                 TaskCreateSheet(
                                                                                             day = editing.scheduledAt ?: dayStartOf(System.currentTimeMillis()),
                                                                                             withDate = true,
@@ -1673,8 +1708,11 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                                                                                                                                                     },
                                                                                                                                                                                                                     showProfileRow = interEnabled,
                                                                                                                                                                                                                     showFocusRow = focusAvailable,
-                                                                                                                                                                                                                    focusModeOn = editing.focusMode,
-                                                                                                                                                                                                                    onFocusModeChange = { on -> scope.launch { repo.setTaskFocusMode(editing.id, on) } },
+                                                                                                                                                                                                                    focusModeOn = editFocusMode,
+                                                                                                                                                                                                                    onFocusModeChange = { on ->
+                                                                                                                                                                                                                        editFocusMode = on
+                                                                                                                                                                                                                        scope.launch { repo.setTaskFocusMode(editing.id, on) }
+                                                                                                                                                                                                                    },
                                                                                                                                                                                                                     // Edit path: no draft re-seed - the edit sheet seeds from the stored row.
                                                         onPickProfile = { _, _, _, _ -> onPickEditProfile(editing.projectId) },
                                                                                                                                                                                                                     onClearProfile = onClearEditProfile,
@@ -1731,7 +1769,8 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
         @Composable
         private fun ProjectTaskCard(item: TodoItemEntity, onToggle: () -> Unit,
                                     onSubtaskToggle: (Int) -> Unit, onClick: () -> Unit,
-                                    mindMapTitle: String? = null) {
+                                    mindMapTitle: String? = null,
+                                    runningLabel: String? = null) {
             val subtasks = decodeSubtasks(item.subtasks)
             val strike = TextDecoration.LineThrough
             Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
@@ -1746,6 +1785,17 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                         Text(item.details, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Running Focus timer for this task (small notification-style chip).
+                    if (runningLabel != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 2.dp)) {
+                            Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Focus running · $runningLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                     // Linked Mind Map profile: visible proof the pick was stored.
                     if (mindMapTitle != null) {

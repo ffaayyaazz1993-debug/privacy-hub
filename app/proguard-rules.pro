@@ -10,6 +10,9 @@
 
 # Gson: reflectively bound models
 -keep class com.privacyhub.app.data.db.** { *; }
+# TimerConfig is gson-serialized into stored rows: its field names must stay
+# stable across release builds or old rows crash on parse (type mismatch).
+-keep class com.privacyhub.app.domain.model.** { *; }
 -keep class com.privacyhub.app.data.export.BackupManager$Backup { *; }
 -keep class com.google.gson.** { *; }
 # Belt-and-braces for any future anonymous TypeToken subclass: R8 full mode

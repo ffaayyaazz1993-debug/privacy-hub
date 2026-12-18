@@ -110,6 +110,10 @@ fun FocusMapApp() {
                 // Focus-mode switch state rides with the draft the same way.
                 var taskSheetDraftFocusMode by remember { mutableStateOf(false) }
     var pickReturnRoute by remember { mutableStateOf(Routes.FOCUS) }
+    // Focus Profile "Select Task" journey: the Planner opens in task-pick mode
+    // and returns the chosen task row to the profile screen.
+    var pickingTaskForProfile by remember { mutableStateOf(false) }
+    var pickedTaskForProfile by remember { mutableStateOf<com.privacyhub.app.data.db.TodoItemEntity?>(null) }
     val focusSelectionMode = when {
         // Inter wins when both are on: project selection + Detox is the richer mode.
         settings.focusInterEnabled -> FocusSelectionMode.PROJECT
@@ -213,10 +217,16 @@ fun FocusMapApp() {
                                 onChooseNode = {},
                                 pickedNode = null,
                                 pickedProject = pickedProject,
-                                onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
-                                selectionMode = focusSelectionMode)
-                        }
-                    } else {
+                                                                onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
+                                                                onChooseTask = {
+                                                                    pickedTaskForProfile = null
+                                                                    pickingTaskForProfile = true
+                                                                    nav.navigate(Routes.PLANNER)
+                                                                },
+                                                                taskPicked = pickedTaskForProfile,
+                                                                selectionMode = focusSelectionMode)
+                                                        }
+                                                    } else {
                     FocusScreen(onGoMaps = { nav.navigate(Routes.MAPS) },
                         onChooseNode = {
                             pickReturnRoute = Routes.FOCUS
@@ -249,9 +259,15 @@ fun FocusMapApp() {
                         },
                         pickedNode = pickedNode,
                         pickedProject = pickedProject,
-                        onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
-                        selectionMode = focusSelectionMode)
-                } }
+                                                onChooseProject = { pickedProject = null; nav.navigate(Routes.PROJECT_PICK) },
+                                                onChooseTask = {
+                                                    pickedTaskForProfile = null
+                                                    pickingTaskForProfile = true
+                                                    nav.navigate(Routes.PLANNER)
+                                                },
+                                                taskPicked = pickedTaskForProfile,
+                                                selectionMode = focusSelectionMode)
+                                        } }
                 composable(
                     route = Routes.FOCUS_PROFILE_EDIT,
                     arguments = listOf(navArgument("profileId") { type = NavType.LongType })
@@ -320,6 +336,12 @@ fun FocusMapApp() {
                                                                                                                                                                                                                                                                                                                         taskSheetDraftDetails = taskSheetDraftDetails,
                                                                                                                                                                                                                                                                                                                         taskSheetDraftProjectId = taskSheetDraftProjectId,
                                                                                                                                                                                                                                                                                                                                                                                                         taskSheetDraftFocusMode = taskSheetDraftFocusMode,
+                                                                    taskPickMode = pickingTaskForProfile,
+                                                                    onTaskPicked = { task ->
+                                                                        pickedTaskForProfile = task
+                                                                        pickingTaskForProfile = false
+                                                                        nav.popBackStack()
+                                                                    },
                                                                                                                                                                                                                                                                                                                                                                                                         onPickProfile = { t, d, pid, focus ->
                                                                                                                                                                                                                                                                                                                                                                                                             taskSheetDraftTitle = t
                                                                                                                                                                                                                                                                                                                                                                                                             taskSheetDraftDetails = d

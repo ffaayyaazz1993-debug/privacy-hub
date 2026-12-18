@@ -40,6 +40,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
+    // The profile the profile screen is currently editing: the Select Task /
+    // Clear journey attaches a Planner task to this profile's own row.
+    val attachedProfileId = MutableStateFlow<Long?>(null)
+
+    /** Called by the profile screen so link/clear act on the right profile. */
+    fun attachProfile(profileId: Long) { attachedProfileId.value = profileId }
     private val app get() = FocusMapApplication.instance
     private val manager = FocusSessionManager(repo)
 
@@ -48,6 +54,14 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         viewModelScope.launch { runCatching { manager.setSessionDetox(sessionId, enabled, profileId) } }
     }
     private val gson = Gson()
+    // Legacy/odd config rows must never crash the journey: gson type mismatches
+    // (an old boolean where a long is expected) parse to null instead.
+    private fun parseConfig(json: String): TimerConfig? = try {
+        gson.fromJson(json, TimerConfig::class.java)
+    } catch (e: Exception) { null }
+    private fun writeConfig(cfg: TimerConfig): String = runCatching {
+        gson.toJson(cfg)
+    }.getOrDefault("{}")
 
     // Repo-level warm cache: survives this VM's death (tab switches) and replays
     // the last value instantly on re-entry — same speed treatment as Planner.
@@ -230,20 +244,65 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
          * session name; the single-timer lock in startTimerInternal blocks
          * anything else that tries to start while it runs.
          */
-        fun startTaskFocus(taskTitle: String, projectTitle: String?) {
-            val name = if (projectTitle.isNullOrBlank()) taskTitle else "$taskTitle · $projectTitle"
-            startTimer(TimerType.STOPWATCH, projectId = 0L, nodeId = 0L, plannedSeconds = 0,
-                sessionName = name)
-        }
+        fun startTaskFocus(todoId: Long, taskTitle: String, projectTitle: String?) {
+                        val name = if (projectTitle.isNullOrBlank()) taskTitle else "$taskTitle · $projectTitle"
+                        startTimer(TimerType.STOPWATCH, projectId = 0L, nodeId = 0L, plannedSeconds = 0,
+                            sessionName = name, todoId = todoId)
+                    }
+
+                /**
+                 * Link a Planner task to this profile (picked via the profile screen's
+                 * Select Task row). Focus mode on the task mirrors it back.
+                 */
+                fun linkPlannerTask(todoId: Long) {
+                                            viewModelScope.launch {
+                                                repo.setTaskFocusMode(todoId, true)
+                                                // Mirror the link in the profile's own config: the screen's
+                                                // journey row and Clear both resolve through this id, so the
+                                                // profile knows exactly which task is attached to it.
+                                                val pid = attachedProfileId.value ?: return@launch
+                                                val t = repo.customTimer(pid) ?: return@launch
+                                                val cfg = parseConfig(t.configJson) ?: TimerConfig()
+                                                repo.saveCustomTimer(t.copy(configJson = writeConfig(cfg.copy(plannerTaskId = todoId))))
+                                            }
+                                        }
+
+                        /**
+                         * Clear button: drop this profile's attached Planner task - the task
+                         * loses its Focus mode and any running session it started ends. The
+                         * row falls back to the task picker so a new one can be chosen.
+                         */
+                        fun clearPlannerTask() {
+                            viewModelScope.launch {
+                                val taskId = attachedPlannerTaskId() ?: return@launch
+                                val active = repo.observeActiveSession.value
+                                if (active != null && active.todoId == taskId) stop()
+                                repo.setTaskFocusMode(taskId, false)
+                                // Drop the profile-side link too, or the row still resolves it.
+                                attachedProfileId.value?.let { pid ->
+                                    val t = repo.customTimer(pid) ?: return@let
+                                    val cfg = parseConfig(t.configJson) ?: TimerConfig()
+                                    repo.saveCustomTimer(t.copy(configJson = writeConfig(cfg.copy(plannerTaskId = null))))
+                                }
+                            }
+                        }
+
+                        /** The task attached to the profile currently on screen, if any. */
+                        private suspend fun attachedPlannerTaskId(): Long? {
+                            val pid = attachedProfileId.value ?: return null
+                                        val t = repo.customTimer(pid) ?: return null
+                                        val cfg = parseConfig(t.configJson)
+                                        return cfg?.plannerTaskId
+                        }
 
         fun startTimer(type: TimerType, projectId: Long, nodeId: Long, plannedSeconds: Int,
-                       config: TimerConfig = TimerConfig(), sessionName: String = type.name,
-                       profileId: Long = 0L) {
-        viewModelScope.launch {
-            startTimerInternal(type, projectId, nodeId, plannedSeconds, config, sessionName,
-                profileId, SessionType.FOCUS)
-        }
-    }
+                               config: TimerConfig = TimerConfig(), sessionName: String = type.name,
+                               profileId: Long = 0L, todoId: Long? = null) {
+                viewModelScope.launch {
+                    startTimerInternal(type, projectId, nodeId, plannedSeconds, config, sessionName,
+                        profileId, SessionType.FOCUS, todoId = todoId)
+                }
+            }
 
     /**
      * Pomodoro-style short break for one profile. Counts DOWN from the user's
@@ -283,9 +342,10 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
     }
 
     private suspend fun startTimerInternal(type: TimerType, projectId: Long, nodeId: Long,
-                                           plannedSeconds: Int, config: TimerConfig,
-                                           sessionName: String, profileId: Long,
-                                           sessionType: SessionType) {
+                                               plannedSeconds: Int, config: TimerConfig,
+                                               sessionName: String, profileId: Long,
+                                               sessionType: SessionType,
+                                               todoId: Long? = null) {
         if (blockIfSingleTimerBusy()) return
         // Every mode writes its config, not just INTERVAL/CUSTOM.
         // is the only place FocusSessionManager can read the detox link back from,
@@ -302,7 +362,8 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
             repo.profileById(config.detoxProfileId!!)?.durationMinutes else null
         val effectivePlanned = linkedMinutes?.takeIf { it > 0 }?.times(60) ?: plannedSeconds
         manager.startTimer(sessionName.ifBlank { type.name }, projectId, nodeId, sessionType,
-            effectivePlanned, type, gson.toJson(config), profileId = profileId)
+                    effectivePlanned, type, gson.toJson(config), profileId = profileId,
+                    todoId = todoId)
         FocusSessionService.start(app)
     }
 

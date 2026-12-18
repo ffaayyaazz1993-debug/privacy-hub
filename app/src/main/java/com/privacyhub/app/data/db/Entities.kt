@@ -93,7 +93,9 @@ data class FocusSessionEntity(
     // Multi-timer identity: a session row is one independent timer instance.
     val name: String = "",
     @ColumnInfo(defaultValue = "0") val profileId: Long = 0L,
-    val createdAt: Long = 0L,
+        // Planner task this timer was started from (interop), null = other source.
+        val todoId: Long? = null,
+        val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
 )
 
