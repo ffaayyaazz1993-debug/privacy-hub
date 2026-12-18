@@ -72,6 +72,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.MoreVert
@@ -308,7 +309,42 @@ fun FocusScreen(onGoMaps: () -> Unit,
                     Spacer(Modifier.height(10.dp))
                     UnlinkedSessionCard(row = row, onClick = { onOpenSession(row.id) })
                 }
-                if (profileEntries.isEmpty() && unlinkedRows.isEmpty() && s == null && shownNode != null) {
+                // Planner interop: tasks with Focus mode on surface here in single timer
+        // mode - task name with its project name, tap starts the single timer.
+        val singleTimer = settings.focusSingleTimerEnabled && !settings.focusMultiTimerEnabled
+        val focusTasks by repo.observeFocusTasks.collectAsStateWithLifecycle(emptyList())
+        val allProjects by repo.projects.observeAll().collectAsStateWithLifecycle(emptyList())
+        val projectNames = remember(allProjects) { allProjects.associate { it.id to it.title } }
+        if (focusInter && singleTimer && focusTasks.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Planner tasks", style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold)
+                    focusTasks.forEach { t ->
+                        val project = t.projectId?.let { projectNames[it] }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (!project.isNullOrBlank()) {
+                                    Text(project, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            TextButton(onClick = { vm.startTaskFocus(t.title, project) }) { Text("Start") }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (profileEntries.isEmpty() && unlinkedRows.isEmpty() && s == null && shownNode != null) {
             Spacer(Modifier.height(16.dp))
                         // The running session lives here on the dashboard: its card carries the
                                     // pomodoro counter line, and the dismiss button stops it.

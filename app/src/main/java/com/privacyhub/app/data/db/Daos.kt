@@ -190,6 +190,9 @@ interface TodoItemDao {
     // has no FK cascade, so the delete must be explicit.
     @Query("DELETE FROM todo_items WHERE projectId = :projectId") suspend fun deleteByProject(projectId: Long)
     @Query("DELETE FROM todo_items WHERE done = 1") suspend fun deleteDone()
+    // Focus-mode tasks for the Focus section's single timer list (not done yet).
+    @Query("SELECT * FROM todo_items WHERE focusMode = 1 AND done = 0 ORDER BY CASE WHEN deadlineAt IS NULL THEN 1 ELSE 0 END, deadlineAt")
+    fun observeFocusMode(): Flow<List<TodoItemEntity>>
     @Query("SELECT * FROM todo_items WHERE id = :id") suspend fun get(id: Long): TodoItemEntity?
     @Query("SELECT * FROM todo_items") suspend fun getAll(): List<TodoItemEntity>
 }

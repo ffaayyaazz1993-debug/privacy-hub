@@ -582,9 +582,12 @@ data class TodoItemEntity(
     // Subtasks as JSON [{"t":"text","d":done}, ...]; blank = none.
         val subtasks: String = "",
         // Linked Mind Map profile (the project's mind map picked from the profile
-        // list, not a single node). Null = none.
-        val mindMapId: Long? = null,
-    )
+                // list, not a single node). Null = none.
+                val mindMapId: Long? = null,
+                // Focus mode on: the task shows up in the Focus section's single timer
+                // list when interoperability is active there. Off by default.
+                @ColumnInfo(defaultValue = "0") val focusMode: Boolean = false,
+            )
 
 /** User-created task list (Google Calendar's "My Tasks" list). */
 @Entity(tableName = "task_lists")

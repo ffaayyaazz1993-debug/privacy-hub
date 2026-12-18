@@ -224,9 +224,21 @@ class FocusViewModel(private val repo: FocusMapRepository) : ViewModel() {
         else runCatching { gson.fromJson(s.lapsJson, Array<Long>::class.java)?.toList() ?: emptyList() }.getOrDefault(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun startTimer(type: TimerType, projectId: Long, nodeId: Long, plannedSeconds: Int,
-                   config: TimerConfig = TimerConfig(), sessionName: String = type.name,
-                   profileId: Long = 0L) {
+    /**
+         * Start a Focus single-timer session from a Planner task (interop).
+         * One stopwatch with the task (and its project if it has one) as the
+         * session name; the single-timer lock in startTimerInternal blocks
+         * anything else that tries to start while it runs.
+         */
+        fun startTaskFocus(taskTitle: String, projectTitle: String?) {
+            val name = if (projectTitle.isNullOrBlank()) taskTitle else "$taskTitle · $projectTitle"
+            startTimer(TimerType.STOPWATCH, projectId = 0L, nodeId = 0L, plannedSeconds = 0,
+                sessionName = name)
+        }
+
+        fun startTimer(type: TimerType, projectId: Long, nodeId: Long, plannedSeconds: Int,
+                       config: TimerConfig = TimerConfig(), sessionName: String = type.name,
+                       profileId: Long = 0L) {
         viewModelScope.launch {
             startTimerInternal(type, projectId, nodeId, plannedSeconds, config, sessionName,
                 profileId, SessionType.FOCUS)

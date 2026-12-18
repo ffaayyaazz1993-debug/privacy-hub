@@ -73,6 +73,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AccessAlarm
@@ -415,12 +416,13 @@ private fun lanesFor(day: List<PlannedSessionEntity>): Map<Long, Pair<Int, Int>>
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, String, Long?) -> Unit = { _, _, _ -> },
+fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, String, Long?, Boolean) -> Unit = { _, _, _, _ -> },
                   onConsumePickedProfile: () -> Unit = {},
                   reopenTaskSheet: Boolean = false,
                   taskSheetDraftTitle: String = "",
                   taskSheetDraftDetails: String = "",
                   taskSheetDraftProjectId: Long? = null,
+                  taskSheetDraftFocusMode: Boolean = false,
                   onEditPickProfile: () -> Unit = {}) {
     val repo = repository()
     val context = LocalContext.current
@@ -438,6 +440,8 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
         .collectAsStateWithLifecycle(UserSettingsEntity())
     val intraEnabled = plannerSettings.plannerIntraEnabled
     val interEnabled = plannerSettings.plannerInterEnabled
+    // Focus interop available: Focus inter on, single timer mode on.
+    val focusAvailable = plannerSettings.focusInterEnabled && plannerSettings.focusSingleTimerEnabled
     val plannerBlocked = !intraEnabled && !interEnabled
 
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
@@ -455,6 +459,8 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
     var sheetInitialTitle by remember { mutableStateOf("") }
     var sheetInitialDetails by remember { mutableStateOf("") }
     var sheetProjectId by remember { mutableStateOf<Long?>(null) }
+    // Focus-mode switch of the task sheet (Focus section single timer list).
+    var sheetFocusMode by remember { mutableStateOf(false) }
     // Mind Map profile chosen for the task being composed (0 = none, -1 = cleared).
         // The sheet is always the first step; only its "Mind Map profile" row opens
         // the profile list, so a task is fully composed before any navigation.
@@ -478,6 +484,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                 sheetInitialTitle = taskSheetDraftTitle
                 sheetInitialDetails = taskSheetDraftDetails
                 sheetProjectId = taskSheetDraftProjectId
+                sheetFocusMode = taskSheetDraftFocusMode
                 sheetOpen = true
                 onConsumePickedProfile()
             }
@@ -637,7 +644,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                                     onBlock = { detailId = it.id },
                                     onSlot = { sheetDay = it; sheetWithDate = true; sheetInitialTitle = ""; sheetOpen = true })
                                 PlannerView.SCHEDULE -> ScheduleView(anchor, byDay, intraTasksByDay, ::displayTitle, timeFmt) { it }
-                                PlannerView.TODO -> TodoSection(repo, scope, snackbar, intraEnabled, interEnabled,
+                                PlannerView.TODO -> TodoSection(repo, focusAvailable, scope, snackbar, intraEnabled, interEnabled,
                                                     editProfileId = sheetProfileId,
                                                                         editProfileTitle = projectTitle[sheetProfileId],
                                                                         onPickEditProfile = { _ -> onEditPickProfile() },
@@ -740,8 +747,11 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                                                                                 profileId = sheetProfileId,
                                                                                 profileTitle = projectTitle[sheetProfileId],
                                                                                 showProfileRow = interEnabled,
-                                                                                onPickProfile = { t, d, pid -> onPickProfile(t, d, pid) },
-                                                                                                                                                                onClearProfile = { sheetProfileId = 0L },
+                                                                                                                                                                showFocusRow = focusAvailable,
+                                                                                                                                                                focusModeOn = sheetFocusMode,
+                                                                                                                                                                onFocusModeChange = { sheetFocusMode = it },
+                                                                                                                                                                onPickProfile = { t, d, pid, focus -> onPickProfile(t, d, pid, focus) },
+                                                                                                                                    onClearProfile = { sheetProfileId = 0L },
                                                                                                                                                                 projectId = sheetProjectId,
                                 onSave = { title, startTime, endTime, details, subtasks, profileId ->
                                                                                                     scope.launch {
@@ -750,6 +760,7 @@ fun PlannerScreen(pickedProfile: ProjectEntity? = null, onPickProfile: (String, 
                                                                                                             details = details, listId = 1L,
                                                                                                             projectId = sheetProjectId,
                                                                                                             mindMapId = if (profileId > 0L) profileId else null,
+                                                                                                            focusMode = sheetFocusMode,
                                                                                                             subtasks = subtasks))
                                                                                                     }
                                                                                                     sheetOpen = false
@@ -1313,6 +1324,7 @@ private fun ScheduleDayRow(day: Long, isToday: Boolean, hourLabelFmt: SimpleDate
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
+                            focusAvailable: Boolean = false,
                         scope: kotlinx.coroutines.CoroutineScope,
                         snackbar: SnackbarHostState,
                         intraEnabled: Boolean = true, interEnabled: Boolean = false,
@@ -1660,8 +1672,11 @@ private fun TodoSection(repo: com.privacyhub.app.data.repo.FocusMapRepository,
                                                                                                                                                                                                                         else -> mindMapTitles.value[editing.mindMapId ?: 0L]
                                                                                                                                                                                                                     },
                                                                                                                                                                                                                     showProfileRow = interEnabled,
+                                                                                                                                                                                                                    showFocusRow = focusAvailable,
+                                                                                                                                                                                                                    focusModeOn = editing.focusMode,
+                                                                                                                                                                                                                    onFocusModeChange = { on -> scope.launch { repo.setTaskFocusMode(editing.id, on) } },
                                                                                                                                                                                                                     // Edit path: no draft re-seed - the edit sheet seeds from the stored row.
-                                                        onPickProfile = { _, _, _ -> onPickEditProfile(editing.projectId) },
+                                                        onPickProfile = { _, _, _, _ -> onPickEditProfile(editing.projectId) },
                                                                                                                                                                                                                     onClearProfile = onClearEditProfile,
                                                                                             existing = editing,
                                                                                                         onUpdate = { updated ->
@@ -1777,9 +1792,14 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                             profileId: Long = 0L,
                             profileTitle: String? = null,
                             showProfileRow: Boolean = false,
+                            // Focus interop available: the sheet offers the Focus mode row
+                            // (Focus section on, single timer on, Focus inter on).
+                            showFocusRow: Boolean = false,
+                            focusModeOn: Boolean = false,
+                            onFocusModeChange: (Boolean) -> Unit = {},
                             // Receives the sheet's current title + details so the caller can
                             // re-seed the sheet when navigation rebuilds it.
-                            onPickProfile: (String, String, Long?) -> Unit = { _, _, _ -> },
+                            onPickProfile: (String, String, Long?, Boolean) -> Unit = { _, _, _, _ -> },
                             onClearProfile: () -> Unit = {},
                             initialDetails: String = "",
                             projectId: Long? = null) {
@@ -1907,7 +1927,7 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                     // The row only navigates; composing the task never leaves the sheet.
                                     if (showProfileRow) {
                                         Row(verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile(title, detailsText, projectId) else onClearProfile() }) {
+                                            modifier = Modifier.fillMaxWidth().clickable { if (profileId == 0L) onPickProfile(title, detailsText, projectId, focusModeOn) else onClearProfile() }) {
                                             Icon(Icons.Rounded.Hub, contentDescription = null,
                                                 modifier = Modifier.size(20.dp),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1921,6 +1941,24 @@ private fun TaskCreateSheet(day: Long, withDate: Boolean, initialTitle: String,
                                             Text(if (profileId > 0L) "Clear" else "Choose",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    // Focus mode: surfaces the task in the Focus section's
+                                    // single timer list (Focus interop + single timer).
+                                    if (showFocusRow) {
+                                        Row(verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                                            Icon(Icons.Rounded.Timer, contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Focus mode", style = MaterialTheme.typography.bodyMedium)
+                                                Text(if (focusModeOn) "Shows in Focus single timer" else "Off",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Switch(checked = focusModeOn, onCheckedChange = onFocusModeChange)
                                         }
                                     }
                         Spacer(Modifier.height(16.dp))

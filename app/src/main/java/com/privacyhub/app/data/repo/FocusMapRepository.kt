@@ -89,8 +89,12 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
         planned.observeAll()
             .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val observeScheduledTasks: StateFlow<List<com.privacyhub.app.data.db.TodoItemEntity>> =
-        todos.observeScheduled()
-            .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            todos.observeScheduled()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        // Focus-mode tasks shown in the Focus section's single timer list.
+        val observeFocusTasks: StateFlow<List<com.privacyhub.app.data.db.TodoItemEntity>> =
+            todos.observeFocusMode()
+                .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val observeActiveSession: StateFlow<FocusSessionEntity?> =
         sessions.observeActive()
             .stateIn(cacheScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -208,6 +212,12 @@ class FocusMapRepository(private val db: FocusMapDatabase) {
 
     suspend fun ensureSettings() {
         if (settings.get() == null) settings.upsert(UserSettingsEntity())
+    }
+
+    /** Flip a task's Focus-mode flag (the Focus section single timer list). */
+    suspend fun setTaskFocusMode(todoId: Long, enabled: Boolean) {
+        val t = todos.get(todoId) ?: return
+        todos.update(t.copy(focusMode = enabled))
     }
 
     /** Create a project with a root node of the same title; returns the project id. */
