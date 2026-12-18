@@ -504,8 +504,9 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     // Per-profile durations: the user picks the focus and break lengths here and
     // they are saved into this profile's own config, independent of the global
     // Settings sliders (which remain the fallback for a never-saved profile).
-    var focusMinutes by remember { mutableIntStateOf(25) }
-        var focusSeconds by remember { mutableIntStateOf(0) }
+    // The dial reads hours : minutes now (regular clock face), not minutes : seconds.
+    var focusHours by remember { mutableIntStateOf(0) }
+        var focusMinutes by remember { mutableIntStateOf(25) }
                         var detoxEnabled by remember { mutableStateOf(false) }
                                                 var detoxProfileId by remember { mutableStateOf<Long?>(null) }
                                                 // Name of the detox profile actually guarding the running
@@ -564,8 +565,9 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     mode = t.timerType
                     loadedConfig = cfg
                     if (cfg.workSeconds > 0) {
-                        focusMinutes = (cfg.workSeconds / 60).coerceIn(0, 60)
-                        focusSeconds = cfg.workSeconds % 60
+                        // The dial now reads hours : minutes (regular clock face).
+                        focusHours = (cfg.workSeconds / 3600).coerceIn(0, 24)
+                        focusMinutes = ((cfg.workSeconds % 3600) / 60).coerceIn(0, 59)
                     }
                     if (cfg.restSeconds > 0) {
                                             breakMinutes = (cfg.restSeconds / 60).coerceIn(0, 60)
@@ -579,8 +581,8 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                                     } else {
                 loadedConfig = TimerConfig(workSeconds = settings.focusDurationSeconds,
                     restSeconds = settings.shortBreakSeconds, rounds = 1)
-                focusMinutes = (settings.focusDurationSeconds / 60).coerceIn(0, 60)
-                focusSeconds = settings.focusDurationSeconds % 60
+                focusHours = (settings.focusDurationSeconds / 3600).coerceIn(0, 24)
+                focusMinutes = ((settings.focusDurationSeconds % 3600) / 60).coerceIn(0, 59)
                 breakMinutes = (settings.shortBreakSeconds / 60).coerceIn(0, 60)
                 breakSeconds = settings.shortBreakSeconds % 60
             }
@@ -661,11 +663,11 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
         // Auto-save: the Save button is gone, so every dial / toggle edit
         // persists itself. Skipped until the row exists (a brand-new profile
         // is created on its first Start, which stamps the id).
-        LaunchedEffect(profileId, mode, focusMinutes, focusSeconds,
+        LaunchedEffect(profileId, mode, focusHours, focusMinutes,
                        breakMinutes, breakSeconds, detoxEnabled, detoxProfileId) {
             if (profileId == 0L) return@LaunchedEffect
             val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                .copy(workSeconds = focusHours * 3600 + focusMinutes,
                       restSeconds = breakMinutes * 60 + breakSeconds,
                       label = name,
                       profileId = profileId,
@@ -849,7 +851,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                                 cfgPriority = p.value
                                                 if (profileId != 0L) {
                                                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1)).copy(
-                                                        workSeconds = focusMinutes * 60 + focusSeconds,
+                                                        workSeconds = focusHours * 3600 + focusMinutes,
                                                         restSeconds = breakMinutes * 60 + breakSeconds,
                                                         label = name, priority = p.value,
                                                         detoxEnabled = detoxEnabled,
@@ -933,14 +935,15 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         // at its own setpoint (5:00 by default), the user rotates the hands
                         // to change it, and the hands sweep down to 00 while it runs.
                         val restAtZero = dialTarget == "Focus" && mode == TimerType.STOPWATCH
+        // Focus tab drives hours : minutes; the Short break tab stays minutes : seconds.
         val dialMinutes = when {
             restAtZero -> 0
-            dialTarget == "Focus" -> focusMinutes
+            dialTarget == "Focus" -> focusHours
             else -> breakMinutes
         }
         val dialSeconds = when {
             restAtZero -> 0
-            dialTarget == "Focus" -> focusSeconds
+            dialTarget == "Focus" -> focusMinutes
             else -> breakSeconds
         }
         RotaryDurationDial(
@@ -948,10 +951,10 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             seconds = dialSeconds,
             interactive = !restAtZero,
             onMinutes = { value ->
-                if (dialTarget == "Focus") focusMinutes = value else breakMinutes = value
+                if (dialTarget == "Focus") focusHours = value else breakMinutes = value
             },
             onSeconds = { value ->
-                if (dialTarget == "Focus") focusSeconds = value else breakSeconds = value
+                if (dialTarget == "Focus") focusMinutes = value else breakSeconds = value
             },
             clock = vm.timer,
                         live = linked != null,
@@ -964,6 +967,8 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         // to 00. Ascent keeps the count-up face.
                         countdown = dialTarget == "Short break" ||
                             (dialTarget == "Focus" && mode == TimerType.COUNTDOWN),
+                        // Focus tab = hours:minutes clock face; break tab = minutes:seconds.
+                        secondsMode = dialTarget == "Focus",
                         dialSize = 280.dp)
         Spacer(Modifier.height(2.dp))
         Text("Save keeps these numbers on this profile.",
@@ -987,7 +992,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 val planned = when {
                     dialTarget == "Focus" && mode == TimerType.STOPWATCH ->
                         (detoxMinutes ?: 0) * 60
-                    else -> focusMinutes * 60 + focusSeconds
+                    else -> focusHours * 3600 + focusMinutes
                 }
                 // Focus <-> Detox link. Between the dial and the timer actions, so the
                 // user toggles Detox on and picks a profile BEFORE starting the clock.
@@ -1040,7 +1045,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                                                                                         // exist before a break can attach to it.
                                                                                         val saveName = name.ifBlank { "Focus ${settings.focusDurationSeconds / 60}m" }
                                                                                         val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                                                                                            .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                                                                                            .copy(workSeconds = focusHours * 3600 + focusMinutes,
                                                                                                   restSeconds = plannedBreak,
                                                                                                   label = name, nodeId = node?.id,
                                                                                                   plannerProjectId = effProjectId,
@@ -1082,7 +1087,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     Toast.makeText(startCtx, "Pick a node first", Toast.LENGTH_SHORT).show()
                 } else {
                 val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                    .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                    .copy(workSeconds = focusHours * 3600 + focusMinutes,
                           restSeconds = breakMinutes * 60 + breakSeconds,
                           label = name,
                           nodeId = node?.id,
@@ -1120,7 +1125,7 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 // the profile's own focus timer on the same node.
                 OutlinedButton(onClick = {
                     val cfg = (loadedConfig ?: TimerConfig(rounds = 1))
-                        .copy(workSeconds = focusMinutes * 60 + focusSeconds,
+                        .copy(workSeconds = focusHours * 3600 + focusMinutes,
                               restSeconds = breakMinutes * 60 + breakSeconds,
                               label = name,
                               detoxEnabled = detoxEnabled,
@@ -1436,6 +1441,9 @@ fun RotaryDurationDial(
     // Descent (countdown) timers sweep the hands from the setpoint down to 00,
     // not from 00 upward: the live display is driven by remaining seconds.
     countdown: Boolean = false,
+    // The Focus tab now reads hours:minutes on a regular clock face; the
+    // Short break tab keeps minutes:seconds (outer = minutes 0..60).
+    secondsMode: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     // Only this composable subscribes to the ticker, same as the ring it replaced.
@@ -1470,6 +1478,9 @@ fun RotaryDurationDial(
     // parameters, otherwise every emitted value would restart the detector.
     val dialMinutes = remember { mutableIntStateOf(minutes.coerceIn(0, 60)) }
     val dialSeconds = remember { mutableIntStateOf(seconds.coerceIn(0, 59)) }
+    // True when the outer hand is the hours hand on a 12-face (Focus tab);
+    // the Short break tab keeps minute units on the outer hand (0..60).
+    val hoursFace = secondsMode
     // Seconds of one full sweep are used to drive the live arrows.
     // Seconds position on the 60-unit lap (0..59 with a fractional part), so the
     // seconds arrow sweeps smoothly instead of ticking.
@@ -1534,7 +1545,10 @@ fun RotaryDurationDial(
                             else dialSeconds.intValue + unit
                             // Range walls: stop and drop the carry so it never
                             // stacks up and fires a jump once the hand is freed.
-                            if (next < 0 || next > if (editingMinutes) 60 else 59) {
+                            // Hours cap at 12 (a regular clock face); break minutes
+                            // still reach 60.
+                            val maxOuter = if (hoursFace) 12 else 60
+                            if (next < 0 || next > if (editingMinutes) maxOuter else 59) {
                                 carry = 0f
                                 break
                             }
@@ -1573,9 +1587,9 @@ fun RotaryDurationDial(
                     end = Offset(cx + r * cos(a), cy + r * sin(a)),
                     strokeWidth = if (major) 3.dp.toPx() else 1.5.dp.toPx())
             }
-        // Numerals 5..60 just inside the minutes ring. The radius leaves
-            // room for the major ticks (which reach r-16dp): 0.72r keeps the
-            // 10sp digit block clear of the tick ends by a few dp.
+        // Outer ring reads the HOURS: 12 at top, 1..11 going clockwise, i.e. the
+            // regular clock face. The radius leaves room for the major ticks (which
+            // reach r-16dp): 0.72r keeps the 10sp digit block clear of the tick ends.
             drawIntoCanvas { canvas ->
                 val p = numeralPaint.asFrameworkPaint()
                 p.isAntiAlias = true
@@ -1583,14 +1597,13 @@ fun RotaryDurationDial(
                 p.color = cs.onSurfaceVariant.toArgb()
                 p.textAlign = android.graphics.Paint.Align.CENTER
                 val numeralRadius = r * 0.72f
-            for (i in 0 until 12) {
-                val a = (-90f + (i + 1) * 30f) * degree
+                for (i in 0 until 12) {
+                    // 12 sits at 12 o'clock; 1..11 follow at 30-degree steps.
+                    val hour = if (i == 0) 12 else i
+                    val a = (-90f + i * 30f) * degree
                     val nx = cx + numeralRadius * cos(a)
                     val ny = cy + numeralRadius * sin(a) - (p.descent() + p.ascent()) / 2f
-                    // The 12 o'clock mark reads 00: the lap counter starts at zero,
-                    // so the top position is never written as 60.
-                    val n = (i + 1) * 5
-                    canvas.nativeCanvas.drawText(if (n == 60) "00" else "$n", nx, ny, p)
+                    canvas.nativeCanvas.drawText("$hour", nx, ny, p)
                 }
             }
             // --- inner seconds ring: nested inside the minutes ring ---
@@ -1608,8 +1621,8 @@ fun RotaryDurationDial(
                     end = Offset(cx + sr * cos(a), cy + sr * sin(a)),
                     strokeWidth = if (major) 2.dp.toPx() else 1.dp.toPx())
             }
-        // Seconds numerals 5..55 on the inner ring, smaller. Major ticks
-            // reach sr-9dp, so 0.68sr keeps the 8sp digits clear of them.
+        // Inner ring reads the MINUTES: 00 at top, then 05, 10, ... 55 going
+            // clockwise. Major ticks reach sr-9dp, so 0.68sr keeps the digits clear.
             drawIntoCanvas { canvas ->
                 val p = numeralPaint.asFrameworkPaint()
                 p.isAntiAlias = true
@@ -1617,40 +1630,47 @@ fun RotaryDurationDial(
                 p.color = cs.onSurfaceVariant.toArgb()
                 p.textAlign = android.graphics.Paint.Align.CENTER
                 val numeralRadius = sr * 0.68f
-            for (i in 0 until 12) {
-                val a = (-90f + (i + 1) * 30f) * degree
-                val nx = cx + numeralRadius * cos(a)
+                for (i in 0 until 12) {
+                    // 00 at 12 o'clock; 05..55 follow at 30-degree steps.
+                    val m = i * 5
+                    val label = if (m == 0) "00" else "%02d".format(m)
+                    val a = (-90f + i * 30f) * degree
+                    val nx = cx + numeralRadius * cos(a)
                     val ny = cy + numeralRadius * sin(a) - (p.descent() + p.ascent()) / 2f
-                    // Same 00-at-top convention as the minutes ring.
-                    val n = (i + 1) * 5
-                    canvas.nativeCanvas.drawText(if (n == 60) "00" else "$n", nx, ny, p)
+                    canvas.nativeCanvas.drawText(label, nx, ny, p)
                 }
             }
-            // --- arrows ---
-            // While a session runs both arrows are driven from elapsed seconds, so
-            // they both sit at 12 o'clock the moment Start is tapped and then move
-            // like a real clock (the minute hand glides, the seconds arrow ticks).
-            val secAngle = if (liveElapsed != null) {
-                (-90f + liveSecondsNow * 6f) * degree
-            } else (-90f + dialSeconds.intValue * 6f) * degree
+            // --- arrows, running like a regular clock ---
+            // OUTER hand = hours: 30 degrees per hour, and it glides through the
+            // current hour (60 minutes of travel), exactly like a real hour hand.
+            // INNER hand = minutes: 6 degrees per minute, sweeping continuously.
+            val hourAngle = if (liveElapsed != null) {
+                // Live: real clock reading of the elapsed time (mod 12 hours).
+                (-90f + ((liveElapsed % 43200L).toFloat() / 3600f) * 30f) * degree
+            } else {
+                // Settable: hour value plus the minute fraction, so 2:30 shows
+                // the hour hand halfway past the 2.
+                val frac = dialSeconds.intValue / 60f
+                (-90f + (dialMinutes.intValue % 12 + frac) * 30f) * degree
+            }
             val minAngle = if (liveElapsed != null) {
                 (-90f + liveMinutesNow * 6f) * degree
-            } else (-90f + dialMinutes.intValue * 6f) * degree
+            } else (-90f + dialSeconds.intValue * 6f) * degree
             // Both arrows stop short of their numerals by a visible gap, so an
             // arrow never reads as touching (or crossing) the number it points
-            // at. Minutes numerals sit at r*0.78 with roughly 10sp of height,
-            // so r*0.66 leaves the last ~5dp clear; seconds numerals sit at
-            // sr*0.80 with 8sp of height, so sr*0.62 does the same.
-            val minLen = r * 0.66f
+            // at. Hour numerals sit at r*0.78 with roughly 10sp of height,
+            // so r*0.66 leaves the last ~5dp clear; minute numerals sit at
+            // sr*0.68 with 8sp of height, so sr*0.62 does the same.
+            val hourLen = r * 0.66f
             drawLine(color = cs.onSurface,
-                start = Offset(cx + r * 0.14f * cos(minAngle), cy + r * 0.14f * sin(minAngle)),
-                end = Offset(cx + minLen * cos(minAngle), cy + minLen * sin(minAngle)),
+                start = Offset(cx + r * 0.14f * cos(hourAngle), cy + r * 0.14f * sin(hourAngle)),
+                end = Offset(cx + hourLen * cos(hourAngle), cy + hourLen * sin(hourAngle)),
                 strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
-            // Seconds arrow keeps its own gap from the seconds numerals.
-            val secLen = sr * 0.62f
+            // Minute hand keeps its own gap from the minute numerals.
+            val minLenInner = sr * 0.62f
             drawLine(color = cs.error,
-                start = Offset(cx + r * 0.06f * cos(secAngle), cy + r * 0.06f * sin(secAngle)),
-                end = Offset(cx + secLen * cos(secAngle), cy + secLen * sin(secAngle)),
+                start = Offset(cx + r * 0.06f * cos(minAngle), cy + r * 0.06f * sin(minAngle)),
+                end = Offset(cx + minLenInner * cos(minAngle), cy + minLenInner * sin(minAngle)),
                 strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
             // Hub so the two arrows share a visible pivot.
             drawCircle(color = cs.onSurface, radius = 4.dp.toPx(), center = Offset(cx, cy))
