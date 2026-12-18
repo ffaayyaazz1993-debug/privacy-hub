@@ -5,6 +5,9 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -85,6 +88,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.Composable
@@ -515,6 +519,16 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
     var focusHours by remember { mutableIntStateOf(0) }
         var focusMinutes by remember { mutableIntStateOf(25) }
             val cs = MaterialTheme.colorScheme
+            // Confirmation flash: the label of the last control tap, shown for
+            // about a second after it fires and then gone (the buttons are icons
+            // now, so the word the user expects must appear briefly).
+            var flashLabel by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(flashLabel) {
+                if (flashLabel != null) {
+                    kotlinx.coroutines.delay(1400)
+                    flashLabel = null
+                }
+            }
                         var detoxEnabled by remember { mutableStateOf(false) }
                                                 var detoxProfileId by remember { mutableStateOf<Long?>(null) }
                                                 // Name of the detox profile actually guarding the running
@@ -748,6 +762,19 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                     }
                 }
             }) {
+            // Vanishing confirmation: the tapped control's word, centred near
+            // the top of the screen for about a second, then gone.
+            AnimatedVisibility(
+                visible = flashLabel != null,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(280)),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
+            ) {
+                Text(flashLabel.orEmpty(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface.copy(alpha = 0.9f))
+            }
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -1126,7 +1153,11 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                 // Restart so the user sees the button flip in place.
                 }
                 }
-            }, contentPadding = pad) { Text("Start", maxLines = 1) }
+                flashLabel = "Start"
+            }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Start",
+                    modifier = Modifier.size(22.dp))
+            }
                         } else if (isBreak) {
                 // During a break this slot must let the user get back to work, not
                 // restart the rest: Skip ends the break and immediately resumes
@@ -1143,13 +1174,25 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
                         sessionName = name)
                 }, contentPadding = pad) { Text("Skip", maxLines = 1) }
             } else {
-                Button(onClick = { vm.restart() }, contentPadding = pad) { Text("Restart", maxLines = 1) }
+                Button(onClick = { flashLabel = "Restart"; vm.restart() },
+                    contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.Replay, contentDescription = "Restart",
+                        modifier = Modifier.size(20.dp))
+                }
             }
             if (linked != null) {
                 if (linked.status == SessionStatus.RUNNING) {
-                    Button(onClick = { vm.pause() }, contentPadding = pad) { Text("Pause", maxLines = 1) }
+                    Button(onClick = { flashLabel = "Pause"; vm.pause() },
+                        contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Rounded.Pause, contentDescription = "Pause",
+                            modifier = Modifier.size(20.dp))
+                    }
                 } else {
-                    Button(onClick = { vm.resume() }, contentPadding = pad) { Text("Resume", maxLines = 1) }
+                    Button(onClick = { flashLabel = "Resume"; vm.resume() },
+                        contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume",
+                            modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             // A quick minutes entry where Clear used to sit: a small boxed numeric
@@ -1203,6 +1246,21 @@ fun FocusProfileScreen(initialProfileId: Long = 0L, onBack: () -> Unit,
             }
             Text("MIN", style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant, maxLines = 1)
+            }
+            // Pomodoro counter: one pomodoro per the minutes typed in the field —
+            // 15 typed means a pomodoro every 15 minutes (1 at 15, 2 at 30,
+            // 3 at 45); 5 typed means one every 5 minutes. Shown as the
+            // tomato symbol plus its number (no wording), always on screen
+            // and starting at zero so the user watches it climb.
+            val pomoIntervalMinutes = focusMinutes.coerceIn(1, 60)
+            val pomoCount = (((timer?.elapsedSeconds ?: 0L) / 60L) /
+                pomoIntervalMinutes.toLong()).toInt()
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("\uD83C\uDF45", style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1)
+                Text("$pomoCount", style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1)
             }
                                                  }
                 }
